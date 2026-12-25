@@ -1,6 +1,6 @@
 {
-  "versionCode": 148,
-  "versionName": "1.0.48",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.48/hermes-android.apk",
-  "notes": "Use macos-latest runner"
+  "versionCode": 149,
+  "versionName": "1.0.49",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.49/hermes-android.apk",
+  "notes": "Try ARM Linux runner for emulator"
 }
