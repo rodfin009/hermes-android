@@ -1,58 +1,102 @@
 package com.hermes.android.linux
 
 import android.content.Context
+import java.io.BufferedReader
 import java.io.File
+import java.io.InputStreamReader
 
 /**
- * Process bridge stub: builds PRoot command lines and spawns processes
- * inside the Ubuntu rootfs.
- *
- * PRoot binary delivery: ship an ARM64 `libproot.so` (plus its loader) in
- * app/src/main/jniLibs/arm64-v8a/ so Android extracts it to nativeLibraryDir
- * with execute permission — files in filesDir are NOT executable on modern
- * Android (W^X). Licensing (GPL) must be reviewed before distribution.
+ * جسر العمليات الحقيقي: يشغّل أوامر داخل Ubuntu rootfs عبر PRoot
+ * (فرع Termux). الثنائيات في jniLibs/arm64-v8a وتُستخرج إلى
+ * nativeLibraryDir بفضل useLegacyPackaging، وPROOT_LOADER يشير
+ * إلى libproot-loader.so هناك، وPROOT_TMP_DIR لمجلد قابل للكتابة.
  */
 class ProotRunner(private val context: Context) {
 
-    private val rootfsDir: File get() = File(context.filesDir, "ubuntu-rootfs")
-    private val prootBin: File
-        get() = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
+    val rootfsDir: File get() = File(context.filesDir, "ubuntu-rootfs")
+    private val nativeDir: File get() = File(context.applicationInfo.nativeLibraryDir)
+    private val prootBin: File get() = File(nativeDir, "libproot.so")
+    private val loaderBin: File get() = File(nativeDir, "libproot-loader.so")
+    private val prootTmp: File get() = File(context.cacheDir, "proot-tmp")
 
-    /** Bind mounts shared between Android and Ubuntu. */
+    /** ينشئ مجلدات الـbind قبل أي تشغيل حتى لا يفشل PRoot. */
+    fun ensureDirs() {
+        File(context.filesDir, "projects").mkdirs()
+        File(context.cacheDir, "tmp").mkdirs()
+        prootTmp.mkdirs()
+        rootfsDir.mkdirs()
+    }
+
     private fun bindArgs(): List<String> = listOf(
-        "-b", "/dev", "-b", "/proc", "-b", "/sys",
+        "--link2symlink",
+        "-b", "/dev",
+        "-b", "/proc",
+        "-b", "/sys",
         "-b", "${File(context.filesDir, "projects").absolutePath}:/root/projects",
         "-b", "${File(context.cacheDir, "tmp").absolutePath}:/tmp"
-        // Optional, user-granted: "-b", "/sdcard:/root/sdcard"
     )
 
     fun command(argv: List<String>): List<String> =
         listOf(
             prootBin.absolutePath,
             "-r", rootfsDir.absolutePath,
-            "-0", // fake root inside the userland
+            "-0",
             "-w", "/root"
         ) + bindArgs() + argv
 
     /**
-     * Runs a command inside Ubuntu. Caller owns stdout/stderr handling;
-     * for the terminal UI this will be replaced by a PTY-backed session.
+     * يشغّل أمراً داخل Ubuntu. stdout وstderr مدموجان حتى لا يحدث
+     * pipe deadlock؛ على المستدعي تصريف المخرجات أو استخدام
+     * [runCapture]/[runStreaming].
      */
     fun exec(argv: List<String>, env: Map<String, String> = emptyMap()): Process {
+        ensureDirs()
         val pb = ProcessBuilder(command(argv))
+        pb.redirectErrorStream(true)
         pb.environment().putAll(
             mapOf(
                 "HOME" to "/root",
+                "USER" to "root",
                 "TERM" to "xterm-256color",
                 "LANG" to "C.UTF-8",
-                // PRoot needs a writable tmp for its loader.
-                "PROOT_TMP_DIR" to context.cacheDir.absolutePath
+                "PATH" to "/root/.local/bin:/root/.hermes/bin:/usr/local/sbin:" +
+                    "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "PROOT_LOADER" to loaderBin.absolutePath,
+                "PROOT_TMP_DIR" to prootTmp.absolutePath,
+                "TMPDIR" to "/tmp"
             ) + env
         )
         pb.directory(context.filesDir)
         return pb.start()
     }
 
-    fun execShell(script: String): Process =
-        exec(listOf("/bin/bash", "-lc", script))
+    fun execShell(script: String, env: Map<String, String> = emptyMap()): Process =
+        exec(listOf("/bin/bash", "-lc", script), env)
+
+    /** يشغّل سكربتاً مثبّتاً في /usr/local/bin داخل Ubuntu. */
+    fun execScript(name: String, vararg args: String): Process =
+        exec(listOf("/bin/bash", "/usr/local/bin/$name") + args)
+
+    data class Result(val exitCode: Int, val output: String)
+
+    /** تشغيل مع بث كل سطر إلى [onLine]، وإرجاع كود الخروج. */
+    fun runStreaming(process: Process, onLine: (String) -> Unit): Int {
+        BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+            while (true) {
+                val line = reader.readLine() ?: break
+                onLine(line)
+            }
+        }
+        return process.waitFor()
+    }
+
+    /** تشغيل والتقاط المخرجات كاملة (للأوامر القصيرة). */
+    fun runCapture(argv: List<String>, env: Map<String, String> = emptyMap()): Result {
+        val sb = StringBuilder()
+        val code = runStreaming(exec(argv, env)) { sb.appendLine(it) }
+        return Result(code, sb.toString())
+    }
+
+    fun runShellCapture(script: String): Result =
+        runCapture(listOf("/bin/bash", "-lc", script))
 }
