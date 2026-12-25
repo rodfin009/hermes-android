@@ -333,6 +333,44 @@ fun SettingsScreen(state: HermesUiState) {
             }
         }
 
+        SectionCard(
+            "التحديثات",
+            "تحديث فوري من GitHub: التطبيق عبر APK، والسكربتات مباشرة داخل Ubuntu بدون APK."
+        ) {
+            Text(
+                state.appVersionText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { state.checkForUpdate() },
+                    enabled = !state.updateBusy
+                ) { Text("فحص تحديث التطبيق") }
+                OutlinedButton(
+                    onClick = { state.updateScripts() },
+                    enabled = !state.updateBusy
+                ) { Text("تحديث السكربتات") }
+            }
+            if (state.pendingUpdate != null) {
+                Button(
+                    onClick = { state.downloadAndInstallUpdate() },
+                    enabled = !state.updateBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("تنزيل وتثبيت ${state.pendingUpdate?.versionName ?: ""}")
+                }
+            }
+            if (state.updateStatus.isNotEmpty()) {
+                Text(
+                    state.updateStatus,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         SectionCard("التحديث والأمان", "إصدار Hermes مثبّت، والتحديث اختياري مع snapshot وتراجع.") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { state.banner = "فحص تحديث Hermes دون تثبيته تلقائياً." }) {
