@@ -9,12 +9,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
+import com.hermes.android.net.CrashReporter
 import com.hermes.android.service.HermesForegroundService
 import com.hermes.android.ui.HermesApp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReporter.install(this)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
         // The Linux/Hermes stack lives in the foreground service so it
