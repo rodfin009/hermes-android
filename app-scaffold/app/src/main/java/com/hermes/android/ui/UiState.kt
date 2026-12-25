@@ -401,12 +401,14 @@ class HermesUiState(private val appContext: Context) {
 
     // ---------- بيانات Hermes الحقيقية ----------
     fun loadHermesData() {
+        val gatewayNames = gateways.map { it.name }
         scope.launch(Dispatchers.IO) {
+            try {
             val mem = data.readMemory()
             val usr = data.readUser()
             val skillList = data.readSkills()
             val cron = data.readCronJobs()
-            val gatewayStates = gateways.map { data.gatewayConfigured(it.name) }
+            val gatewayStates = gatewayNames.map { data.gatewayConfigured(it) }
             val sizeMb = data.rootfsSizeBytes() / (1024 * 1024)
             withContext(Dispatchers.Main) {
                 if (mem.isNotEmpty()) memoryText = mem
@@ -424,11 +426,14 @@ class HermesUiState(private val appContext: Context) {
                     })
                 }
                 gateways.forEachIndexed { i, platform ->
-                    if (platform.name != "API Server :8642") {
+                    if (platform.name != "API Server :8642" && i < gatewayStates.size) {
                         gateways[i] = platform.copy(enabled = gatewayStates[i])
                     }
                 }
                 storageText = if (sizeMb > 0) "حجم Ubuntu وHermes: $sizeMb MB" else ""
+            }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { banner = "تعذر تحميل بيانات Hermes: ${e.message}" }
             }
         }
     }
