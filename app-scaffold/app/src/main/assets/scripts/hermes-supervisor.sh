@@ -1,15 +1,40 @@
 #!/usr/bin/env bash
 # In-Ubuntu supervisor (installed to /usr/local/bin/hermes-supervisor.sh).
-# systemd is unavailable under PRoot, so this loop keeps the Hermes
-# gateway (messaging + cron + local API) alive and logs to ~/.hermes/logs.
+# systemd is unavailable under PRoot, so this loop keeps the Hermes gateway
+# (messaging + cron + API server on 127.0.0.1:8642) alive.
+# 'hermes gateway run' is the documented foreground mode for Termux/Docker/WSL.
+# API server is enabled via API_SERVER_* in ~/.hermes/.env (install-hermes.sh).
 set -u
+export HOME="${HOME:-/root}"
+export PATH="$HOME/.local/bin:$HOME/.hermes/bin:/usr/local/bin:$PATH"
 mkdir -p "$HOME/.hermes/logs"
 exec >>"$HOME/.hermes/logs/supervisor.log" 2>&1
 
+child=""
+stop() {
+  echo "[$(date -Is)] supervisor stopping"
+  [ -n "$child" ] && kill -TERM "$child" 2>/dev/null
+  exit 0
+}
+trap stop TERM INT
+
+backoff=5
 while true; do
-  echo "[$(date -Is)] starting hermes gateway"
-  # TODO(research): confirm exact gateway command/flags + local API port.
-  hermes gateway run || true
-  echo "[$(date -Is)] gateway exited ($?), restarting in 5s"
-  sleep 5
+  echo "[$(date -Is)] starting: hermes gateway run"
+  hermes gateway run &
+  child=$!
+  # Liveness probe (public /health route) once the API server is up.
+  ( for _ in $(seq 1 30); do
+      sleep 2
+      if curl -fsS --max-time 2 http://127.0.0.1:8642/health >/dev/null 2>&1; then
+        echo "[$(date -Is)] API server healthy on 127.0.0.1:8642"
+        exit 0
+      fi
+    done
+    echo "[$(date -Is)] WARNING: /health not answering after 60s" ) &
+  wait "$child"
+  code=$?
+  echo "[$(date -Is)] gateway exited ($code), restarting in ${backoff}s"
+  sleep "$backoff"
+  [ "$backoff" -lt 60 ] && backoff=$((backoff * 2))
 done
