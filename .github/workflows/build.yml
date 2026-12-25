@@ -26,8 +26,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Decode signing keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/hermes-release.jks"
       - name: Build debug APK
         working-directory: app-scaffold
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/hermes-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: >
           gradle assembleDebug --stacktrace
           -PhermesVersionCode=${{ steps.ver.outputs.code }}
