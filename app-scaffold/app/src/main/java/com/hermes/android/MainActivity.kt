@@ -19,9 +19,11 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
         // The Linux/Hermes stack lives in the foreground service so it
         // survives the UI being swiped away.
-        ContextCompat.startForegroundService(
-            this, Intent(this, HermesForegroundService::class.java)
-        )
+        if (com.hermes.android.data.Prefs.backgroundAlways(this)) {
+            ContextCompat.startForegroundService(
+                this, Intent(this, HermesForegroundService::class.java)
+            )
+        }
         setContent { HermesApp() }
     }
 
