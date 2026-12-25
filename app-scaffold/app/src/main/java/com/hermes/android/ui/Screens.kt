@@ -66,7 +66,7 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        ScreenTitle("Hermes", "وكيلك داخل Ubuntu على هاتفك — واجهة محلية، الربط الفعلي قيد البناء.")
+        ScreenTitle("Hermes", "وكيلك داخل Ubuntu على هاتفك — Gateway وAPI وTerminal حقيقيون.")
 
         SectionCard("حالة النظام", "Ubuntu معزول عبر PRoot، وHermes داخله، والخدمة تحرسهما.") {
             StatusLine("Ubuntu 24.04 ARM64", state.ubuntuState)
@@ -87,10 +87,15 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit) {
                         progress = { state.installProgress },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (state.installLog.isNotEmpty()) {
+                        Text(state.installLog, style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = FontFamily.Monospace)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrimaryAction("بدء التثبيت", Modifier.weight(1f)) {
-                            state.banner = "مثبّت أول تشغيل يُربط بطبقة Linux عند اكتمالها."
-                        }
+                        PrimaryAction(
+                            if (state.installing) "جارٍ التثبيت…" else "بدء التثبيت",
+                            Modifier.weight(1f)
+                        ) { state.startInstall() }
                         OutlinedButton(onClick = { go(Destination.SETTINGS) }) {
                             Text("الأذونات")
                         }
@@ -106,17 +111,16 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit) {
                 "مراسلة + Cron + API", Modifier.weight(1f)
             ) { state.toggleGateway() }
             QuickAction("N", "مشروع Next.js جديد", "إنشاء وتشغيل على :3000", Modifier.weight(1f)) {
-                state.previewPort = "3000"
-                state.banner = "قالب Next.js سيُنشأ داخل Ubuntu ثم يُفتح في المعاينة."
+                state.startNextJs()
                 go(Destination.PREVIEW)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             QuickAction("⧉", "نسخ احتياطي", "تصدير ~/.hermes", Modifier.weight(1f)) {
-                state.banner = "النسخ الاحتياطي يُفعَّل بعد تثبيت Hermes."
+                state.backup()
             }
             QuickAction("✓", "فحص صحي", "hermes doctor", Modifier.weight(1f)) {
-                state.banner = "سيعمل الفحص داخل Ubuntu بعد التثبيت."
+                state.healthCheck()
             }
         }
 
@@ -143,7 +147,7 @@ private fun ChatCard(state: HermesUiState) {
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.size - 1)
     }
-    SectionCard("المحادثة", "تتصل لاحقاً بـ API Hermes على 127.0.0.1:8642 مع بث الردود والأدوات.") {
+    SectionCard("المحادثة", "متصلة بـHermes API على 127.0.0.1:8642 مع بث الردود.") {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(listOf("شغّل مشروع Next.js", "لخّص ملفاتي", "جدول موجزاً صباحياً", "ابحث في الويب")) { s ->
                 FilterChip(
@@ -174,10 +178,7 @@ private fun ChatCard(state: HermesUiState) {
                 onClick = {
                     val text = input.trim()
                     if (text.isNotEmpty()) {
-                        state.messages.add(ChatMessage(true, text))
-                        state.messages.add(
-                            ChatMessage(false, "استلمتها في الواجهة. الرد الحقيقي يأتي بعد ربط Gateway/API.")
-                        )
+                        state.sendChat(text)
                         input = ""
                     }
                 },
@@ -240,22 +241,22 @@ private fun ModelAndToolsCard(state: HermesUiState) {
                 "StepFun", "LM Studio", "Custom"
             ),
             state.provider
-        ) { state.provider = it }
+        ) { state.updateProvider(it) }
         OutlinedTextField(
             value = state.modelName,
-            onValueChange = { state.modelName = it },
+            onValueChange = { state.updateModel(it) },
             label = { Text("النموذج") },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             singleLine = true
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { state.banner = "مفتاح API يُدخل عبر شاشة آمنة ويُحفظ في Keystore." }) {
-                Text("مفتاح API")
-            }
-            OutlinedButton(onClick = { state.banner = "نموذج احتياطي عند فشل الأساسي (fallback)." }) {
-                Text("نموذج احتياطي")
-            }
+            OutlinedButton(onClick = {
+                state.banner = "إعداد المزوّد والمفتاح: من Terminal شغّل hermes model واختر ${state.provider}."
+            }) { Text("مفتاح API") }
+            OutlinedButton(onClick = {
+                state.banner = "النموذج الاحتياطي يُضبط في ~/.hermes/config.yaml (fallback)."
+            }) { Text("نموذج احتياطي") }
         }
         Text("الأدوات المفعّلة", style = MaterialTheme.typography.labelLarge)
         state.toolToggles.forEachIndexed { index, (name, on) ->
@@ -271,31 +272,51 @@ private fun ModelAndToolsCard(state: HermesUiState) {
     }
 }
 
-/** Terminal: جلسات، مفاتيح خاصة، وإدخال أوامر — PTY الحقيقي يُربط لاحقاً. */
+/** Terminal حقيقي: bash داخل Ubuntu عبر PRoot (PTY عبر script إن توفر). */
 @Composable
 fun TerminalScreen(state: HermesUiState) {
     var command by remember { mutableStateOf("") }
+    LaunchedEffect(state.terminalSession) { state.terminalEnsure() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ScreenTitle("Terminal", "bash وhermes --tui داخل Ubuntu. الجلسة تعيش في الخدمة الخلفية.")
+        ScreenTitle("Terminal", "bash وhermes داخل Ubuntu. الجلسة تعيش خارج الواجهة.")
         ChipRow(
             listOf("جلسة 1", "جلسة 2", "Hermes TUI"),
-            "جلسة ${state.terminalSession}"
+            if (state.terminalSession == 3) "Hermes TUI" else "جلسة ${state.terminalSession}"
         ) { label ->
-            state.terminalSession = label.filter { it.isDigit() }.toIntOrNull() ?: 1
+            state.terminalSession = when (label) {
+                "Hermes TUI" -> 3
+                else -> label.filter { it.isDigit() }.toIntOrNull() ?: 1
+            }
+        }
+        val lines = state.terminalLines
+        val scroll = rememberScrollState()
+        LaunchedEffect(lines.size, lines.lastOrNull()) {
+            scroll.animateScrollTo(scroll.maxValue)
         }
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 300.dp)
+            Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 420.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF0B0D14))
                 .padding(14.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                state.terminalLines.forEach { line ->
+            Column(
+                Modifier.verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (lines.isEmpty()) {
                     Text(
-                        line,
+                        "جارٍ بدء bash داخل Ubuntu…",
+                        color = Color(0xFFD6E4FF),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                lines.forEach { line ->
+                    Text(
+                        line.ifEmpty { " " },
                         color = Color(0xFFD6E4FF),
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodyMedium
@@ -307,9 +328,7 @@ fun TerminalScreen(state: HermesUiState) {
             items(listOf("Esc", "Tab", "Ctrl+C", "Ctrl+B", "↑", "↓", "|", "~", "/")) { key ->
                 FilterChip(
                     selected = false,
-                    onClick = {
-                        state.terminalLines.add("[$key]")
-                    },
+                    onClick = { state.terminalKey(key) },
                     label = { Text(key, fontFamily = FontFamily.Monospace) }
                 )
             }
@@ -319,7 +338,7 @@ fun TerminalScreen(state: HermesUiState) {
                 value = command,
                 onValueChange = { command = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("أمر bash… مثال: npm run dev") },
+                placeholder = { Text("أمر bash… مثال: hermes --version") },
                 shape = RoundedCornerShape(14.dp),
                 singleLine = true
             )
@@ -328,8 +347,7 @@ fun TerminalScreen(state: HermesUiState) {
                 onClick = {
                     val cmd = command.trim()
                     if (cmd.isNotEmpty()) {
-                        state.terminalLines.add("hermes@android:~$ $cmd")
-                        state.terminalLines.add("(تنفيذ حقيقي بعد ربط PTY بـ PRoot)")
+                        state.terminalSend(cmd)
                         command = ""
                     }
                 },
@@ -338,11 +356,11 @@ fun TerminalScreen(state: HermesUiState) {
             ) { Text("تنفيذ") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { state.terminalLines.clear() }) { Text("مسح") }
-            OutlinedButton(onClick = { state.banner = "نسخ التحديد يُربط بحافظة أندرويد." }) { Text("نسخ") }
-            OutlinedButton(onClick = {
-                state.terminalLines.add("hermes@android:~$ hermes --tui")
-            }) { Text("Hermes TUI") }
+            OutlinedButton(onClick = { state.terminalClear() }) { Text("مسح") }
+            OutlinedButton(onClick = { state.terminalSend("hermes --tui") }) {
+                Text("Hermes TUI")
+            }
+            OutlinedButton(onClick = { state.terminalEnsure() }) { Text("إعادة بدء الجلسة") }
         }
     }
 }
