@@ -1,6 +1,6 @@
 {
-  "versionCode": 151,
-  "versionName": "1.0.51",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.51/hermes-android.apk",
-  "notes": "Split build and ARM emulator jobs"
+  "versionCode": 152,
+  "versionName": "1.0.52",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.52/hermes-android.apk",
+  "notes": "x86_64 emulator with ARM translation test"
 }
