@@ -3,52 +3,114 @@ package com.hermes.android.linux
 import android.content.Context
 import android.util.Log
 import com.hermes.android.bridge.AndroidBridge
+import com.hermes.android.data.Prefs
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+enum class GatewayState { STOPPED, STARTING, RUNNING, ERROR, NOT_INSTALLED }
 
 /**
- * Lightweight supervisor instead of systemd (unavailable without a real
- * init/PID 1). Starts the in-Ubuntu supervisor script, which keeps the
- * Hermes gateway (messaging + cron + local API) running and restarts it
- * on crash. Also forwards task-result events to Android notifications.
+ * مشرف العمليات (singleton): يشغّل hermes-supervisor.sh داخل Ubuntu
+ * الذي يبقي `hermes gateway run` حياً (مراسلة + Cron + API :8642)،
+ * مع إعادة تشغيل بـbackoff وتصريف مخرجات حتى لا تتجمد الأنابيب.
+ * الحالة مكشوفة كـStateFlow للخدمة والواجهة معاً.
  */
-class ProcessSupervisor(private val context: Context) {
+object ProcessSupervisor {
 
-    private val runner = ProotRunner(context)
-    private val installer = RootfsInstaller(context)
-    private val bridge = AndroidBridge(context)
-    @Volatile private var running = false
-    private var gatewayProcess: Process? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
+    @Volatile private var process: Process? = null
+    @Volatile private var wantRunning = false
 
-    suspend fun startAll() {
-        running = true
+    private val _state = MutableStateFlow(GatewayState.STOPPED)
+    val state: StateFlow<GatewayState> = _state
+
+    val isRunning: Boolean get() = process?.isAlive == true
+
+    @Synchronized
+    fun start(context: Context) {
+        val app = context.applicationContext
+        wantRunning = true
+        Prefs.setGatewayWanted(app, true)
+        if (job?.isActive == true) return
+        job = scope.launch { supervise(app) }
+    }
+
+    @Synchronized
+    fun stop(context: Context) {
+        wantRunning = false
+        Prefs.setGatewayWanted(context.applicationContext, false)
+        killProcess()
+        job?.cancel()
+        job = null
+        _state.value = GatewayState.STOPPED
+    }
+
+    fun restart(context: Context) {
+        stop(context)
+        start(context)
+    }
+
+    private fun killProcess() {
+        val p = process ?: return
+        process = null
+        try {
+            p.destroy() // SIGTERM: السكربت يمررها للـgateway
+            if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly()
+        } catch (_: Exception) {
+            try { p.destroyForcibly() } catch (_: Exception) { }
+        }
+    }
+
+    private suspend fun supervise(context: Context) {
+        val runner = ProotRunner(context)
+        val installer = RootfsInstaller(context)
+        val bridge = AndroidBridge(context)
         if (!installer.isInstalled) {
-            Log.i(TAG, "Rootfs not installed yet; waiting for first-run setup")
-            bridge.notifyTask("Hermes setup", "Ubuntu/Hermes not installed yet")
+            _state.value = GatewayState.NOT_INSTALLED
+            Log.i(TAG, "Rootfs not installed; supervisor idle")
             return
         }
-        // Restart loop with backoff; a real implementation should also watch
-        // a heartbeat file/socket from inside Ubuntu and surface logs in UI.
-        var backoffMs = 1_000L
-        while (running) {
+        var backoffMs = 2_000L
+        while (wantRunning) {
             try {
-                gatewayProcess = runner.execShell(
-                    "exec /usr/local/bin/hermes-supervisor.sh"
-                )
-                gatewayProcess?.waitFor()
-                Log.w(TAG, "Supervisor exited; restarting in ${backoffMs}ms")
+                _state.value = GatewayState.STARTING
+                val p = runner.execShell("exec /usr/local/bin/hermes-supervisor.sh")
+                process = p
+                _state.value = GatewayState.RUNNING
+                backoffMs = 2_000L
+                // تصريف المخرجات في خيط جانبي حتى لا يمتلئ الأنبوب.
+                val drain = scope.launch {
+                    try {
+                        p.inputStream.bufferedReader().forEachLine {
+                            Log.i(TAG, it.take(300))
+                        }
+                    } catch (_: Exception) { }
+                }
+                val code = p.waitFor()
+                drain.cancel()
+                Log.w(TAG, "Supervisor exited ($code)")
+                if (wantRunning) {
+                    _state.value = GatewayState.ERROR
+                    bridge.notifyTask("Hermes Gateway", "توقف وأعيد تشغيله تلقائياً")
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start supervisor", e)
+                _state.value = GatewayState.ERROR
             }
-            if (!running) break
+            if (!wantRunning) break
             delay(backoffMs)
             backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
         }
+        if (!wantRunning) _state.value = GatewayState.STOPPED
     }
 
-    fun stopAll() {
-        running = false
-        gatewayProcess?.destroy()
-    }
-
-    companion object { private const val TAG = "HermesSupervisor" }
+    private const val TAG = "HermesSupervisor"
 }
