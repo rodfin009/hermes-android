@@ -14,8 +14,11 @@ android {
         // CI passes -PhermesVersionCode/-PhermesVersionName (run_number based)
         versionCode = (project.findProperty("hermesVersionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("hermesVersionName") as String?) ?: "1.0.0"
-        // PRoot + Ubuntu rootfs are ARM64-only for now.
-        ndk { abiFilters += "arm64-v8a" }
+        // PRoot + Ubuntu rootfs are ARM64-only for release. CI emulator
+        // tests pass -PhermesAbi=x86_64 to build an emulator-runnable APK
+        // (UI/crash/update logic only; PRoot binaries stay ARM64).
+        val hermesAbi = (project.findProperty("hermesAbi") as String?) ?: "arm64-v8a"
+        ndk { abiFilters += hermesAbi.split(",").map { it.trim() }.filter { it.isNotEmpty() } }
     }
     signingConfigs {
         create("hermes") {
