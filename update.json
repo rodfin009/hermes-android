@@ -1,6 +1,6 @@
 {
-  "versionCode": 152,
-  "versionName": "1.0.52",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.52/hermes-android.apk",
-  "notes": "x86_64 emulator with ARM translation test"
+  "versionCode": 153,
+  "versionName": "1.0.53",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.53/hermes-android.apk",
+  "notes": "Emulator verify script as file"
 }
