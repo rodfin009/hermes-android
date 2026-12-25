@@ -225,9 +225,20 @@ private fun MessageBubble(msg: ChatMessage) {
 @Composable
 private fun ModelAndToolsCard(state: HermesUiState) {
     SectionCard("النموذج والأدوات", "المزوّد والمفاتيح تُحفظ بأمان، والأدوات تُفعَّل لكل منصة.") {
-        Text("المزوّد", style = MaterialTheme.typography.labelLarge)
+        Text("المزوّد — 41 خياراً أصيلاً من Hermes + Custom", style = MaterialTheme.typography.labelLarge)
         ChipRow(
-            listOf("Nous Portal", "OpenRouter", "OpenAI", "Anthropic", "Gemini", "Custom"),
+            listOf(
+                "Nous Portal", "OpenAI Codex", "Anthropic", "OpenRouter", "Ramp Router",
+                "Fireworks AI", "NovitaAI", "AI Gateway", "z.ai / GLM", "Kimi / Moonshot",
+                "Kimi / Moonshot (China)", "Arcee AI", "GMI Cloud", "Nebius Token Factory",
+                "Actual Computer", "MiniMax", "MiniMax China", "xAI (Grok)",
+                "xAI Grok OAuth", "Qwen Cloud", "Alibaba Coding Plan", "Alibaba Token Plan",
+                "Kilo Code", "Xiaomi MiMo", "Tencent TokenHub", "Tencent TokenPlan",
+                "OpenCode Zen", "CommandCode", "OpenCode Go", "DeepSeek", "Hugging Face",
+                "Google Gemini", "Google Vertex AI", "OpenAI API", "Azure AI Foundry",
+                "AWS Bedrock", "NVIDIA Build", "Ollama Cloud", "MiniMax OAuth",
+                "StepFun", "LM Studio", "Custom"
+            ),
             state.provider
         ) { state.provider = it }
         OutlinedTextField(
