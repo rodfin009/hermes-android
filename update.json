@@ -1,6 +1,6 @@
 {
-  "versionCode": 150,
-  "versionName": "1.0.50",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.50/hermes-android.apk",
-  "notes": "Setup Android SDK on ARM runner"
+  "versionCode": 151,
+  "versionName": "1.0.51",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.51/hermes-android.apk",
+  "notes": "Split build and ARM emulator jobs"
 }
