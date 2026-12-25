@@ -19,6 +19,8 @@ import com.hermes.android.linux.ProotRunner
 import com.hermes.android.linux.RootfsInstaller
 import com.hermes.android.linux.TerminalManager
 import com.hermes.android.net.HermesApiClient
+import com.hermes.android.net.CrashReporter
+import com.hermes.android.net.UpdateManager
 import com.hermes.android.service.HermesForegroundService
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -63,10 +65,15 @@ data class GatewayPlatform(
  */
 class HermesUiState(private val appContext: Context) {
 
+    companion object {
+        private const val INSTALL_NOTIFICATION_ID = 3001
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val installer = RootfsInstaller(appContext)
     private val runner = ProotRunner(appContext)
     private val api = HermesApiClient(appContext)
+    private val updater = UpdateManager(appContext)
     private val data = HermesData(appContext)
 
     var ubuntuState by mutableStateOf(RunState.NOT_INSTALLED)
@@ -132,10 +139,21 @@ class HermesUiState(private val appContext: Context) {
     var notificationsGranted by mutableStateOf(false)
     var storageShared by mutableStateOf(false)
     var storageText by mutableStateOf("")
+    var updateStatus by mutableStateOf("")
+    var updateBusy by mutableStateOf(false)
+    var pendingUpdate by mutableStateOf<UpdateManager.UpdateInfo?>(null)
+    val appVersionText: String
+        get() = "الإصدار الحالي: ${updater.currentVersionName} (${updater.currentVersionCode})"
 
     init {
         refreshStatus()
         loadHermesData()
+        checkForUpdate(silent = true)
+        // تثبيت تلقائي عند أول إقلاع: بدون ضغط أي زر
+        if (!installer.isInstalled) {
+            banner = "بدأ تثبيت Ubuntu وHermes تلقائياً — تابع التقدم هنا وفي الإشعارات."
+            startInstall()
+        }
         scope.launch {
             ProcessSupervisor.state.collect { gs ->
                 gatewayState = when (gs) {
@@ -185,6 +203,23 @@ class HermesUiState(private val appContext: Context) {
     }
 
     // ---------- التثبيت ----------
+    private fun notifyInstallProgress(text: String, percent: Int, done: Boolean = false) {
+        try {
+            val nm = appContext.getSystemService(NotificationManager::class.java)
+            val builder = androidx.core.app.NotificationCompat.Builder(
+                appContext, HermesForegroundService.CHANNEL_TASKS
+            )
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("تثبيت Ubuntu وHermes")
+                .setContentText(text)
+                .setOngoing(!done)
+                .setAutoCancel(done)
+            if (!done) builder.setProgress(100, percent.coerceIn(0, 100), false)
+            nm.notify(INSTALL_NOTIFICATION_ID, builder.build())
+        } catch (_: Exception) {
+        }
+    }
+
     fun startInstall() {
         if (installing) return
         installing = true
@@ -198,15 +233,19 @@ class HermesUiState(private val appContext: Context) {
                         is RootfsInstaller.Progress.Downloading -> {
                             installProgress = progress.percent / 100f * 0.4f
                             installLog = "تنزيل Ubuntu Base… ${progress.percent}%"
+                            notifyInstallProgress(installLog, (installProgress * 100).toInt())
                         }
                         RootfsInstaller.Progress.Extracting -> {
                             installProgress = 0.45f; installLog = "استخراج Ubuntu…"
+                            notifyInstallProgress(installLog, 45)
                         }
                         RootfsInstaller.Progress.ConfiguringUbuntu -> {
                             installProgress = 0.6f; installLog = "إعداد Ubuntu وحزمها…"
+                            notifyInstallProgress(installLog, 60)
                         }
                         RootfsInstaller.Progress.InstallingHermes -> {
                             installProgress = 0.8f; installLog = "تثبيت Hermes Agent…"
+                            notifyInstallProgress(installLog, 80)
                         }
                         is RootfsInstaller.Progress.Log ->
                             installLog = progress.line.take(160)
@@ -214,6 +253,7 @@ class HermesUiState(private val appContext: Context) {
                             installProgress = 1f
                             installing = false
                             banner = "اكتمل تثبيت Ubuntu وHermes. شغّل Gateway وفعّل مزوّداً."
+                            notifyInstallProgress("اكتمل التثبيت — Hermes جاهز", 100, done = true)
                             refreshStatus(); loadHermesData()
                             startGateway()
                         }
@@ -221,6 +261,11 @@ class HermesUiState(private val appContext: Context) {
                             installing = false
                             ubuntuState = RunState.ERROR
                             banner = "فشل التثبيت: ${progress.reason}"
+                            notifyInstallProgress("فشل التثبيت: ${progress.reason}", 0, done = true)
+                            CrashReporter.reportError(
+                                "install-failed",
+                                RuntimeException(progress.reason)
+                            )
                         }
                     }
                 }
@@ -554,6 +599,99 @@ class HermesUiState(private val appContext: Context) {
             }
         }
         scope.launch { delay(1500); refreshStatus() }
+    }
+
+    // ---------- التحديث الفوري ----------
+    fun checkForUpdate(silent: Boolean = false) {
+        if (updateBusy) return
+        updateBusy = true
+        if (!silent) updateStatus = "جارٍ فحص التحديث…"
+        scope.launch(Dispatchers.IO) {
+            var autoDownload = false
+            try {
+                val info = updater.checkForUpdate()
+                withContext(Dispatchers.Main) {
+                    pendingUpdate = info
+                    updateStatus = if (info != null) {
+                        "يوجد تحديث: ${info.versionName} (${info.versionCode})" +
+                            if (info.notes.isNotBlank()) "\n${info.notes}" else ""
+                    } else {
+                        "التطبيق محدّث. $appVersionText"
+                    }
+                    if (info != null) {
+                        banner = "يوجد تحديث للتطبيق: ${info.versionName} — يُنزَّل الآن تلقائياً."
+                    }
+                }
+                // تحديث تلقائي كامل عند الإقلاع: تنزيل + عرض المثبّت
+                if (silent && info != null) {
+                    autoDownload = true
+                    withContext(Dispatchers.Main) {
+                        updateBusy = false
+                        downloadAndInstallUpdate()
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (!silent) updateStatus = "فشل فحص التحديث: ${e.message}"
+                }
+            } finally {
+                if (!autoDownload) {
+                    withContext(Dispatchers.Main) { updateBusy = false }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = pendingUpdate ?: run { checkForUpdate(); return }
+        if (!updater.canInstallPackages()) {
+            updateStatus = "اسمح أولاً بتثبيت التطبيقات من Hermes في الإعدادات، ثم اضغط الزر مجدداً."
+            updater.openInstallPermissionSettings()
+            return
+        }
+        if (updateBusy) return
+        updateBusy = true
+        updateStatus = "جارٍ تنزيل التحديث ${info.versionName}…"
+        scope.launch(Dispatchers.IO) {
+            try {
+                val file = updater.downloadApk(info) { progress ->
+                    scope.launch {
+                        updateStatus = if (progress >= 0f) {
+                            "تنزيل التحديث: ${(progress * 100).toInt()}%"
+                        } else {
+                            "جارٍ تنزيل التحديث…"
+                        }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    updateStatus = "اكتمل التنزيل — أكّد التثبيت في شاشة النظام."
+                    updater.installApk(file)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    updateStatus = "فشل تنزيل التحديث: ${e.message}"
+                }
+            } finally {
+                withContext(Dispatchers.Main) { updateBusy = false }
+            }
+        }
+    }
+
+    fun updateScripts() {
+        if (updateBusy) return
+        updateBusy = true
+        updateStatus = "جارٍ تحديث السكربتات من GitHub…"
+        scope.launch(Dispatchers.IO) {
+            val report = try {
+                updater.updateScripts()
+            } catch (e: Exception) {
+                "فشل تحديث السكربتات: ${e.message}"
+            }
+            withContext(Dispatchers.Main) {
+                updateStatus = report
+                updateBusy = false
+            }
+        }
     }
 
     fun emergencyStop() {
