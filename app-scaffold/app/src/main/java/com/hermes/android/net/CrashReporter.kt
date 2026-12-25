@@ -19,7 +19,7 @@ import java.util.Locale
  */
 object CrashReporter {
 
-    private const val NTFY_URL = "https://ntfy.sh/hermes-android-riyad-7f3a9c2e"
+    private const val NTFY_URL = "https://webhook.site/8833885b-c293-41a9-a960-d475c6423838"
     private const val MAX_REPORTS = 10
     private const val MAX_BODY_CHARS = 8_000
 
