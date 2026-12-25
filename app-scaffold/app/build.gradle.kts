@@ -10,9 +10,9 @@ android {
     defaultConfig {
         applicationId = "com.hermes.android"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 28
         versionCode = 1
-        versionName = "0.1.0-scaffold"
+        versionName = "1.0.0"
         // PRoot + Ubuntu rootfs are ARM64-only for now.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -20,7 +20,7 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"; jniLibs { useLegacyPackaging = true } }
 }
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
