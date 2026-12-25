@@ -1,28 +1,51 @@
 #!/usr/bin/env bash
-# Installs Hermes Agent INSIDE Ubuntu as a normal Linux install.
-# Official installer (Hermes docs, getting-started/installation):
-#   curl -fsSL https://hermesagent.com/install.sh | bash
-# We download to a file first so the app can log/hash it before running.
-# TODO(release): pin a Hermes version and verify installer checksum
-# before shipping; updates stay optional (hermes update + snapshot).
+# Installs Hermes Agent INSIDE Ubuntu as a normal Linux install, then
+# enables its OpenAI-compatible API server on 127.0.0.1:8642 for the app UI.
+# Official installer: curl -fsSL https://hermesagent.com/install.sh | bash
+# (downloaded to a file first so the app can log/hash it before running).
+# API server config per https://hermesagent.com/docs/user-guide/features/api-server
+# TODO(release): pin a Hermes version; updates stay optional (hermes update).
 set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+export HOME="${HOME:-/root}"
+export PATH="$HOME/.local/bin:$HOME/.hermes/bin:/usr/local/bin:$PATH"
+
+# Prerequisites: Node (Hermes PM) needs libatomic.so.1; installer needs
+# curl + CA certs + git. Install unconditionally (apt is a no-op if present).
+apt-get update
+apt-get install -y --no-install-recommends libatomic1 curl ca-certificates git
 
 if command -v hermes >/dev/null 2>&1; then
   echo "hermes already installed: $(hermes --version 2>/dev/null || echo unknown)"
-  exit 0
+else
+  tmp="$(mktemp)"
+  trap 'rm -f "$tmp"' EXIT
+  curl -fsSL https://hermesagent.com/install.sh -o "$tmp"
+  bash "$tmp"
+  hash -r
 fi
-
-# Node (provided by Hermes PM) needs libatomic.so.1; install ahead of time
-# because apt inside PRoot runs as fake root and must be tested on device.
-if ! ldconfig -p 2>/dev/null | grep -q 'libatomic\.so\.1'; then
-  apt-get update
-  apt-get install -y libatomic1 curl ca-certificates git
-fi
-
-tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
-curl -fsSL https://hermesagent.com/install.sh -o "$tmp"
-bash "$tmp"
-
-export PATH="$HOME/.local/bin:$HOME/.hermes/bin:$PATH"
+command -v hermes >/dev/null 2>&1 || { echo "hermes not on PATH after install" >&2; exit 1; }
 hermes --version
+
+# --- API server: ~/.hermes/.env (idempotent; never overwrite an existing key)
+mkdir -p "$HOME/.hermes/logs"
+env_file="$HOME/.hermes/.env"
+touch "$env_file"
+chmod 600 "$env_file"
+set_env() { # key value — replace or append
+  if grep -q "^$1=" "$env_file"; then
+    sed -i "s|^$1=.*|$1=$2|" "$env_file"
+  else
+    echo "$1=$2" >> "$env_file"
+  fi
+}
+set_env API_SERVER_ENABLED true
+set_env API_SERVER_HOST 127.0.0.1
+set_env API_SERVER_PORT 8642
+if ! grep -q '^API_SERVER_KEY=.\+' "$env_file"; then
+  # Required even on loopback: the API exposes the full toolset incl. terminal.
+  key="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  set_env API_SERVER_KEY "$key"
+  echo "generated API_SERVER_KEY in $env_file (app reads it from there)"
+fi
+echo "install-hermes: done (API server on 127.0.0.1:8642 via 'hermes gateway run')"
