@@ -1,0 +1,25 @@
+# أسرار وبيانات مستخدم
+.env
+*.key
+*.jks
+*.keystore
+secrets/
+
+# rootfs وملفات كبيرة
+rootfs/
+*.tar
+*.tar.gz
+*.tar.xz
+*.img
+
+# بناء أندرويد
+.gradle/
+build/
+app-scaffold/app/build/
+local.properties
+*.apk
+*.aab
+app-scaffold/app/build/
+app-scaffold/.gradle/
+app-scaffold/.kotlin/
+app-scaffold/local.properties

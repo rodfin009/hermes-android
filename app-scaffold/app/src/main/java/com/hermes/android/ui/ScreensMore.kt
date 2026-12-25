@@ -1,0 +1,369 @@
+package com.hermes.android.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+
+/** المزيد: مدخل Skills والبوابات والإعدادات بأزرار كبيرة واضحة. */
+@Composable
+fun MoreScreen(go: (Destination) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ScreenTitle("المزيد", "كل قدرات Hermes مرتبة بأزرار، لا أوامر نصية فقط.")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            QuickAction("✦", "Skills وذاكرة", "مهارات، MEMORY، جلسات", Modifier.weight(1f)) {
+                go(Destination.SKILLS)
+            }
+            QuickAction("⇄", "بوابات مراسلة", "Telegram وDiscord وغيرهما", Modifier.weight(1f)) {
+                go(Destination.GATEWAYS)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            QuickAction("⚙", "إعدادات وأذونات", "مظهر، خلفية، بطارية", Modifier.weight(1f)) {
+                go(Destination.SETTINGS)
+            }
+            QuickAction("☰", "مهام وعمليات", "Cron وsubagents وسجلات", Modifier.weight(1f)) {
+                go(Destination.TASKS)
+            }
+        }
+    }
+}
+
+/** مهام Cron والعمليات والوكلاء الفرعيون. */
+@Composable
+fun TasksScreen(state: HermesUiState) {
+    var newName by remember { mutableStateOf("") }
+    var newSchedule by remember { mutableStateOf("كل يوم 09:00") }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenTitle("مهام وعمليات", "Cron يعمل ما دامت البوابة والخدمة حيتين، مع إشعار عند الاكتمال.")
+
+        SectionCard("مهام مجدولة (Cron)", "بلغة طبيعية أو تعبير Cron، وتسليم محلي أو لمنصة مراسلة.") {
+            if (state.cronTasks.isEmpty()) {
+                EmptyState("☰", "لا مهام بعد", "أضف أول مهمة من النموذج بالأسفل.")
+            }
+            state.cronTasks.forEachIndexed { index, task ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ToggleRow(task.name, "${task.schedule} — آخر تشغيل: ${task.lastRun}", task.enabled) {
+                        state.cronTasks[index] = task.copy(enabled = it)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            state.cronTasks[index] = task.copy(lastRun = "الآن (عرض)")
+                            state.banner = "شُغّلت «${task.name}» — التنفيذ الحقيقي عبر Hermes Cron."
+                        }) { Text("تشغيل الآن") }
+                        TextButton(onClick = { state.cronTasks.removeAt(index) }) { Text("حذف") }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = newName, onValueChange = { newName = it },
+                label = { Text("اسم مهمة جديدة") },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                singleLine = true
+            )
+            ChipRow(listOf("كل يوم 09:00", "كل ساعة", "كل اثنين 10:00", "كل 30 دقيقة"), newSchedule) {
+                newSchedule = it
+            }
+            PrimaryAction("إضافة مهمة", Modifier.fillMaxWidth()) {
+                if (newName.isNotBlank()) {
+                    val nextId = (state.cronTasks.maxOfOrNull { it.id } ?: 0) + 1
+                    state.cronTasks.add(CronTask(nextId, newName.trim(), newSchedule, true, "لم يعمل بعد"))
+                    newName = ""
+                }
+            }
+        }
+
+        SectionCard("عمليات Ubuntu", "المشرف يبقي عدد العمليات تحت حد قتل أندرويد للعمليات الفرعية.") {
+            state.processes.forEachIndexed { index, proc ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusDot(if (proc.running) RunState.RUNNING else RunState.STOPPED)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(proc.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            proc.detail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(onClick = {
+                        state.processes[index] = proc.copy(running = !proc.running)
+                    }) { Text(if (proc.running) "إيقاف" else "تشغيل") }
+                }
+            }
+        }
+
+        SectionCard("وكلاء فرعيون (Subagents)", "حد متزامن مخفّض يناسب ذاكرة الهاتف وحرارته.") {
+            Text("الحد الأقصى المتزامن: ${state.subagentLimit.roundToInt()}")
+            Slider(
+                value = state.subagentLimit,
+                onValueChange = { state.subagentLimit = it },
+                valueRange = 1f..6f,
+                steps = 4
+            )
+            OutlinedButton(onClick = { state.banner = "مراقبة وإيقاف الوكلاء الفرعيين تُربط بـ Gateway." }) {
+                Text("مراقبة الوكلاء")
+            }
+        }
+    }
+}
+
+/** Skills والذاكرة وبحث الجلسات. */
+@Composable
+fun SkillsScreen(state: HermesUiState) {
+    var query by remember { mutableStateOf("") }
+    var sessionQuery by remember { mutableStateOf("") }
+    val filtered = state.skills.filter {
+        query.isBlank() || it.name.contains(query, true) || it.description.contains(query)
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenTitle("Skills وذاكرة", "Hermes يتعلم مهارات من عمله ويتذكر تفضيلاتك عبر الجلسات.")
+
+        SectionCard("المهارات", "كتالوج مدمج + Hub + إنشاء ذاتي مع Curator.") {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                label = { Text("ابحث في المهارات") },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                singleLine = true
+            )
+            if (filtered.isEmpty()) {
+                EmptyState("✦", "لا نتائج", "جرّب كلمة أخرى أو امسح البحث.", "مسح البحث") { query = "" }
+            }
+            filtered.forEach { skill ->
+                val index = state.skills.indexOf(skill)
+                ToggleRow(skill.name, skill.description, skill.enabled) {
+                    state.skills[index] = skill.copy(enabled = it)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { state.banner = "Skills Hub يُفتح بعد ربط Hermes." }) {
+                    Text("فتح Hub")
+                }
+                OutlinedButton(onClick = { state.banner = "إنشاء Skill جديد من محادثة Hermes." }) {
+                    Text("Skill جديد")
+                }
+            }
+        }
+
+        SectionCard("الذاكرة", "ملفا MEMORY وUSER يُحقنان في كل جلسة.") {
+            OutlinedTextField(
+                value = state.memoryText, onValueChange = { state.memoryText = it },
+                label = { Text("MEMORY.md") },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                minLines = 3
+            )
+            OutlinedTextField(
+                value = state.userText, onValueChange = { state.userText = it },
+                label = { Text("USER.md") },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                minLines = 3
+            )
+            PrimaryAction("حفظ الذاكرة", Modifier.fillMaxWidth()) {
+                state.banner = "الحفظ الحقيقي يكتب داخل ~/.hermes بعد التثبيت."
+            }
+        }
+
+        SectionCard("بحث الجلسات", "بحث نصي كامل FTS5 في محادثات سابقة واستئنافها.") {
+            OutlinedTextField(
+                value = sessionQuery, onValueChange = { sessionQuery = it },
+                label = { Text("ابحث في جلسات سابقة") },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                singleLine = true
+            )
+            if (sessionQuery.isBlank()) {
+                EmptyState("⌕", "لا جلسات معروضة", "اكتب كلمة للبحث في تاريخ Hermes.")
+            } else {
+                EmptyState("⌕", "لا نتائج محلية بعد", "البحث الحقيقي يعمل بعد تثبيت Hermes وتراكم الجلسات.")
+            }
+        }
+    }
+}
+
+/** بوابات المراسلة وAPI المحلي. */
+@Composable
+fun GatewaysScreen(state: HermesUiState) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenTitle("بوابات مراسلة", "عملية Gateway واحدة تخدم كل المنصات، والذاكرة واحدة أينما كلمته.")
+        SectionCard(
+            "حالة Gateway",
+            "يعمل داخل Ubuntu وتحرسه خدمة الخلفية؛ بدونه تتوقف Cron والمراسلة."
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(state.gatewayState)
+                Spacer(Modifier.width(10.dp))
+                Text("Gateway", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                StatusChip(state.gatewayState)
+            }
+            PrimaryAction(
+                if (state.gatewayState == RunState.RUNNING) "إيقاف Gateway" else "تشغيل Gateway",
+                Modifier.fillMaxWidth()
+            ) { state.toggleGateway() }
+        }
+        SectionCard("المنصات", "«بعيد» يعني حساباً/خدمة خارجية، و«مشروط» يحتاج إعداداً إضافياً.") {
+            state.gateways.forEachIndexed { index, platform ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(platform.name, style = MaterialTheme.typography.bodyLarge)
+                        AssistChip(onClick = {}, label = { Text(platform.tag) })
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = platform.enabled,
+                        onCheckedChange = {
+                            state.gateways[index] = platform.copy(enabled = it)
+                            if (it) state.banner =
+                                "تهيئة ${platform.name} تتم بأمان داخل Hermes (gateway setup)."
+                        }
+                    )
+                }
+            }
+        }
+        SectionCard("MCP وPlugins", "خوادم أدوات محلية stdio أو بعيدة HTTP/OAuth بموافقتك.") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { state.banner = "إضافة MCP: hermes mcp add — من الواجهة بعد الربط." }) {
+                    Text("إضافة MCP")
+                }
+                OutlinedButton(onClick = { state.banner = "اختبار اتصال MCP قبل تفعيل أدواته." }) {
+                    Text("اختبار MCP")
+                }
+            }
+        }
+    }
+}
+
+/** إعدادات: مظهر واتجاه وخلفية وأذونات وتخزين وتحديث. */
+@Composable
+fun SettingsScreen(state: HermesUiState) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenTitle("إعدادات", "المظهر والخلفية والأذونات والتخزين — كلها بأزرار واضحة.")
+
+        SectionCard("المظهر واللغة") {
+            Text("المظهر", style = MaterialTheme.typography.labelLarge)
+            ChipRow(ThemeMode.entries.map { it.label }, state.themeMode.label) { label ->
+                state.themeMode = ThemeMode.entries.first { it.label == label }
+            }
+            ToggleRow("اتجاه عربي RTL", "قلب اتجاه الواجهة كاملة فوراً", state.rtl) { state.rtl = it }
+        }
+
+        SectionCard("التشغيل بالخلفية", "خدمة أمامية دائمة تقلّل قتل النظام، ولا ضمان مطلقاً ضد OEM.") {
+            ToggleRow("خدمة دائمة", "Foreground Service بإشعار ثابت", state.backgroundAlways) {
+                state.backgroundAlways = it
+                state.serviceState = if (it) RunState.RUNNING else RunState.STOPPED
+            }
+            ToggleRow("WakeLock", "إبقاء المعالج مستيقظاً أثناء المهام", state.wakeLock) {
+                state.wakeLock = it
+            }
+            ToggleRow("بدء عند إقلاع الهاتف", "بعد فتح القفل", state.bootStart) { state.bootStart = it }
+            ToggleRow("إشعارات المهام", "Cron واكتمال وكلاء وطلبات موافقة", state.taskNotifications) {
+                state.taskNotifications = it
+            }
+        }
+
+        SectionCard("الأذونات", "اطلب كل إذن عند حاجته، وراجع حالته هنا.") {
+            PermissionRow("إشعارات", state.notificationsGranted) {
+                state.notificationsGranted = true
+                state.banner = "طلب الإذن الحقيقي يظهر من أندرويد عند أول حاجة."
+            }
+            PermissionRow("استثناء البطارية (Xiaomi/Redmi)", state.batteryExempt) {
+                state.batteryExempt = true
+                state.banner = "سنرشدك لإعدادات بطارية Redmi خطوة بخطوة."
+            }
+            PermissionRow("مشاركة تخزين الهاتف مع Ubuntu", state.storageShared) {
+                state.storageShared = true
+            }
+        }
+
+        SectionCard("التخزين والنسخ", "بيانات Hermes في ~/.hermes داخل Ubuntu.") {
+            Text(
+                "حجم Ubuntu وHermes يظهر هنا بعد التثبيت.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { state.banner = "تصدير نسخة ~/.hermes إلى ملف." }) {
+                    Text("نسخ احتياطي")
+                }
+                OutlinedButton(onClick = { state.banner = "استيراد نسخة سابقة مع تحقق." }) {
+                    Text("استيراد")
+                }
+            }
+        }
+
+        SectionCard("التحديث والأمان", "إصدار Hermes مثبّت، والتحديث اختياري مع snapshot وتراجع.") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { state.banner = "فحص تحديث Hermes دون تثبيته تلقائياً." }) {
+                    Text("فحص تحديث")
+                }
+                OutlinedButton(onClick = { state.banner = "مفاتيح API في Keystore، ولا تظهر في السجلات." }) {
+                    Text("الأمان")
+                }
+            }
+            Button(
+                onClick = {
+                    state.gatewayState = RunState.STOPPED
+                    state.serviceState = RunState.STOPPED
+                    state.banner = "أُوقف كل شيء (عرض محلي)."
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) { Text("إيقاف طارئ لكل شيء") }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun PermissionRow(name: String, granted: Boolean, onRequest: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (granted) "ممنوح" else "غير ممنوح بعد",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        OutlinedButton(onClick = onRequest, enabled = !granted) {
+            Text(if (granted) "تم" else "طلب")
+        }
+    }
+}

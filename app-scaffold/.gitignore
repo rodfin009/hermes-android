@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+# Downloaded at first run / supplied separately, never committed:
+app/src/main/jniLibs/
+rootfs/
