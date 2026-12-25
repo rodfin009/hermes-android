@@ -13,7 +13,10 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.hermes.android.MainActivity
 import com.hermes.android.R
+import com.hermes.android.data.Prefs
+import com.hermes.android.linux.GatewayState
 import com.hermes.android.linux.ProcessSupervisor
+import com.hermes.android.linux.RootfsInstaller
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,41 +24,89 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the Ubuntu/PRoot stack + Hermes gateway alive in the background.
- *
- * Reality check (see PLAN.md): a foreground service + partial WakeLock +
- * battery-optimisation exemption greatly reduces OEM kills but cannot
- * guarantee 100% permanence, especially on Xiaomi/Redmi. Must be tested
- * on the target device.
+ * خدمة أمامية تحرس Ubuntu/PRoot وHermes Gateway في الخلفية.
+ * WakeLock مشروط: يُقتنى فقط عند تفعيله في الإعدادات أو أثناء
+ * عمل Gateway فعلياً. الإشعار يعكس حالة حقيقية ويتحدث معها.
+ * لا ضمان مطلق ضد قتل OEM (Xiaomi/Redmi) — يلزم استثناء بطارية.
  */
 class HermesForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var wakeLock: PowerManager.WakeLock? = null
-    private lateinit var supervisor: ProcessSupervisor
 
     override fun onCreate() {
         super.onCreate()
-        supervisor = ProcessSupervisor(applicationContext)
         createChannels()
-        startForegroundCompat(buildNotification("Starting Ubuntu + Hermes…"))
-        acquireWakeLock()
-        scope.launch { supervisor.startAll() }
+        startForegroundCompat(buildNotification(statusText()))
+        observeState()
+        if (Prefs.gatewayWanted(this) && RootfsInstaller(this).isInstalled) {
+            ProcessSupervisor.start(this)
+        }
+        updateWakeLock()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Restart if the system kills us and resources allow.
+        when (intent?.action) {
+            ACTION_START_GATEWAY -> ProcessSupervisor.start(this)
+            ACTION_STOP_GATEWAY -> ProcessSupervisor.stop(this)
+            ACTION_RESTART_GATEWAY -> ProcessSupervisor.restart(this)
+            ACTION_STOP_SERVICE -> {
+                ProcessSupervisor.stop(this)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+        updateWakeLock()
+        refreshNotification()
         return START_STICKY
     }
 
     override fun onDestroy() {
-        scope.launch { supervisor.stopAll() }
+        // إيقاف مباشر بلا سباق إلغاء: stopAll ليست suspend.
+        ProcessSupervisor.stop(this)
         wakeLock?.takeIf { it.isHeld }?.release()
         scope.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun observeState() {
+        scope.launch {
+            ProcessSupervisor.state.collect {
+                refreshNotification()
+                updateWakeLock()
+            }
+        }
+    }
+
+    private fun statusText(): String = when (ProcessSupervisor.state.value) {
+        GatewayState.RUNNING -> "Hermes Gateway يعمل — مراسلة + Cron + API :8642"
+        GatewayState.STARTING -> "جارٍ إقلاع Ubuntu + Hermes…"
+        GatewayState.ERROR -> "Gateway توقف — إعادة تشغيل تلقائية"
+        GatewayState.NOT_INSTALLED -> "Ubuntu/Hermes غير مثبّت بعد — افتح التطبيق للتثبيت"
+        GatewayState.STOPPED -> "Hermes متوقف — افتح التطبيق للتشغيل"
+    }
+
+    private fun refreshNotification() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIFICATION_ID, buildNotification(statusText()))
+    }
+
+    /** WakeLock مشروط بإعداد المستخدم أو بعمل Gateway فعلي. */
+    private fun updateWakeLock() {
+        val needed = Prefs.wakeLock(this) ||
+            ProcessSupervisor.state.value == GatewayState.RUNNING
+        if (needed && wakeLock?.isHeld != true) {
+            val pm = getSystemService(PowerManager::class.java)
+            wakeLock = pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK, "hermes:linux-stack"
+            ).apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+        } else if (!needed) {
+            wakeLock?.takeIf { it.isHeld }?.release()
+        }
+    }
 
     private fun startForegroundCompat(notification: Notification) {
         if (Build.VERSION.SDK_INT >= 34) {
@@ -66,13 +117,6 @@ class HermesForegroundService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-    }
-
-    private fun acquireWakeLock() {
-        val pm = getSystemService(PowerManager::class.java)
-        wakeLock = pm.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK, "hermes:linux-stack"
-        ).apply { setReferenceCounted(false); acquire() }
     }
 
     private fun createChannels() {
@@ -96,18 +140,28 @@ class HermesForegroundService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val stopIntent = PendingIntent.getService(
+            this, 1,
+            Intent(this, HermesForegroundService::class.java).setAction(ACTION_STOP_GATEWAY),
+            PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_SERVICE)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Hermes")
             .setContentText(text)
             .setContentIntent(openApp)
             .setOngoing(true)
+            .addAction(android.R.drawable.ic_media_pause, "إيقاف Gateway", stopIntent)
             .build()
     }
 
     companion object {
         const val CHANNEL_SERVICE = "hermes_service"
         const val CHANNEL_TASKS = "hermes_tasks"
+        const val ACTION_START_GATEWAY = "com.hermes.android.START_GATEWAY"
+        const val ACTION_STOP_GATEWAY = "com.hermes.android.STOP_GATEWAY"
+        const val ACTION_RESTART_GATEWAY = "com.hermes.android.RESTART_GATEWAY"
+        const val ACTION_STOP_SERVICE = "com.hermes.android.STOP_SERVICE"
         private const val NOTIFICATION_ID = 1001
     }
 }
