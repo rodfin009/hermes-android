@@ -1,6 +1,6 @@
 {
-  "versionCode": 141,
-  "versionName": "1.0.41",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.41/hermes-android.apk",
-  "notes": "Crash reports via webhook.site; include install log"
+  "versionCode": 147,
+  "versionName": "1.0.47",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.47/hermes-android.apk",
+  "notes": "ARM64 emulator full install test"
 }
