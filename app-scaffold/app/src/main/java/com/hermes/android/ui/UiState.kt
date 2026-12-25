@@ -264,7 +264,7 @@ class HermesUiState(private val appContext: Context) {
                             notifyInstallProgress("فشل التثبيت: ${progress.reason}", 0, done = true)
                             CrashReporter.reportError(
                                 "install-failed",
-                                RuntimeException(progress.reason)
+                                RuntimeException(progress.reason + "\n--- install log tail ---\n" + installLog.takeLast(6000))
                             )
                         }
                     }
