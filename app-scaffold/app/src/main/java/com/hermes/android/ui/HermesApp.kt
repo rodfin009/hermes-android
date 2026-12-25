@@ -39,13 +39,13 @@ import kotlinx.coroutines.delay
 
 /**
  * هيكل التطبيق: شريط حالة دائم، تنقّل سفلي بخمس وجهات، وشاشات فرعية
- * (Skills/بوابات/إعدادات) من «المزيد». كل الشاشات تعمل بحالة محلية stub
- * حتى يُربط Gateway/API وPTY وطبقة Ubuntu فعلياً.
+ * (Skills/بوابات/إعدادات) من «المزيد». الشاشات مربوطة بـGateway/API وTerminal وطبقة Ubuntu فعلياً.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HermesApp() {
-    val state = remember { HermesUiState() }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val state = remember { HermesUiState(appContext) }
     var destination by remember { mutableStateOf(Destination.HERMES) }
     val bottomDestinations = listOf(
         Destination.HERMES, Destination.TERMINAL, Destination.PREVIEW,
@@ -56,13 +56,7 @@ fun HermesApp() {
         else -> destination
     }
 
-    // عرض محلي: إقلاع Gateway يكتمل بعد تأخير قصير أينما ضُغط الزر.
-    LaunchedEffect(state.gatewayState) {
-        if (state.gatewayState == RunState.STARTING) {
-            delay(1200)
-            state.gatewayStarted()
-        }
-    }
+    LaunchedEffect(Unit) { state.refreshStatus(); state.loadHermesData() }
 
     BackHandler(enabled = destination !in bottomDestinations) {
         destination = Destination.MORE
