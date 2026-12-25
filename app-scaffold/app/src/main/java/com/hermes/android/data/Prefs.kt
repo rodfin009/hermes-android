@@ -1,0 +1,42 @@
+package com.hermes.android.data
+
+import android.content.Context
+
+/** تفضيلات محفوظة تحكم الخدمة والإقلاع والواجهة. */
+object Prefs {
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("hermes_prefs", Context.MODE_PRIVATE)
+
+    fun bootStart(context: Context): Boolean = prefs(context).getBoolean("bootStart", true)
+    fun setBootStart(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("bootStart", v).apply()
+
+    fun backgroundAlways(context: Context): Boolean =
+        prefs(context).getBoolean("backgroundAlways", true)
+    fun setBackgroundAlways(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("backgroundAlways", v).apply()
+
+    fun wakeLock(context: Context): Boolean = prefs(context).getBoolean("wakeLock", false)
+    fun setWakeLock(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("wakeLock", v).apply()
+
+    fun taskNotifications(context: Context): Boolean =
+        prefs(context).getBoolean("taskNotifications", true)
+    fun setTaskNotifications(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("taskNotifications", v).apply()
+
+    fun provider(context: Context): String =
+        prefs(context).getString("provider", "OpenRouter") ?: "OpenRouter"
+    fun setProvider(context: Context, v: String) =
+        prefs(context).edit().putString("provider", v).apply()
+
+    fun model(context: Context): String =
+        prefs(context).getString("model", "") ?: ""
+    fun setModel(context: Context, v: String) =
+        prefs(context).edit().putString("model", v).apply()
+
+    fun gatewayWanted(context: Context): Boolean =
+        prefs(context).getBoolean("gatewayWanted", true)
+    fun setGatewayWanted(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("gatewayWanted", v).apply()
+}
