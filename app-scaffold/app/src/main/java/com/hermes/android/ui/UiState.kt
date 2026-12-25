@@ -1,15 +1,33 @@
 package com.hermes.android.ui
 
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.hermes.android.data.HermesData
+import com.hermes.android.data.Prefs
+import com.hermes.android.linux.GatewayState
+import com.hermes.android.linux.ProcessSupervisor
+import com.hermes.android.linux.ProotRunner
+import com.hermes.android.linux.RootfsInstaller
+import com.hermes.android.linux.TerminalManager
+import com.hermes.android.net.HermesApiClient
+import com.hermes.android.service.HermesForegroundService
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/**
- * حالة واجهة محلية (stub) لعرض كل الشاشات والأزرار قبل ربط Hermes فعلياً.
- * عند التكامل الحقيقي تُستبدل هذه الحالة ببيانات Gateway/API على
- * 127.0.0.1:8642 وبأحداث الخدمة الخلفية، دون تغيير الشاشات.
- */
 enum class RunState(val label: String) {
     STOPPED("متوقف"), STARTING("يقلع…"), RUNNING("يعمل"), ERROR("خطأ"), NOT_INSTALLED("غير مثبّت")
 }
@@ -21,33 +39,50 @@ data class CronTask(
     var name: String,
     var schedule: String,
     var enabled: Boolean,
-    var lastRun: String
+    var lastRun: String,
+    val hermesId: String = ""
 )
 
 data class GuestProcess(val name: String, val detail: String, var running: Boolean)
 
-data class SkillItem(val name: String, val description: String, var enabled: Boolean)
+data class SkillItem(
+    val name: String, val description: String, var enabled: Boolean,
+    val dirPath: String = ""
+)
 
 data class GatewayPlatform(
     val name: String,
-    val tag: String, // محلي / بعيد / مشروط
+    val tag: String,
     var enabled: Boolean
 )
 
-class HermesUiState {
-    // حالة الطبقات
+/**
+ * حالة الواجهة ومتحكمها الحقيقي: تثبيت Ubuntu/Hermes، Gateway عبر
+ * الخدمة الأمامية، محادثة عبر API :8642، Terminal عبر PRoot،
+ * وبيانات ~/.hermes الحقيقية (ذاكرة/مهارات/Cron/بوابات).
+ */
+class HermesUiState(private val appContext: Context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val installer = RootfsInstaller(appContext)
+    private val runner = ProotRunner(appContext)
+    private val api = HermesApiClient(appContext)
+    private val data = HermesData(appContext)
+
     var ubuntuState by mutableStateOf(RunState.NOT_INSTALLED)
     var hermesState by mutableStateOf(RunState.NOT_INSTALLED)
     var gatewayState by mutableStateOf(RunState.STOPPED)
     var serviceState by mutableStateOf(RunState.RUNNING)
-    var installProgress by mutableStateOf(0f) // 0..1، للعرض فقط
+    var installProgress by mutableStateOf(0f)
+    var installing by mutableStateOf(false)
+    var installLog by mutableStateOf("")
     var banner by mutableStateOf<String?>(null)
+    var chatBusy by mutableStateOf(false)
 
-    // المحادثة والنموذج والأدوات
-    var provider by mutableStateOf("OpenRouter")
-    var modelName by mutableStateOf("اختر نموذجاً")
+    var provider by mutableStateOf(Prefs.provider(appContext))
+    var modelName by mutableStateOf(Prefs.model(appContext))
     val messages = mutableStateListOf(
-        ChatMessage(false, "مرحباً رياض، أنا Hermes. هذه واجهة تجريبية محلية — لم أتصل بـUbuntu بعد، لكن كل الأزرار والخيارات هنا جاهزة للربط.")
+        ChatMessage(false, "مرحباً رياض، أنا Hermes. ثبّت Ubuntu وHermes من الأعلى، فعّل مزوّداً، وكلمني من هنا.")
     )
     val toolToggles = mutableStateListOf(
         "Terminal" to true, "الملفات" to true, "الويب" to true,
@@ -55,44 +90,26 @@ class HermesUiState {
         "تنفيذ كود" to true, "Subagents" to true
     )
 
-    // Terminal
-    val terminalLines = mutableStateListOf(
-        "Ubuntu 24.04 ARM64 — جلسة تجريبية (stub)",
-        "hermes@android:~$ hermes --version",
-        "(سيظهر الإصدار الحقيقي بعد تثبيت Ubuntu وHermes)",
-        "hermes@android:~$ "
-    )
     var terminalSession by mutableStateOf(1)
+    val terminalLines get() = TerminalManager.session(terminalSession).lines
 
-    // معاينة localhost
     var previewPort by mutableStateOf("3000")
     var previewOpen by mutableStateOf(false)
     var previewReloads by mutableStateOf(0)
 
-    // المهام والعمليات
-    val cronTasks = mutableStateListOf(
-        CronTask(1, "موجز صباحي", "كل يوم 08:00", true, "لم يعمل بعد"),
-        CronTask(2, "نسخ احتياطي لـ ~/.hermes", "كل يوم 03:00", true, "لم يعمل بعد"),
-        CronTask(3, "فحص تحديثات Hermes", "كل اثنين 10:00", false, "لم يعمل بعد")
-    )
+    val cronTasks = mutableStateListOf<CronTask>()
     val processes = mutableStateListOf(
         GuestProcess("hermes gateway", "Gateway + Cron + API :8642", false),
         GuestProcess("next-server", "Next.js dev — localhost:3000", false),
-        GuestProcess("bash (Terminal)", "جلسة PTY داخل Ubuntu", true)
+        GuestProcess("bash (Terminal)", "جلسة داخل Ubuntu", false)
     )
     var subagentLimit by mutableStateOf(3f)
+    @Volatile private var nextProcess: Process? = null
 
-    // Skills والذاكرة
-    val skills = mutableStateListOf(
-        SkillItem("github-pr-workflow", "إنشاء ومراجعة Pull Requests", true),
-        SkillItem("nextjs-project", "إنشاء وتشغيل مشاريع Next.js على localhost", true),
-        SkillItem("web-research", "بحث ويب مع مصادر", true),
-        SkillItem("daily-briefing", "موجز يومي مجدول", false)
-    )
-    var memoryText by mutableStateOf("MEMORY.md — ملاحظات Hermes الدائمة ستظهر هنا بعد الربط.")
-    var userText by mutableStateOf("USER.md — تفضيلاتك التي يتذكرها Hermes ستظهر هنا.")
+    val skills = mutableStateListOf<SkillItem>()
+    var memoryText by mutableStateOf("")
+    var userText by mutableStateOf("")
 
-    // بوابات المراسلة
     val gateways = mutableStateListOf(
         GatewayPlatform("Telegram", "بعيد", false),
         GatewayPlatform("Discord", "بعيد", false),
@@ -105,31 +122,442 @@ class HermesUiState {
         GatewayPlatform("API Server :8642", "محلي", true)
     )
 
-    // الإعدادات والأذونات
     var themeMode by mutableStateOf(ThemeMode.SYSTEM)
     var rtl by mutableStateOf(true)
-    var backgroundAlways by mutableStateOf(true)
-    var wakeLock by mutableStateOf(false)
-    var bootStart by mutableStateOf(true)
-    var taskNotifications by mutableStateOf(true)
+    var backgroundAlways by mutableStateOf(Prefs.backgroundAlways(appContext))
+    var wakeLock by mutableStateOf(Prefs.wakeLock(appContext))
+    var bootStart by mutableStateOf(Prefs.bootStart(appContext))
+    var taskNotifications by mutableStateOf(Prefs.taskNotifications(appContext))
     var batteryExempt by mutableStateOf(false)
     var notificationsGranted by mutableStateOf(false)
     var storageShared by mutableStateOf(false)
+    var storageText by mutableStateOf("")
 
-    fun toggleGateway() {
-        gatewayState = if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) {
-            processes[0] = processes[0].copy(running = false)
-            RunState.STOPPED
-        } else {
-            RunState.STARTING // تتحول إلى RUNNING من الواجهة بعد تأخير قصير (عرض)
+    init {
+        refreshStatus()
+        loadHermesData()
+        scope.launch {
+            ProcessSupervisor.state.collect { gs ->
+                gatewayState = when (gs) {
+                    GatewayState.RUNNING -> RunState.RUNNING
+                    GatewayState.STARTING -> RunState.STARTING
+                    GatewayState.ERROR -> RunState.ERROR
+                    GatewayState.NOT_INSTALLED -> RunState.NOT_INSTALLED
+                    GatewayState.STOPPED -> RunState.STOPPED
+                }
+                processes[0] = processes[0].copy(running = gs == GatewayState.RUNNING)
+            }
+        }
+        scope.launch {
+            while (true) {
+                if (installer.isInstalled) {
+                    val healthy = api.health()
+                    if (healthy && gatewayState != RunState.RUNNING) {
+                        gatewayState = RunState.RUNNING
+                        hermesState = RunState.RUNNING
+                    } else if (!healthy && gatewayState == RunState.RUNNING &&
+                        !ProcessSupervisor.isRunning
+                    ) {
+                        gatewayState = RunState.STOPPED
+                    }
+                }
+                delay(10_000)
+            }
         }
     }
 
-    fun gatewayStarted() {
-        if (gatewayState == RunState.STARTING) {
-            gatewayState = RunState.RUNNING
-            processes[0] = processes[0].copy(running = true)
-            banner = "Gateway يعمل (عرض محلي) — الربط الحقيقي عند اكتمال Ubuntu/Hermes."
+    fun refreshStatus() {
+        val installed = installer.isInstalled
+        ubuntuState = when {
+            installed -> RunState.RUNNING
+            installer.isRootfsExtracted -> RunState.STARTING
+            else -> RunState.NOT_INSTALLED
         }
+        hermesState = if (installed) RunState.RUNNING else RunState.NOT_INSTALLED
+        val pm = appContext.getSystemService(PowerManager::class.java)
+        batteryExempt = pm.isIgnoringBatteryOptimizations(appContext.packageName)
+        val nm = appContext.getSystemService(NotificationManager::class.java)
+        notificationsGranted = nm.areNotificationsEnabled()
+        processes[2] = processes[2].copy(
+            running = TerminalManager.session(terminalSession).alive
+        )
+        processes[1] = processes[1].copy(running = nextProcess?.isAlive == true)
+    }
+
+    // ---------- التثبيت ----------
+    fun startInstall() {
+        if (installing) return
+        installing = true
+        installProgress = 0f
+        installLog = ""
+        ubuntuState = RunState.STARTING
+        scope.launch {
+            installer.install { progress ->
+                scope.launch {
+                    when (progress) {
+                        is RootfsInstaller.Progress.Downloading -> {
+                            installProgress = progress.percent / 100f * 0.4f
+                            installLog = "تنزيل Ubuntu Base… ${progress.percent}%"
+                        }
+                        RootfsInstaller.Progress.Extracting -> {
+                            installProgress = 0.45f; installLog = "استخراج Ubuntu…"
+                        }
+                        RootfsInstaller.Progress.ConfiguringUbuntu -> {
+                            installProgress = 0.6f; installLog = "إعداد Ubuntu وحزمها…"
+                        }
+                        RootfsInstaller.Progress.InstallingHermes -> {
+                            installProgress = 0.8f; installLog = "تثبيت Hermes Agent…"
+                        }
+                        is RootfsInstaller.Progress.Log ->
+                            installLog = progress.line.take(160)
+                        RootfsInstaller.Progress.Done -> {
+                            installProgress = 1f
+                            installing = false
+                            banner = "اكتمل تثبيت Ubuntu وHermes. شغّل Gateway وفعّل مزوّداً."
+                            refreshStatus(); loadHermesData()
+                            startGateway()
+                        }
+                        is RootfsInstaller.Progress.Failed -> {
+                            installing = false
+                            ubuntuState = RunState.ERROR
+                            banner = "فشل التثبيت: ${progress.reason}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- Gateway ----------
+    private fun serviceIntent(action: String?) {
+        val intent = Intent(appContext, HermesForegroundService::class.java)
+        if (action != null) intent.action = action
+        ContextCompat.startForegroundService(appContext, intent)
+        serviceState = RunState.RUNNING
+    }
+
+    fun startGateway() {
+        if (!installer.isInstalled) {
+            banner = "ثبّت Ubuntu وHermes أولاً من زر «بدء التثبيت»."
+            return
+        }
+        gatewayState = RunState.STARTING
+        serviceIntent(HermesForegroundService.ACTION_START_GATEWAY)
+    }
+
+    fun stopGateway() {
+        serviceIntent(HermesForegroundService.ACTION_STOP_GATEWAY)
+        gatewayState = RunState.STOPPED
+    }
+
+    fun toggleGateway() {
+        if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) {
+            stopGateway()
+        } else startGateway()
+    }
+
+    // ---------- المحادثة ----------
+    fun sendChat(text: String) {
+        if (text.isBlank() || chatBusy) return
+        messages.add(ChatMessage(true, text))
+        if (!installer.isInstalled) {
+            messages.add(ChatMessage(false, "Ubuntu/Hermes غير مثبّت بعد. ابدأ التثبيت من الأعلى أولاً."))
+            return
+        }
+        chatBusy = true
+        val replyIndex = messages.size
+        messages.add(ChatMessage(false, "…"))
+        val history = messages.dropLast(1).map {
+            HermesApiClient.ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
+        }
+        scope.launch {
+            try {
+                if (!api.health()) {
+                    startGateway()
+                    messages[replyIndex] = ChatMessage(false, "أُقلع Gateway الآن… أعد الإرسال بعد ثوانٍ.")
+                    return@launch
+                }
+                val sb = StringBuilder()
+                api.chat(history, modelName) { delta ->
+                    sb.append(delta)
+                    messages[replyIndex] = ChatMessage(false, sb.toString())
+                }
+                if (sb.isEmpty()) {
+                    messages[replyIndex] = ChatMessage(false, "(رد فارغ من Hermes — تحقق من المزوّد والنموذج)")
+                }
+            } catch (e: Exception) {
+                messages[replyIndex] = ChatMessage(
+                    false,
+                    "تعذر الاتصال بـHermes API: ${e.message}. تأكد أن Gateway يعمل وأن مزوّداً مفعّلاً."
+                )
+            } finally {
+                chatBusy = false
+            }
+        }
+    }
+
+    fun updateProvider(value: String) {
+        provider = value
+        Prefs.setProvider(appContext, value)
+        banner = "المزوّد: $value — أكمل إعداده (مفتاح/OAuth) من Terminal بأمر hermes model."
+    }
+
+    fun updateModel(value: String) {
+        modelName = value
+        Prefs.setModel(appContext, value)
+    }
+
+    // ---------- إجراءات سريعة ----------
+    fun startNextJs() {
+        if (!installer.isInstalled) { banner = "ثبّت Ubuntu وHermes أولاً."; return }
+        if (nextProcess?.isAlive == true) { banner = "Next.js يعمل على :3000"; return }
+        banner = "جارٍ إنشاء/تشغيل مشروع Next.js داخل Ubuntu…"
+        previewPort = "3000"
+        scope.launch(Dispatchers.IO) {
+            try {
+                val p = runner.execScript("nextjs-smoke.sh")
+                nextProcess = p
+                withContext(Dispatchers.Main) { refreshStatus() }
+                runner.runStreaming(p) { line ->
+                    scope.launch {
+                        TerminalManager.session(1).append("[next] $line")
+                        if (line.contains("Ready") || line.contains("serving")) {
+                            banner = "Next.js يعمل — افتح المعاينة على :3000"
+                            previewOpen = true
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                scope.launch { banner = "فشل Next.js: ${e.message}" }
+            } finally {
+                scope.launch { refreshStatus() }
+            }
+        }
+    }
+
+    fun stopNextJs() {
+        nextProcess?.destroy()
+        nextProcess = null
+        refreshStatus()
+    }
+
+    fun healthCheck() {
+        scope.launch {
+            banner = "جارٍ الفحص الصحي…"
+            val healthy = installer.isInstalled && api.health()
+            val doctor = if (installer.isInstalled) {
+                withContext(Dispatchers.IO) {
+                    try {
+                        runner.runShellCapture("timeout 60 hermes doctor 2>&1 | tail -20").output
+                    } catch (e: Exception) { e.message ?: "" }
+                }
+            } else ""
+            banner = when {
+                !installer.isInstalled -> "غير مثبّت بعد."
+                healthy -> "API :8642 سليم. ${doctor.lines().lastOrNull { it.isNotBlank() } ?: ""}"
+                else -> "API لا يرد. ${doctor.lines().lastOrNull { it.isNotBlank() } ?: "شغّل Gateway."}"
+            }
+            refreshStatus()
+        }
+    }
+
+    fun backup() {
+        if (!installer.isInstalled) { banner = "لا شيء لنسخه قبل التثبيت."; return }
+        banner = "جارٍ إنشاء نسخة احتياطية من ~/.hermes…"
+        scope.launch(Dispatchers.IO) {
+            try {
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                    .format(java.util.Date())
+                val name = "hermes-backup-$stamp.tgz"
+                val result = runner.runShellCapture(
+                    "tar -czf /root/projects/$name -C /root .hermes && ls -lh /root/projects/$name"
+                )
+                scope.launch {
+                    banner = if (result.exitCode == 0) {
+                        "تم النسخ الاحتياطي: projects/$name"
+                    } else "فشل النسخ: ${result.output.take(200)}"
+                }
+            } catch (e: Exception) {
+                scope.launch { banner = "فشل النسخ: ${e.message}" }
+            }
+        }
+    }
+
+    // ---------- Terminal ----------
+    fun terminalEnsure() {
+        TerminalManager.ensureStarted(appContext, terminalSession)
+        refreshStatus()
+    }
+
+    fun terminalSend(command: String) {
+        val s = TerminalManager.ensureStarted(appContext, terminalSession)
+        if (s.alive) s.sendLine(command)
+        else banner = "الجلسة غير حية — ثبّت Ubuntu أولاً."
+    }
+
+    fun terminalKey(key: String) = TerminalManager.sendKey(appContext, terminalSession, key)
+
+    fun terminalClear() = TerminalManager.session(terminalSession).lines.clear()
+
+    // ---------- بيانات Hermes الحقيقية ----------
+    fun loadHermesData() {
+        scope.launch(Dispatchers.IO) {
+            val mem = data.readMemory()
+            val usr = data.readUser()
+            val skillList = data.readSkills()
+            val cron = data.readCronJobs()
+            val gatewayStates = gateways.map { data.gatewayConfigured(it.name) }
+            val sizeMb = data.rootfsSizeBytes() / (1024 * 1024)
+            withContext(Dispatchers.Main) {
+                if (mem.isNotEmpty()) memoryText = mem
+                if (usr.isNotEmpty()) userText = usr
+                if (skillList.isNotEmpty()) {
+                    skills.clear()
+                    skills.addAll(skillList.map {
+                        SkillItem(it.name, it.description, it.enabled, it.dir.absolutePath)
+                    })
+                }
+                if (cron.isNotEmpty()) {
+                    cronTasks.clear()
+                    cronTasks.addAll(cron.mapIndexed { i, job ->
+                        CronTask(i + 1, job.name, job.schedule, job.enabled, job.lastRun, job.id)
+                    })
+                }
+                gateways.forEachIndexed { i, platform ->
+                    if (platform.name != "API Server :8642") {
+                        gateways[i] = platform.copy(enabled = gatewayStates[i])
+                    }
+                }
+                storageText = if (sizeMb > 0) "حجم Ubuntu وHermes: $sizeMb MB" else ""
+            }
+        }
+    }
+
+    fun saveMemory() {
+        scope.launch(Dispatchers.IO) {
+            try {
+                data.saveMemory(memoryText, userText)
+                scope.launch { banner = "حُفظت الذاكرة في ~/.hermes/memories" }
+            } catch (e: Exception) {
+                scope.launch { banner = "فشل حفظ الذاكرة: ${e.message}" }
+            }
+        }
+    }
+
+    fun toggleSkill(index: Int, enabled: Boolean) {
+        val skill = skills[index]
+        skills[index] = skill.copy(enabled = enabled)
+        if (skill.dirPath.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                data.setSkillEnabled(
+                    HermesData.Skill(skill.name, skill.description, File(skill.dirPath), enabled),
+                    enabled
+                )
+            }
+        }
+    }
+
+    fun cronAction(task: CronTask, action: String) {
+        if (!installer.isInstalled) { banner = "ثبّت Hermes أولاً."; return }
+        val id = task.hermesId.ifBlank { task.name }
+        val cmd = when (action) {
+            "run" -> "hermes cron run \"$id\" 2>&1 | tail -5"
+            "delete" -> "hermes cron delete \"$id\" 2>&1 | tail -5"
+            "toggle" -> "hermes cron ${if (task.enabled) "resume" else "pause"} \"$id\" 2>&1 | tail -5"
+            else -> return
+        }
+        scope.launch(Dispatchers.IO) {
+            val result = try { runner.runShellCapture(cmd) } catch (e: Exception) { null }
+            scope.launch {
+                banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() }
+                    ?: "نُفذ أمر Cron: $action"
+                loadHermesData()
+            }
+        }
+    }
+
+    fun cronAdd(name: String, schedule: String) {
+        if (!installer.isInstalled) { banner = "ثبّت Hermes أولاً."; return }
+        scope.launch(Dispatchers.IO) {
+            val safeName = name.replace("\"", "'")
+            val safeSchedule = schedule.replace("\"", "'")
+            val result = try {
+                runner.runShellCapture(
+                    "hermes cron create \"$safeSchedule\" \"$safeName\" 2>&1 | tail -5"
+                )
+            } catch (e: Exception) { null }
+            scope.launch {
+                banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() }
+                    ?: "أُرسل طلب إنشاء المهمة إلى Hermes Cron"
+                loadHermesData()
+            }
+        }
+    }
+
+    fun toggleProcess(index: Int) {
+        when (index) {
+            0 -> toggleGateway()
+            1 -> if (nextProcess?.isAlive == true) stopNextJs() else startNextJs()
+            2 -> terminalEnsure()
+        }
+        refreshStatus()
+    }
+
+    // ---------- الإعدادات ----------
+    fun updateBackgroundAlways(v: Boolean) {
+        backgroundAlways = v
+        Prefs.setBackgroundAlways(appContext, v)
+        if (v) {
+            serviceIntent(null)
+        } else {
+            serviceIntent(HermesForegroundService.ACTION_STOP_SERVICE)
+            serviceState = RunState.STOPPED
+        }
+    }
+
+    fun updateWakeLock(v: Boolean) {
+        wakeLock = v
+        Prefs.setWakeLock(appContext, v)
+        if (backgroundAlways) serviceIntent(null)
+    }
+
+    fun updateBootStart(v: Boolean) {
+        bootStart = v
+        Prefs.setBootStart(appContext, v)
+    }
+
+    fun updateTaskNotifications(v: Boolean) {
+        taskNotifications = v
+        Prefs.setTaskNotifications(appContext, v)
+    }
+
+    fun requestBatteryExemption() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${appContext.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                appContext.startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {
+                banner = "افتح إعدادات البطارية يدوياً واسمح لـHermes بالعمل بالخلفية."
+            }
+        }
+        scope.launch { delay(1500); refreshStatus() }
+    }
+
+    fun emergencyStop() {
+        stopGateway()
+        stopNextJs()
+        TerminalManager.session(terminalSession).stop()
+        serviceIntent(HermesForegroundService.ACTION_STOP_SERVICE)
+        serviceState = RunState.STOPPED
+        banner = "أُوقف كل شيء."
+        refreshStatus()
     }
 }
