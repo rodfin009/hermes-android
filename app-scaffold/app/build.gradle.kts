@@ -11,8 +11,9 @@ android {
         applicationId = "com.hermes.android"
         minSdk = 26
         targetSdk = 28
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI passes -PhermesVersionCode/-PhermesVersionName (run_number based)
+        versionCode = (project.findProperty("hermesVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("hermesVersionName") as String?) ?: "1.0.0"
         // PRoot + Ubuntu rootfs are ARM64-only for now.
         ndk { abiFilters += "arm64-v8a" }
     }
