@@ -1,12 +1,24 @@
 name: Build Hermes Android
 on:
   push:
+    paths-ignore:
+      - 'update.json'
   workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hermes-release
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Compute version
+        id: ver
+        run: |
+          echo "code=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_OUTPUT"
+          echo "name=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -16,8 +28,48 @@ jobs:
           gradle-version: '8.9'
       - name: Build debug APK
         working-directory: app-scaffold
-        run: gradle assembleDebug --stacktrace
+        run: >
+          gradle assembleDebug --stacktrace
+          -PhermesVersionCode=${{ steps.ver.outputs.code }}
+          -PhermesVersionName=${{ steps.ver.outputs.name }}
+      - name: Stage APK
+        run: |
+          mkdir -p dist
+          cp app-scaffold/app/build/outputs/apk/debug/app-debug.apk dist/hermes-android.apk
+          ls -lh dist/
       - uses: actions/upload-artifact@v4
         with:
           name: hermes-android-debug-apk
-          path: app-scaffold/app/build/outputs/apk/debug/*.apk
+          path: dist/hermes-android.apk
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v${{ steps.ver.outputs.name }}" dist/hermes-android.apk \
+            --title "Hermes Android ${{ steps.ver.outputs.name }}" \
+            --notes "${{ github.event.head_commit.message }}" \
+            --target "${{ github.sha }}"
+      - name: Update update.json
+        env:
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          data = {
+              "versionCode": int("${{ steps.ver.outputs.code }}"),
+              "versionName": "${{ steps.ver.outputs.name }}",
+              "apkUrl": "https://github.com/${{ github.repository }}/releases/download/v${{ steps.ver.outputs.name }}/hermes-android.apk",
+              "notes": os.environ.get("NOTES") or "تحديث جديد",
+          }
+          with open("update.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(data)
+          PY
+      - name: Commit update.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update.json
+          git diff --cached --quiet || git commit -m "Update update.json to ${{ steps.ver.outputs.name }} [skip ci]"
+          git push
