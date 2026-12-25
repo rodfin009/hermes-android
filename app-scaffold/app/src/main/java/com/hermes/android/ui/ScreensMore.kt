@@ -76,13 +76,17 @@ fun TasksScreen(state: HermesUiState) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ToggleRow(task.name, "${task.schedule} — آخر تشغيل: ${task.lastRun}", task.enabled) {
                         state.cronTasks[index] = task.copy(enabled = it)
+                        state.cronAction(task.copy(enabled = it), "toggle")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
-                            state.cronTasks[index] = task.copy(lastRun = "الآن (عرض)")
-                            state.banner = "شُغّلت «${task.name}» — التنفيذ الحقيقي عبر Hermes Cron."
+                            state.cronTasks[index] = task.copy(lastRun = "الآن")
+                            state.cronAction(task, "run")
                         }) { Text("تشغيل الآن") }
-                        TextButton(onClick = { state.cronTasks.removeAt(index) }) { Text("حذف") }
+                        TextButton(onClick = {
+                            state.cronAction(task, "delete")
+                            state.cronTasks.removeAt(index)
+                        }) { Text("حذف") }
                     }
                 }
             }
@@ -99,6 +103,7 @@ fun TasksScreen(state: HermesUiState) {
                 if (newName.isNotBlank()) {
                     val nextId = (state.cronTasks.maxOfOrNull { it.id } ?: 0) + 1
                     state.cronTasks.add(CronTask(nextId, newName.trim(), newSchedule, true, "لم يعمل بعد"))
+                    state.cronAdd(newName.trim(), newSchedule)
                     newName = ""
                 }
             }
@@ -117,9 +122,9 @@ fun TasksScreen(state: HermesUiState) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(onClick = {
-                        state.processes[index] = proc.copy(running = !proc.running)
-                    }) { Text(if (proc.running) "إيقاف" else "تشغيل") }
+                    OutlinedButton(onClick = { state.toggleProcess(index) }) {
+                        Text(if (proc.running) "إيقاف" else "تشغيل")
+                    }
                 }
             }
         }
@@ -166,16 +171,16 @@ fun SkillsScreen(state: HermesUiState) {
             filtered.forEach { skill ->
                 val index = state.skills.indexOf(skill)
                 ToggleRow(skill.name, skill.description, skill.enabled) {
-                    state.skills[index] = skill.copy(enabled = it)
+                    state.toggleSkill(index, it)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { state.banner = "Skills Hub يُفتح بعد ربط Hermes." }) {
-                    Text("فتح Hub")
-                }
-                OutlinedButton(onClick = { state.banner = "إنشاء Skill جديد من محادثة Hermes." }) {
-                    Text("Skill جديد")
-                }
+                OutlinedButton(onClick = {
+                    state.banner = "Skills Hub من Terminal: hermes skills hub"
+                }) { Text("فتح Hub") }
+                OutlinedButton(onClick = {
+                    state.banner = "اطلب من Hermes في المحادثة إنشاء Skill، أو أضف مجلداً في ~/.hermes/skills"
+                }) { Text("Skill جديد") }
             }
         }
 
@@ -193,7 +198,7 @@ fun SkillsScreen(state: HermesUiState) {
                 minLines = 3
             )
             PrimaryAction("حفظ الذاكرة", Modifier.fillMaxWidth()) {
-                state.banner = "الحفظ الحقيقي يكتب داخل ~/.hermes بعد التثبيت."
+                state.saveMemory()
             }
         }
 
@@ -248,7 +253,7 @@ fun GatewaysScreen(state: HermesUiState) {
                         onCheckedChange = {
                             state.gateways[index] = platform.copy(enabled = it)
                             if (it) state.banner =
-                                "تهيئة ${platform.name} تتم بأمان داخل Hermes (gateway setup)."
+                                "تهيئة ${platform.name}: من Terminal شغّل hermes gateway setup ثم أعد تشغيل Gateway."
                         }
                     )
                 }
@@ -256,12 +261,12 @@ fun GatewaysScreen(state: HermesUiState) {
         }
         SectionCard("MCP وPlugins", "خوادم أدوات محلية stdio أو بعيدة HTTP/OAuth بموافقتك.") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { state.banner = "إضافة MCP: hermes mcp add — من الواجهة بعد الربط." }) {
-                    Text("إضافة MCP")
-                }
-                OutlinedButton(onClick = { state.banner = "اختبار اتصال MCP قبل تفعيل أدواته." }) {
-                    Text("اختبار MCP")
-                }
+                OutlinedButton(onClick = {
+                    state.banner = "إضافة MCP من Terminal: hermes mcp add"
+                }) { Text("إضافة MCP") }
+                OutlinedButton(onClick = {
+                    state.banner = "اختبار MCP من Terminal: hermes mcp test"
+                }) { Text("اختبار MCP") }
             }
         }
     }
@@ -286,26 +291,26 @@ fun SettingsScreen(state: HermesUiState) {
 
         SectionCard("التشغيل بالخلفية", "خدمة أمامية دائمة تقلّل قتل النظام، ولا ضمان مطلقاً ضد OEM.") {
             ToggleRow("خدمة دائمة", "Foreground Service بإشعار ثابت", state.backgroundAlways) {
-                state.backgroundAlways = it
-                state.serviceState = if (it) RunState.RUNNING else RunState.STOPPED
+                state.updateBackgroundAlways(it)
             }
             ToggleRow("WakeLock", "إبقاء المعالج مستيقظاً أثناء المهام", state.wakeLock) {
-                state.wakeLock = it
+                state.updateWakeLock(it)
             }
-            ToggleRow("بدء عند إقلاع الهاتف", "بعد فتح القفل", state.bootStart) { state.bootStart = it }
+            ToggleRow("بدء عند إقلاع الهاتف", "بعد فتح القفل", state.bootStart) {
+                state.updateBootStart(it)
+            }
             ToggleRow("إشعارات المهام", "Cron واكتمال وكلاء وطلبات موافقة", state.taskNotifications) {
-                state.taskNotifications = it
+                state.updateTaskNotifications(it)
             }
         }
 
         SectionCard("الأذونات", "اطلب كل إذن عند حاجته، وراجع حالته هنا.") {
             PermissionRow("إشعارات", state.notificationsGranted) {
-                state.notificationsGranted = true
-                state.banner = "طلب الإذن الحقيقي يظهر من أندرويد عند أول حاجة."
+                state.banner = "فعّل إشعارات Hermes من إعدادات أندرويد إن لم تظهر."
+                state.refreshStatus()
             }
             PermissionRow("استثناء البطارية (Xiaomi/Redmi)", state.batteryExempt) {
-                state.batteryExempt = true
-                state.banner = "سنرشدك لإعدادات بطارية Redmi خطوة بخطوة."
+                state.requestBatteryExemption()
             }
             PermissionRow("مشاركة تخزين الهاتف مع Ubuntu", state.storageShared) {
                 state.storageShared = true
@@ -314,12 +319,12 @@ fun SettingsScreen(state: HermesUiState) {
 
         SectionCard("التخزين والنسخ", "بيانات Hermes في ~/.hermes داخل Ubuntu.") {
             Text(
-                "حجم Ubuntu وHermes يظهر هنا بعد التثبيت.",
+                state.storageText.ifEmpty { "حجم Ubuntu وHermes يظهر هنا بعد التثبيت." },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { state.banner = "تصدير نسخة ~/.hermes إلى ملف." }) {
+                OutlinedButton(onClick = { state.backup() }) {
                     Text("نسخ احتياطي")
                 }
                 OutlinedButton(onClick = { state.banner = "استيراد نسخة سابقة مع تحقق." }) {
@@ -338,11 +343,7 @@ fun SettingsScreen(state: HermesUiState) {
                 }
             }
             Button(
-                onClick = {
-                    state.gatewayState = RunState.STOPPED
-                    state.serviceState = RunState.STOPPED
-                    state.banner = "أُوقف كل شيء (عرض محلي)."
-                },
+                onClick = { state.emergencyStop() },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
             ) { Text("إيقاف طارئ لكل شيء") }
