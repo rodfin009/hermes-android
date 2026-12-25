@@ -26,6 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
       - name: Build APK (default arm64-v8a)
         working-directory: app-scaffold
         run: gradle assembleDebug --stacktrace
