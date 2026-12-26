@@ -1,0 +1,52 @@
+name: UI Screenshots (emulator, no release)
+on:
+  workflow_dispatch:
+  push:
+    branches: [screenshots-round1]
+permissions:
+  contents: read
+concurrency:
+  group: hermes-screenshots
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build APK (x86_64, current version)
+        working-directory: app-scaffold
+        run: >-
+          gradle assembleDebug --stacktrace
+          -PhermesAbi=x86_64
+          -PhermesVersionCode=183
+          -PhermesVersionName=1.0.83
+      - name: Capture screens on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -partition-size 8192 -memory 4096 -cores 4
+          script: bash capture-screenshots.sh
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: shots/
+          if-no-files-found: warn

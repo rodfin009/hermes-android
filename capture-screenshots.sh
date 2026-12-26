@@ -1,0 +1,133 @@
+#!/bin/bash
+# Capture one screenshot per screen on the emulator. No release is published:
+# this only runs from the screenshots workflow on a side branch.
+set +e
+mkdir -p shots
+PKG=com.hermes.android
+
+cat > /tmp/tap.py <<'PY'
+import re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+def dump():
+    subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml"],
+                   capture_output=True)
+    out = subprocess.run(["adb", "exec-out", "cat", "/sdcard/ui.xml"],
+                         capture_output=True).stdout.decode("utf-8", "ignore")
+    return out
+
+def find(needle, mode):
+    xml = dump()
+    try:
+        root = ET.fromstring(xml)
+    except Exception:
+        return None
+    best = None
+    for node in root.iter("node"):
+        text = node.get("text", "") or ""
+        desc = node.get("content-desc", "") or ""
+        hay = text if mode != "desc" else desc
+        if mode == "exact" and hay.strip() == needle:
+            best = node
+            break
+        if mode in ("contains", "desc") and needle in hay:
+            best = node
+            break
+    if best is None:
+        return None
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", best.get("bounds", ""))
+    if not m:
+        return None
+    x1, y1, x2, y2 = map(int, m.groups())
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+needle, mode = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "exact"
+for _ in range(6):
+    pos = find(needle, mode)
+    if pos:
+        subprocess.run(["adb", "shell", "input", "tap", str(pos[0]), str(pos[1])])
+        print(f"TAPPED {needle!r} at {pos}")
+        time.sleep(2)
+        sys.exit(0)
+    time.sleep(1)
+print(f"NOT FOUND {needle!r} mode={mode}")
+# keep the last hierarchy for debugging
+open("shots/last-ui.xml", "w", encoding="utf-8").write(dump())
+sys.exit(1)
+PY
+
+tap() { python3 /tmp/tap.py "$1" "${2:-exact}"; }
+shot() { dismiss_anr; ensure_app; dismiss_anr; sleep 2; dump_ui "$1"; adb exec-out screencap -p > "shots/$1.png"; echo "SHOT $1 $(stat -c%s "shots/$1.png" 2>/dev/null)"; }
+back() { adb shell input keyevent 4; sleep 2; }
+dismiss_anr() {
+  # Pixel Launcher ANR dialog on the emulator blocks every tap; tap "Wait".
+  if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -q "isn't responding"; then
+    echo "DISMISSING ANR DIALOG"
+    adb shell input tap 320 1390; sleep 3
+  fi
+}
+ensure_app() {
+  if ! adb shell dumpsys window windows 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
+    echo "APP NOT FOCUSED, relaunching"
+    adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
+  fi
+}
+dump_ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "shots/$1.xml" 2>/dev/null; }
+
+adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+# Seed a representative installed state so first launch does not start the
+# multi-GB Ubuntu install and distort the UI screenshots.
+adb shell run-as $PKG mkdir -p files/ubuntu-rootfs shared_prefs
+adb shell run-as $PKG touch files/ubuntu-rootfs/.hermes-installed
+cat > /tmp/hermes_prefs.xml <<'XML'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="provider">NVIDIA Build</string>
+    <string name="model">thinkingmachines/inkling-2-mini</string>
+    <string name="themeMode">DARK</string>
+    <boolean name="gatewayWanted" value="false" />
+    <boolean name="rtl" value="true" />
+</map>
+XML
+adb push /tmp/hermes_prefs.xml /data/local/tmp/hermes_prefs.xml >/dev/null
+adb shell run-as $PKG cp /data/local/tmp/hermes_prefs.xml shared_prefs/hermes_prefs.xml
+dismiss_anr
+adb shell am start -n $PKG/.MainActivity
+sleep 10
+dismiss_anr
+adb shell pidof $PKG || { echo "APP DIED"; adb logcat -d | tail -200; }
+
+shot 01-chat
+
+# Keyboard open over the composer (coordinate tap: placeholder is not in hierarchy)
+adb shell input tap 600 2260; sleep 3
+adb shell dumpsys input_method | grep -E "mInputShown|mShowRequested" | head -3
+shot 02-keyboard
+adb shell input keyevent 111; sleep 2
+ensure_app
+
+# Model picker sheet from the header chip
+tap "النموذج الحالي" desc
+sleep 2
+shot 03-model-sheet
+back
+
+# Drawer
+tap "القائمة الجانبية" desc
+sleep 2
+shot 04-drawer
+
+# Drawer destinations: label -> file
+for pair in "المهام:05-tasks" "المهارات:06-skills" "المعاينة:07-preview" "المزوّدون والنماذج:08-providers" "الإعدادات:09-settings"; do
+  label="${pair%%:*}"; file="${pair##*:}"
+  tap "القائمة الجانبية" desc || true
+  if ! tap "$label" exact; then
+    adb shell input swipe 700 1800 700 700 400; sleep 1
+    tap "$label" exact || tap "$label" contains
+  fi
+  shot "$file"
+done
+
+adb logcat -d > shots/logcat.txt || true
+ls -lh shots/
