@@ -59,15 +59,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -76,8 +78,7 @@ private fun Modifier.pressScale(interactionSource: MutableInteractionSource): Mo
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = tween(HermesMotion.PRESS_MS),
-        label = "pressScale"
+        animationSpec = tween(HermesMotion.PRESS_MS), label = "pressScale"
     )
     return this.graphicsLayer(scaleX = scale, scaleY = scale)
 }
@@ -93,10 +94,7 @@ fun Modifier.appear(delayMillis: Int = 0): Modifier {
         if (delayMillis > 0) delay(delayMillis.toLong())
         progress.animateTo(1f, tween(HermesMotion.ENTER_MS))
     }
-    return this.graphicsLayer(
-        alpha = progress.value,
-        translationY = (1f - progress.value) * 28f
-    )
+    return this.graphicsLayer(alpha = progress.value, translationY = (1f - progress.value) * 28f)
 }
 
 @Composable
@@ -113,42 +111,27 @@ fun HermesIconButton(
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
-    /** تدوير الأيقونة بالدرجات (مثلاً شيفرون لأسفل يصير شيفرون رجوع). */
     iconRotation: Float = 0f
 ) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
+        onClick = onClick, enabled = enabled, shape = CircleShape,
         color = if (enabled) containerColor else containerColor.copy(alpha = 0.38f),
-        contentColor = contentColor,
-        interactionSource = interaction,
-        modifier = modifier
-            .size(HermesIconSize.touchTarget)
-            .pressScale(interaction)
-            .semantics {
-                this.contentDescription = contentDescription
-                role = Role.Button
-            }
+        contentColor = contentColor, interactionSource = interaction,
+        modifier = modifier.size(HermesIconSize.touchTarget).pressScale(interaction).semantics {
+            this.contentDescription = contentDescription; role = Role.Button
+        }
     ) {
         Box(contentAlignment = Alignment.Center) {
             HermesIcon(
-                icon = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(HermesIconSize.standard)
-                    .graphicsLayer(rotationZ = iconRotation),
+                icon, contentDescription,
+                modifier = Modifier.size(HermesIconSize.standard).graphicsLayer(rotationZ = iconRotation),
                 tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
             )
         }
     }
 }
 
-/**
- * زر رجوع بشيفرون ينعكس مع اتجاه الواجهة: في RTL يشير يميناً
- * (نحو بداية القراءة) وفي LTR يساراً. استعمله بدل شيفرون لأسفل
- * (Expand) غير المدوَّر في شاشات التفاصيل.
- */
 @Composable
 fun BackIconButton(
     onClick: () -> Unit,
@@ -159,15 +142,11 @@ fun BackIconButton(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     HermesIconButton(
         icon = if (rtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
-        contentDescription = "رجوع",
-        onClick = onClick,
-        modifier = modifier,
-        containerColor = containerColor,
-        contentColor = contentColor
+        contentDescription = "رجوع", onClick = onClick, modifier = modifier,
+        containerColor = containerColor, contentColor = contentColor
     )
 }
 
-/** شيفرون تقدّم/فتح: يساراً في RTL ويميناً في LTR (عكس الرجوع). */
 @Composable
 fun HermesForwardChevron(
     modifier: Modifier = Modifier,
@@ -176,9 +155,7 @@ fun HermesForwardChevron(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     HermesIcon(
         icon = if (rtl) HermesIcons.ChevronLeft else HermesIcons.ChevronRight,
-        contentDescription = null, // الصف الحاوي يحمل الوصف
-        modifier = modifier.size(HermesIconSize.compact),
-        tint = tint
+        contentDescription = null, modifier = modifier.size(HermesIconSize.compact), tint = tint
     )
 }
 
@@ -195,18 +172,31 @@ private fun statusColor(state: RunState): Color = when (state) {
 fun StatusDot(state: RunState) {
     val color = statusColor(state)
     val pulsing = state == RunState.STARTING
+    val live = state == RunState.RUNNING || pulsing
     val haloAlpha = if (pulsing) {
         val transition = rememberInfiniteTransition(label = "statusPulse")
         val a by transition.animateFloat(
             initialValue = 0.10f, targetValue = 0.34f,
-            animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-            label = "haloAlpha"
+            animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "haloAlpha"
         )
         a
-    } else 0.16f
-    Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(18.dp).clip(CircleShape)
-            .background(color.copy(alpha = haloAlpha)))
+    } else if (live) 0.22f else 0.14f
+    Box(
+        Modifier.size(18.dp).drawBehind {
+            if (live) {
+                val r = size.minDimension * 0.9f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(color.copy(alpha = haloAlpha), Color.Transparent),
+                        center = center, radius = r
+                    ),
+                    radius = r, center = center
+                )
+            }
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.size(18.dp).clip(CircleShape).background(color.copy(alpha = haloAlpha)))
         Box(Modifier.size(9.dp).clip(CircleShape).background(color))
     }
 }
@@ -215,15 +205,12 @@ fun StatusDot(state: RunState) {
 fun StatusChip(state: RunState) {
     val color = statusColor(state)
     Surface(
-        shape = CircleShape,
-        color = color.copy(alpha = 0.13f),
+        shape = CircleShape, color = color.copy(alpha = 0.13f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.30f))
     ) {
         Row(
-            Modifier.padding(
-                start = HermesSpacing.sm, end = HermesSpacing.md,
-                top = HermesSpacing.xs, bottom = HermesSpacing.xs
-            ),
+            Modifier.padding(start = HermesSpacing.sm, end = HermesSpacing.md,
+                top = HermesSpacing.xs, bottom = HermesSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
         ) {
@@ -235,107 +222,61 @@ fun StatusChip(state: RunState) {
 }
 
 @Composable
-fun SectionCard(
-    title: String,
-    subtitle: String? = null,
-    content: @Composable () -> Unit
-) {
+fun SectionCard(title: String, subtitle: String? = null, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().animateContentSize(HermesMotion.standardSpring()),
         shape = RoundedCornerShape(HermesRadius.xxl),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = softBorder()
     ) {
-        Column(
-            Modifier.padding(HermesSpacing.card),
-            verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-            ) {
-                Box(Modifier.size(width = 4.dp, height = 20.dp).clip(CircleShape)
-                    .background(hermesAccentBrush()))
+        Column(Modifier.padding(HermesSpacing.card), verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                Box(Modifier.size(width = 4.dp, height = 20.dp).clip(CircleShape).background(hermesAccentBrush()))
                 Text(title, style = MaterialTheme.typography.titleMedium)
             }
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             content()
         }
     }
 }
 
 @Composable
-fun SectionHeader(
-    title: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
-) {
+fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f))
-        if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction) { Text(actionLabel) }
-        }
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        if (actionLabel != null && onAction != null) TextButton(onClick = onAction) { Text(actionLabel) }
     }
 }
 
 @Composable
 fun QuickAction(
-    @DrawableRes icon: Int,
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    @DrawableRes icon: Int, title: String, subtitle: String,
+    modifier: Modifier = Modifier, onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     Card(
-        modifier = modifier.pressScale(interaction)
-            .animateContentSize(HermesMotion.standardSpring()),
+        modifier = modifier.pressScale(interaction).animateContentSize(HermesMotion.standardSpring()),
         shape = RoundedCornerShape(HermesRadius.xl),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = softBorder(),
-        interactionSource = interaction,
-        onClick = onClick
+        border = softBorder(), interactionSource = interaction, onClick = onClick
     ) {
-        Column(
-            Modifier.padding(HermesSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-        ) {
-            Box(
-                Modifier.size(HermesIconSize.touchTarget)
-                    .clip(RoundedCornerShape(HermesRadius.md))
-                    .background(hermesAccentBrush()),
-                contentAlignment = Alignment.Center
-            ) {
-                HermesIcon(icon, title,
-                    modifier = Modifier.size(HermesIconSize.standard),
-                    tint = MaterialTheme.colorScheme.onPrimary)
-            }
+        Column(Modifier.padding(HermesSpacing.lg), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+            HermesIconTile(icon, title, size = 48.dp, iconSize = 24.dp, gradient = true, glow = true)
             Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 fun ToggleRow(
-    title: String,
-    subtitle: String? = null,
-    checked: Boolean,
-    /** false = قراءة فقط: يعرض الحالة دون وهم أنه يغيّر شيئاً. */
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit
+    title: String, subtitle: String? = null, checked: Boolean,
+    enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
@@ -345,21 +286,14 @@ fun ToggleRow(
             .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
-        ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(HermesSpacing.md))
         Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled,
+            checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -374,11 +308,7 @@ fun ToggleRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChipRow(
-    options: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit
-) {
+fun ChipRow(options: List<String>, selected: String, onSelect: (String) -> Unit) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
@@ -387,10 +317,8 @@ fun ChipRow(
         options.forEach { option ->
             val isSelected = option == selected
             FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(option) },
-                label = { Text(option) },
-                shape = CircleShape,
+                selected = isSelected, onClick = { onSelect(option) },
+                label = { Text(option) }, shape = CircleShape,
                 colors = FilterChipDefaults.filterChipColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -409,11 +337,8 @@ fun ChipRow(
 
 @Composable
 fun EmptyState(
-    @DrawableRes icon: Int,
-    title: String,
-    subtitle: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
+    @DrawableRes icon: Int, title: String, subtitle: String,
+    actionLabel: String? = null, onAction: (() -> Unit)? = null
 ) {
     Column(
         Modifier.fillMaxWidth().appear()
@@ -421,29 +346,18 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
     ) {
-        Box(
-            Modifier.size(72.dp).clip(CircleShape).background(hermesSoftBrush()),
-            contentAlignment = Alignment.Center
-        ) {
-            HermesIcon(icon, title,
-                modifier = Modifier.size(HermesIconSize.standard),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+        HermesIconTile(icon, title, size = 72.dp, iconSize = 32.dp, gradient = true, glow = true)
         Spacer(Modifier.height(HermesSpacing.xs))
-        Text(title, style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center)
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(HermesSpacing.xs))
             OutlinedButton(
                 onClick = onAction,
                 modifier = Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget),
                 shape = CircleShape,
-                contentPadding = PaddingValues(
-                    horizontal = HermesSpacing.xl, vertical = HermesSpacing.sm
-                )
+                contentPadding = PaddingValues(horizontal = HermesSpacing.xl, vertical = HermesSpacing.sm)
             ) { Text(actionLabel) }
         }
     }
@@ -451,20 +365,13 @@ fun EmptyState(
 
 @Composable
 fun LoadingRow(text: String) {
-    Surface(
-        shape = RoundedCornerShape(HermesRadius.lg),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = softBorder()
-    ) {
-        Row(
-            Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CircularProgressIndicator(
-                Modifier.size(18.dp), strokeWidth = 2.dp,
+    Surface(shape = RoundedCornerShape(HermesRadius.lg),
+        color = MaterialTheme.colorScheme.surfaceContainer, border = softBorder()) {
+        Row(Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
                 color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.primaryContainer
-            )
+                trackColor = MaterialTheme.colorScheme.primaryContainer)
             Spacer(Modifier.width(HermesSpacing.sm))
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
@@ -473,8 +380,6 @@ fun LoadingRow(text: String) {
 
 @Composable
 fun Banner(message: String?, onDismiss: () -> Unit) {
-    // احتفظ بآخر رسالة: عند الإغلاق تصير message فارغة فوراً، وبدون
-    // هذا تختفي البطاقة دفعة واحدة وتتحرك حركة الخروج على فراغ.
     var lastMessage by remember { mutableStateOf(message) }
     LaunchedEffect(message) { if (message != null) lastMessage = message }
     AnimatedVisibility(
@@ -489,38 +394,26 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
         val shown = message ?: lastMessage
         if (shown != null) {
             Card(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
+                Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
                 shape = RoundedCornerShape(HermesRadius.lg),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                ),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                border = BorderStroke(
-                    1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
-                )
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
             ) {
                 Row(
-                    Modifier.padding(
-                        start = HermesSpacing.lg, end = HermesSpacing.xs,
-                        top = HermesSpacing.xs, bottom = HermesSpacing.xs
-                    ),
+                    Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.xs,
+                        top = HermesSpacing.xs, bottom = HermesSpacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
                 ) {
                     HermesIcon(HermesIcons.Info, "تنبيه",
                         modifier = Modifier.size(HermesIconSize.compact),
-                        tint = MaterialTheme.semanticColors.info)
-                    Text(shown, Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
+                        brush = hermesIconBrush())
+                    Text(shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    HermesIconButton(
-                        icon = HermesIcons.Close,
-                        contentDescription = "إغلاق التنبيه",
-                        onClick = onDismiss,
+                    HermesIconButton(HermesIcons.Close, "إغلاق التنبيه", onDismiss,
                         containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
         }
@@ -529,23 +422,12 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
 
 @Composable
 fun ScreenTitle(title: String, subtitle: String) {
-    Row(
-        Modifier.fillMaxWidth().appear(),
-        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
-    ) {
-        Box(
-            Modifier.padding(top = HermesSpacing.xs)
-                .size(width = 5.dp, height = 44.dp)
-                .clip(CircleShape)
-                .background(hermesAccentBrush())
-        )
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
-        ) {
+    Row(Modifier.fillMaxWidth().appear(), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
+        Box(Modifier.padding(top = HermesSpacing.xs).size(width = 5.dp, height = 44.dp)
+            .clip(CircleShape).background(hermesAccentBrush()))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -555,21 +437,15 @@ fun PrimaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Un
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        modifier = modifier.pressScale(interaction).clip(CircleShape)
-            .background(hermesAccentBrush()),
-        shape = CircleShape,
-        color = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        interactionSource = interaction
+        modifier = modifier.pressScale(interaction).clip(CircleShape).background(hermesAccentBrush()),
+        shape = CircleShape, color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onPrimary, interactionSource = interaction
     ) {
-        Box(
-            Modifier.defaultMinSize(minHeight = 52.dp)
-                .padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(Modifier.defaultMinSize(minHeight = 52.dp)
+            .padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
+            contentAlignment = Alignment.Center) {
             Text(text, style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimary,
-                textAlign = TextAlign.Center)
+                color = MaterialTheme.colorScheme.onPrimary, textAlign = TextAlign.Center)
         }
     }
 }
@@ -578,21 +454,15 @@ fun PrimaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Un
 fun SecondaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick,
-        modifier = modifier.pressScale(interaction),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        onClick = onClick, modifier = modifier.pressScale(interaction),
+        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = softBorder(),
-        interactionSource = interaction
+        border = softBorder(), interactionSource = interaction
     ) {
-        Box(
-            Modifier.defaultMinSize(minHeight = 52.dp)
-                .padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(text, style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.Center)
+        Box(Modifier.defaultMinSize(minHeight = 52.dp)
+            .padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
+            contentAlignment = Alignment.Center) {
+            Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
         }
     }
 }

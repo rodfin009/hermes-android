@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,82 +54,45 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-/**
- * وجهات التنقّل من داخل الشاشات. الأيقونة حقيقية من [HermesIcons]
- * (@DrawableRes) لا رمز Unicode، والاسم عربي صريح.
- *
- * ملاحظة دمج: أُضيفت [PROVIDERS] حتى تنقّل بطاقة الملخص لشاشة
- * المزوّدين؛ يلزم سطر مقابل في `Destination.toRoute()` في HermesApp:
- * `Destination.PROVIDERS -> HermesRoute.PROVIDERS`.
- */
 enum class Destination(val label: String, @DrawableRes val icon: Int) {
     HERMES("Hermes", HermesIcons.Bot),
     TERMINAL("الطرفية", HermesIcons.Terminal),
     PREVIEW("معاينة", HermesIcons.Preview),
     TASKS("مهام", HermesIcons.Tasks),
-    MORE("المزيد", HermesIcons.More),
+    MORE("حالة النظام", HermesIcons.More),
     PROVIDERS("المزوّدون والنماذج", HermesIcons.Providers),
     SKILLS("المهارات والذاكرة", HermesIcons.Skills),
     GATEWAYS("بوابات", HermesIcons.Gateways),
     SETTINGS("إعدادات", HermesIcons.Settings)
 }
 
-// ---------------------------------------------------------------------------
-// صفوف وأزرار بأيقونات حقيقية — مشتركة بين Screens وScreensMore
-// (نفس الحزمة). كل هدف لمس ≥48dp، ولكل أيقونة وصف عربي.
-// ---------------------------------------------------------------------------
-
-/** سهم التقدّم باتجاه القراءة: يساراً في RTL ويميناً في LTR. */
 @Composable
 internal fun ForwardChevron(modifier: Modifier = Modifier) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     HermesIcon(
         icon = if (rtl) HermesIcons.ChevronLeft else HermesIcons.ChevronRight,
-        contentDescription = null, // الصف نفسه يحمل الوصف العربي الكامل
-        modifier = modifier.size(22.dp),
+        contentDescription = null, modifier = modifier.size(22.dp),
         tint = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 
-/** أيقونة داخل صندوق ملوّن ناعم بجانب صفوف الإعدادات والتنقّل. */
+/** حاوية الأيقونة الموحّدة لكل صفوف التنقّل والتبديل. */
 @Composable
 internal fun RowIconBox(@DrawableRes icon: Int, iconDescription: String) {
-    Box(
-        Modifier.size(40.dp)
-            .clip(RoundedCornerShape(HermesRadius.md))
-            .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center
-    ) {
-        HermesIcon(
-            icon = icon,
-            contentDescription = iconDescription,
-            modifier = Modifier.size(22.dp),
-            tint = MaterialTheme.colorScheme.onPrimaryContainer
-        )
-    }
+    HermesIconTile(icon, iconDescription, size = 40.dp, iconSize = 20.dp)
 }
 
-/**
- * صف تنقّل كامل العرض: أيقونة حقيقية + عنوان + وصف + سهم تقدّم.
- * هدف اللمس 56dp على الأقل، والوصف العربي مدمج لقارئ الشاشة.
- */
 @Composable
 internal fun IconNavRow(
-    @DrawableRes icon: Int,
-    iconDescription: String,
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    @DrawableRes icon: Int, iconDescription: String,
+    title: String, subtitle: String,
+    modifier: Modifier = Modifier, onClick: () -> Unit
 ) {
     Row(
-        modifier.fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+        modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
             .clip(RoundedCornerShape(HermesRadius.md))
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "$title، $subtitle"
-            }
+            .semantics(mergeDescendants = true) { contentDescription = "$title، $subtitle" }
             .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
@@ -136,45 +100,23 @@ internal fun IconNavRow(
         RowIconBox(icon, iconDescription)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         ForwardChevron()
     }
 }
 
-/**
- * صف مفتاح تبديل بأيقونة حقيقية لكل صف إعدادات.
- * الصف كله قابل للتبديل (≥56dp) والمفتاح يحمل حالة عربية.
- */
 @Composable
 internal fun IconToggleRow(
-    @DrawableRes icon: Int,
-    iconDescription: String,
-    title: String,
-    subtitle: String?,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit
+    @DrawableRes icon: Int, iconDescription: String,
+    title: String, subtitle: String?, checked: Boolean,
+    enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
             .clip(RoundedCornerShape(HermesRadius.md))
-            // enabled=false: عرض فقط (حالة حقيقية من مصدر آخر) بلا تبديل وهمي.
-            .then(
-                if (enabled) Modifier.toggleable(
-                    value = checked,
-                    role = Role.Switch,
-                    onValueChange = onCheckedChange
-                ) else Modifier
-            )
-            .semantics {
-                stateDescription = if (checked) "مفعّل" else "معطّل"
-            }
+            .then(if (enabled) Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange) else Modifier)
+            .semantics { stateDescription = if (checked) "مفعّل" else "معطّل" }
             .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
@@ -182,19 +124,11 @@ internal fun IconToggleRow(
         RowIconBox(icon, iconDescription)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(
-            checked = checked,
-            // الصف نفسه يبدّل؛ المفتاح للعرض والحالة فقط حتى لا يتنافس هدفان.
-            onCheckedChange = null,
-            enabled = enabled,
+            checked = checked, onCheckedChange = null, enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -207,121 +141,77 @@ internal fun IconToggleRow(
     }
 }
 
-/** زر ثانوي بأيقونة حقيقية وهدف لمس 48dp على الأقل. */
 @Composable
 internal fun IconOutlinedButton(
-    @DrawableRes icon: Int,
-    text: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit
+    @DrawableRes icon: Int, text: String,
+    modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit
 ) {
     OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
+        onClick = onClick, enabled = enabled,
         shape = RoundedCornerShape(HermesRadius.md),
         modifier = modifier.heightIn(min = HermesIconSize.touchTarget)
     ) {
-        HermesIcon(
-            icon = icon,
-            contentDescription = null, // نص الزر العربي هو الوصف
-            modifier = Modifier.size(20.dp)
-        )
+        HermesIcon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(HermesSpacing.sm))
         Text(text)
     }
 }
 
-/**
- * شاشة حالة النظام والإجراءات السريعة.
- * لا محادثة مكررة هنا (المحادثة الرئيسية شاشة دائمة وحدها) ولا قائمة
- * مزوّدين مكررة: بطاقة ملخص واحدة تنقّل لشاشة المزوّدين الكاملة
- * (41 أصيلاً + Custom) وتُبقي مفاتيح الأدوات في مكانها.
- */
 @Composable
-fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit) {
+fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (String) -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        ScreenTitle("Hermes", "وكيلك داخل Ubuntu على هاتفك — Gateway وAPI حقيقيون، وكل شيء من الواجهة.")
-
-        SectionCard("حالة النظام", "Ubuntu معزول عبر PRoot، وHermes داخله، والخدمة تحرسهما.") {
+        ScreenTitle("حالة النظام", "Ubuntu معزول عبر PRoot، وHermes داخله، والخدمة تحرسهما.")
+        SectionCard("الحالة", "كل شيء حقيقي: تثبيت، Gateway، وخدمة خلفية.") {
             StatusLine("Ubuntu 24.04 ARM64", state.ubuntuState)
             StatusLine("Hermes Agent", state.hermesState)
             StatusLine("Gateway + Cron + API", state.gatewayState)
             StatusLine("خدمة الخلفية", state.serviceState)
-            AnimatedVisibility(state.gatewayState == RunState.STARTING) {
-                LoadingRow("جارٍ إقلاع Gateway…")
-            }
-            AnimatedVisibility(state.ubuntuState == RunState.NOT_INSTALLED) {
+            AnimatedVisibility(state.gatewayState == RunState.STARTING) { LoadingRow("جارٍ إقلاع Gateway…") }
+            AnimatedVisibility(state.ubuntuState == RunState.NOT_INSTALLED || state.installing) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "لم يُثبَّت Ubuntu بعد. أول تشغيل سينزّل rootfs رسمياً ويتحقق من بصمته ثم يثبّت Hermes.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (state.installing) "التثبيت التلقائي جارٍ — تابع التقدم ولا تحذف التطبيق."
+                        else "لم يُثبَّت Ubuntu بعد. أول تشغيل ينزّل rootfs رسمياً ويتحقق من بصمته ثم يثبّت Hermes.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     androidx.compose.material3.LinearProgressIndicator(
-                        progress = { state.installProgress },
-                        modifier = Modifier.fillMaxWidth()
+                        progress = { state.installProgress }, modifier = Modifier.fillMaxWidth()
                     )
-                    if (state.installLog.isNotEmpty()) {
-                        Text(state.installLog, style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = FontFamily.Monospace)
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PrimaryAction(
-                            if (state.installing) "جارٍ التثبيت…" else "بدء التثبيت",
-                            Modifier.weight(1f)
-                        ) { state.startInstall() }
-                        IconOutlinedButton(HermesIcons.Settings, "الأذونات") {
-                            go(Destination.SETTINGS)
-                        }
+                    if (state.installLog.isNotEmpty()) Text(state.installLog,
+                        style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PrimaryAction(if (state.installing) "جارٍ التثبيت…" else "بدء التثبيت", Modifier.weight(1f)) { state.startInstall() }
+                        IconOutlinedButton(HermesIcons.Settings, "الأذونات") { go(Destination.SETTINGS) }
                     }
                 }
             }
         }
-
         Text("إجراءات سريعة", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-            QuickAction(
-                HermesIcons.Power,
+            QuickAction(HermesIcons.Power,
                 if (state.gatewayState == RunState.RUNNING) "إيقاف Gateway" else "تشغيل Gateway",
-                "مراسلة + Cron + API", Modifier.weight(1f)
-            ) { state.toggleGateway() }
-            QuickAction(
-                HermesIcons.Code, "مشروع Next.js جديد",
-                "إنشاء وتشغيل على :3000", Modifier.weight(1f)
-            ) {
-                state.startNextJs()
-                go(Destination.PREVIEW)
+                "مراسلة + Cron + API", Modifier.weight(1f)) { state.toggleGateway() }
+            QuickAction(HermesIcons.Code, "مشروع Next.js جديد",
+                "إنشاء وتشغيل — المعاينة تظهر في المحادثة", Modifier.weight(1f)) {
+                state.startNextJs(); go(Destination.PREVIEW)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-            QuickAction(
-                HermesIcons.Backup, "نسخ احتياطي",
-                "تصدير ~/.hermes", Modifier.weight(1f)
-            ) { state.backup() }
-            QuickAction(
-                HermesIcons.HealthCheck, "فحص صحي",
-                "hermes doctor", Modifier.weight(1f)
-            ) { state.healthCheck() }
+            QuickAction(HermesIcons.Backup, "نسخ احتياطي", "تصدير ~/.hermes", Modifier.weight(1f)) { state.backup() }
+            QuickAction(HermesIcons.HealthCheck, "فحص صحي", "hermes doctor", Modifier.weight(1f)) { state.healthCheck() }
         }
-
-        ProviderSummaryCard(state, go)
+        ProviderSummaryCard(state, go, onAskAgent)
         Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
 private fun StatusLine(name: String, runState: RunState) {
-    Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = HermesIconSize.touchTarget),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = HermesIconSize.touchTarget),
+        verticalAlignment = Alignment.CenterVertically) {
         StatusDot(runState)
         Spacer(Modifier.width(10.dp))
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -329,57 +219,35 @@ private fun StatusLine(name: String, runState: RunState) {
     }
 }
 
-/**
- * بطاقة ملخص بدل تكرار المحادثة وقائمة المزوّدين:
- * تعرض المزوّد/النموذج الحاليين وتنقّل لشاشة المزوّدين الكاملة
- * وللمحادثة الرئيسية، وتُبقي مفاتيح الأدوات كما كانت بلا حذف ميزة.
- */
 @Composable
-private fun ProviderSummaryCard(state: HermesUiState, go: (Destination) -> Unit) {
-    SectionCard(
-        "المزوّد والنموذج والأدوات",
-        "إعداد المزوّد كاملاً في شاشة المزوّدين، والمحادثة في شاشتها الرئيسية — لا تكرار هنا."
-    ) {
+private fun ProviderSummaryCard(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (String) -> Unit) {
+    SectionCard("المزوّد والنموذج والأدوات",
+        "الإعداد الكامل في شاشة المزوّدين، والتبديل الفوري من خيارات المحادثة (+).") {
         IconNavRow(
-            icon = HermesIcons.Providers,
-            iconDescription = "أيقونة المزوّدين والنماذج",
+            icon = HermesIcons.Providers, iconDescription = "أيقونة المزوّدين والنماذج",
             title = state.provider.ifBlank { "لم يُختر مزوّد بعد" },
             subtitle = if (state.modelName.isBlank())
-                "لم يُختر نموذج بعد — اضغط لاختيار مزوّد ونموذج (41 أصيلاً + Custom)"
-            else
-                "النموذج: ${state.modelName} · 41 مزوّداً أصيلاً + Custom، مفتاح API واكتشاف نماذج"
+                "لم يُختر نموذج بعد — اضغط لاختيار مزوّد (41 أصيلاً + Custom)"
+            else "النموذج: ${state.modelName} · مفاتيح API واكتشاف نماذج"
         ) { go(Destination.PROVIDERS) }
-        // لا صف محادثة هنا: المحادثة في الدرج والشريط السفلي (لا تكرار).
-
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         Text("الأدوات المفعّلة", style = MaterialTheme.typography.labelLarge)
-        Text(
-            "عرض فقط: تفعيل الأدوات يُضبط في إعدادات Hermes (~/.hermes/config.yaml) " +
-                "أو بطلبك منه في المحادثة، ولا يُغيَّر من هنا حتى لا تكون المفاتيح وهمية.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("عرض فقط: تفعيل الأدوات يُضبط في ~/.hermes/config.yaml أو بطلبك من الوكيل في المحادثة.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.toolToggles.forEach { (name, on) ->
             val (icon, description) = toolIcon(name)
             IconToggleRow(icon, description, name, null, on, enabled = false) { }
         }
-        Text(
-            "Docker وcomputer-use غير متاحين محلياً بدون Root؛ SSH/Modal/Daytona خيارات بعيدة.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("Docker وcomputer-use غير متاحين محلياً بدون Root؛ SSH/Modal/Daytona خيارات بعيدة.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconOutlinedButton(
-                HermesIcons.Info, "نموذج احتياطي", Modifier.weight(1f)
-            ) {
-                state.banner =
-                    "النموذج الاحتياطي يُضبط في ~/.hermes/config.yaml (fallback)."
+            IconOutlinedButton(HermesIcons.Info, "نموذج احتياطي", Modifier.weight(1f)) {
+                onAskAgent("اضبط نموذجاً احتياطياً (fallback) في إعدادات Hermes وأخبرني بما اخترت وسببه.")
             }
         }
     }
 }
 
-/** أيقونة حقيقية ووصف عربي لكل أداة، بلا رموز Unicode. */
 private fun toolIcon(name: String): Pair<Int, String> = when (name) {
     "Terminal" -> HermesIcons.Terminal to "أيقونة الطرفية"
     "الملفات" -> HermesIcons.Folder to "أيقونة الملفات"
@@ -392,7 +260,6 @@ private fun toolIcon(name: String): Pair<Int, String> = when (name) {
     else -> HermesIcons.Tool to "أيقونة أداة"
 }
 
-/** Terminal حقيقي: bash داخل Ubuntu عبر PRoot (PTY عبر script إن توفر). */
 @Composable
 fun TerminalScreen(state: HermesUiState) {
     var command by remember { mutableStateOf("") }
@@ -402,10 +269,8 @@ fun TerminalScreen(state: HermesUiState) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ScreenTitle("الطرفية", "bash وhermes داخل Ubuntu. الجلسة تعيش خارج الواجهة.")
-        ChipRow(
-            listOf("جلسة 1", "جلسة 2", "Hermes TUI"),
-            if (state.terminalSession == 3) "Hermes TUI" else "جلسة ${state.terminalSession}"
-        ) { label ->
+        ChipRow(listOf("جلسة 1", "جلسة 2", "Hermes TUI"),
+            if (state.terminalSession == 3) "Hermes TUI" else "جلسة ${state.terminalSession}") { label ->
             state.terminalSession = when (label) {
                 "Hermes TUI" -> 3
                 else -> label.filter { it.isDigit() }.toIntOrNull() ?: 1
@@ -414,100 +279,66 @@ fun TerminalScreen(state: HermesUiState) {
         val lines = state.terminalLines
         val scroll = rememberScrollState()
         LaunchedEffect(lines.size, lines.lastOrNull()?.length) {
-            // maxValue بعد التخطيط؛ scrollTo يقصّ للقيمة القصوى فيلتصق بالأسفل.
+            withFrameNanos { }
             scroll.scrollTo(scroll.maxValue)
         }
-        // (13) الطرفية LTR دائماً: الإخراج والأوامر ومفاتيح التحكم من اليسار.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 420.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF0B0D14))
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    RoundedCornerShape(18.dp)
-                )
-                .padding(14.dp)
-        ) {
-            Column(
-                Modifier.verticalScroll(scroll),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 420.dp)
+                    .clip(RoundedCornerShape(18.dp)).background(Color(0xFF0B0D14))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                    .padding(14.dp)
             ) {
-                if (lines.isEmpty()) {
-                    Text(
-                        "جارٍ بدء bash داخل Ubuntu…",
-                        color = Color(0xFFD6E4FF),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                lines.forEach { line ->
-                    Text(
-                        line.ifEmpty { " " },
-                        color = Color(0xFFD6E4FF),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (lines.isEmpty()) Text("جارٍ بدء bash داخل Ubuntu…",
+                        color = Color(0xFFD6E4FF), fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodyMedium)
+                    lines.forEach { line ->
+                        Text(line.ifEmpty { " " }, color = Color(0xFFD6E4FF),
+                            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("Esc", "Tab", "Ctrl+C", "Ctrl+B", "↑", "↓", "|", "~", "/")) { key ->
-                FilterChip(
-                    selected = false,
-                    onClick = { state.terminalKey(key) },
-                    label = { Text(key, fontFamily = FontFamily.Monospace) },
-                    modifier = Modifier.heightIn(min = HermesIconSize.touchTarget)
-                        .semantics {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("Esc", "Tab", "Ctrl+C", "Ctrl+B", "↑", "↓", "|", "~", "/")) { key ->
+                    FilterChip(
+                        selected = false, onClick = { state.terminalKey(key) },
+                        label = { Text(key, fontFamily = FontFamily.Monospace) },
+                        modifier = Modifier.heightIn(min = HermesIconSize.touchTarget).semantics {
                             contentDescription = when (key) {
                                 "↑" -> "مفتاح السهم لأعلى"
                                 "↓" -> "مفتاح السهم لأسفل"
                                 else -> "مفتاح $key"
                             }
                         }
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = command, onValueChange = { command = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("أمر bash… مثال: hermes --version") },
+                    shape = RoundedCornerShape(HermesRadius.md), singleLine = true
                 )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val cmd = command.trim()
+                        if (cmd.isNotEmpty()) { state.terminalSend(cmd); command = "" }
+                    },
+                    shape = RoundedCornerShape(HermesRadius.md), modifier = Modifier.height(56.dp)
+                ) {
+                    HermesIcon(HermesIcons.Play, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(HermesSpacing.sm))
+                    Text("تنفيذ")
+                }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = command,
-                onValueChange = { command = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("أمر bash… مثال: hermes --version") },
-                shape = RoundedCornerShape(HermesRadius.md),
-                singleLine = true
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    val cmd = command.trim()
-                    if (cmd.isNotEmpty()) {
-                        state.terminalSend(cmd)
-                        command = ""
-                    }
-                },
-                shape = RoundedCornerShape(HermesRadius.md),
-                modifier = Modifier.height(56.dp)
-            ) {
-                HermesIcon(
-                    HermesIcons.Play,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(HermesSpacing.sm))
-                Text("تنفيذ")
-            }
-        }
-        } // نهاية اتجاه LTR للطرفية
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconOutlinedButton(HermesIcons.Delete, "مسح") { state.terminalClear() }
-            IconOutlinedButton(HermesIcons.Terminal, "Hermes TUI") {
-                state.terminalSend("hermes --tui")
-            }
-            IconOutlinedButton(HermesIcons.Refresh, "إعادة بدء الجلسة") {
-                state.terminalEnsure()
-            }
+            IconOutlinedButton(HermesIcons.Terminal, "Hermes TUI") { state.terminalSend("hermes --tui") }
+            IconOutlinedButton(HermesIcons.Refresh, "إعادة بدء الجلسة") { state.terminalEnsure() }
         }
     }
 }

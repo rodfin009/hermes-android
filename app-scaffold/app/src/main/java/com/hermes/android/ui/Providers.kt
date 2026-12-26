@@ -16,23 +16,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -43,20 +48,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.absoluteValue
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
 import com.hermes.android.data.HermesProvider
 import com.hermes.android.data.HermesProviders
 import com.hermes.android.data.ModelDiscovery
 import com.hermes.android.data.ProviderAuth
 import com.hermes.android.data.ProviderConfigStore
+import kotlin.math.absoluteValue
 import kotlinx.coroutines.launch
 
-/** تسمية عربية لطريقة المصادقة (البيانات الحقيقية من طبقة data). */
 val ProviderAuth.labelAr: String
     get() = when (this) {
         ProviderAuth.API_KEY -> "مفتاح API"
@@ -78,14 +77,11 @@ private fun providerColor(id: String): Color {
     return palette[id.hashCode().absoluteValue % palette.size]
 }
 
-private fun providerInitial(name: String): String =
-    name.firstOrNull()?.uppercase() ?: "?"
+private fun providerInitial(name: String): String = name.firstOrNull()?.uppercase() ?: "?"
 
 /**
- * شاشة المزوّدين والنماذج (بدون طرفية إطلاقاً):
- * - قائمة 41 مزوّداً + Custom، بحث فوري بالاسم/الوصف.
- * - اختيار مزوّد → محرّر (مفتاح API + Base URL للـCustom + النموذج).
- * - حفظ يمرّ عبر [onSaved] ويُغلق المحرّر تلقائياً.
+ * شاشة المزوّدين = إدارة المفاتيح وBase URL والحفظ الكامل.
+ * تبديل النموذج الفوري (بلا مفتاح) lives في ModelPickerSheet أعلى الترويسة.
  */
 @Composable
 fun ProvidersScreen(
@@ -96,7 +92,6 @@ fun ProvidersScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<HermesProvider?>(null) }
-
     val filtered = remember(query) {
         if (query.isBlank()) hermesProviders
         else hermesProviders.filter {
@@ -105,21 +100,18 @@ fun ProvidersScreen(
                 (it.noteAr ?: "").contains(query, ignoreCase = true)
         }
     }
-
     Column(Modifier.fillMaxSize()) {
-        if (editing == null) {
+        val ed = editing
+        if (ed == null) {
             ProvidersList(
-                query = query,
-                onQueryChange = { query = it },
-                providers = filtered,
-                currentProvider = initialProvider,
-                onSelect = { editing = it },
-                onBack = onBack
+                query = query, onQueryChange = { query = it },
+                providers = filtered, currentProvider = initialProvider,
+                onSelect = { editing = it }, onBack = onBack
             )
         } else {
             ProviderEditor(
-                provider = editing!!,
-                initialModel = if (editing!!.displayName == initialProvider || editing!!.id == initialProvider) initialModel else "",
+                provider = ed,
+                initialModel = if (ed.displayName == initialProvider || ed.id == initialProvider) initialModel else "",
                 onBack = { editing = null },
                 onSave = { provider, model ->
                     onSaved(provider.displayName, model)
@@ -147,27 +139,20 @@ private fun ProvidersList(
             ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BackIconButton(
-                onClick = onBack,
-                modifier = Modifier.size(HermesIconSize.touchTarget)
-            )
+            BackIconButton(onClick = onBack, modifier = Modifier.size(HermesIconSize.touchTarget))
             Spacer(Modifier.width(HermesSpacing.md))
             Column(Modifier.weight(1f)) {
                 Text("المزوّدون والنماذج",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold)
-                Text("${hermesProviders.size} مزوّداً متاحاً",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("${hermesProviders.size} مزوّداً متاحاً — المفاتيح والإعداد الكامل",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(
-                horizontal = HermesSpacing.lg, vertical = HermesSpacing.xs
-            )
+            modifier = Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.xs)
         ) {
             Row(
                 Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
@@ -178,40 +163,26 @@ private fun ProvidersList(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(HermesSpacing.sm))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text("ابحث عن مزوّد…",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    if (query.isEmpty()) Text("ابحث عن مزوّد…",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BasicTextField(
                         value = query, onValueChange = onQueryChange, singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth().semantics {
-                            contentDescription = "بحث في المزوّدين"
-                        }
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "بحث في المزوّدين" }
                     )
                 }
                 if (query.isNotEmpty()) {
                     HermesIconButton(
-                        icon = HermesIcons.Close,
-                        contentDescription = "مسح البحث",
-                        onClick = { onQueryChange("") },
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        icon = HermesIcons.Close, contentDescription = "مسح البحث",
+                        onClick = { onQueryChange("") }, containerColor = Color.Transparent
                     )
                 }
             }
         }
-
         if (providers.isEmpty()) {
-            EmptyState(
-                icon = HermesIcons.Providers,
-                title = "لا نتائج",
-                subtitle = "لا يوجد مزوّد يطابق «$query»"
-            )
+            EmptyState(icon = HermesIcons.Providers, title = "لا نتائج", subtitle = "لا يوجد مزوّد يطابق «$query»")
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
@@ -234,18 +205,12 @@ private fun ProvidersList(
 }
 
 @Composable
-private fun ProviderListRow(
-    provider: HermesProvider,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
+private fun ProviderListRow(provider: HermesProvider, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(HermesRadius.lg),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-        else MaterialTheme.colorScheme.onSurface,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             1.dp,
             if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
@@ -269,19 +234,16 @@ private fun ProviderListRow(
                     color = Color.White, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(HermesSpacing.md))
-            Column(Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(provider.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
                     if (selected) {
                         Spacer(Modifier.width(HermesSpacing.sm))
                         HermesIcon(HermesIcons.Check, "المزوّد الحالي",
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary)
+                            modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
                 Text(provider.noteAr ?: provider.auth.labelAr,
@@ -298,23 +260,15 @@ private fun ProviderListRow(
 @Composable
 private fun AuthBadge(auth: ProviderAuth) {
     val (bg, fg) = when (auth) {
-        ProviderAuth.API_KEY -> MaterialTheme.colorScheme.primaryContainer to
-            MaterialTheme.colorScheme.onPrimaryContainer
-        ProviderAuth.OAUTH -> MaterialTheme.colorScheme.secondaryContainer to
-            MaterialTheme.colorScheme.onSecondaryContainer
-        ProviderAuth.CLOUD -> MaterialTheme.colorScheme.tertiaryContainer to
-            MaterialTheme.colorScheme.onTertiaryContainer
-        ProviderAuth.LOCAL, ProviderAuth.CUSTOM -> MaterialTheme.colorScheme.surfaceContainerHigh to
-            MaterialTheme.colorScheme.onSurfaceVariant
+        ProviderAuth.API_KEY -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        ProviderAuth.OAUTH -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        ProviderAuth.CLOUD -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        ProviderAuth.LOCAL, ProviderAuth.CUSTOM -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(shape = CircleShape, color = bg) {
         Text(auth.labelAr,
-            modifier = Modifier.padding(
-                horizontal = HermesSpacing.sm, vertical = 3.dp
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            color = fg,
-            maxLines = 1)
+            modifier = Modifier.padding(horizontal = HermesSpacing.sm, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1)
     }
 }
 
@@ -338,14 +292,19 @@ private fun ProviderEditor(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(provider) { hasSavedKey = store.hasSavedKey(provider.envKey) }
+
+    LaunchedEffect(provider) {
+        hasSavedKey = store.hasSavedKey(provider.envKey)
+        discovered = UiPrefs.discovered(context, provider.id)
+    }
 
     fun discover() {
         val base = baseUrl.trim()
         when {
             base.isEmpty() -> error = "أدخل Base URL أولاً لاكتشاف النماذج، أو اكتب النموذج يدوياً."
             provider.keyRequired && apiKey.isBlank() ->
-                error = if (hasSavedKey) "يوجد مفتاح محفوظ، لكن الاكتشاف يحتاج لصقه هنا (لا نقرأ المحفوظ للواجهة)، أو اكتب النموذج يدوياً."
+                error = if (hasSavedKey)
+                    "يوجد مفتاح محفوظ، لكن الاكتشاف يحتاج لصقه هنا (لا نقرأ المحفوظ للواجهة)، أو اكتب النموذج يدوياً."
                 else "أدخل مفتاح API أولاً؛ اكتشاف نماذج ${provider.displayName} يحتاج المفتاح."
             else -> {
                 busy = true; error = null; notice = null
@@ -355,6 +314,8 @@ private fun ProviderEditor(
                     result.fold(
                         onSuccess = {
                             discovered = it.distinct()
+                            // ذاكرة اكتشاف تغذي ورقة النموذج الفورية لاحقاً.
+                            UiPrefs.putDiscovered(context, provider.id, discovered)
                             notice = "وُجد ${discovered.size} نموذجاً. ابحث واختر، أو اكتب يدوياً."
                         },
                         onFailure = { e -> discovered = emptyList(); error = e.message ?: "تعذّر اكتشاف النماذج." }
@@ -399,9 +360,7 @@ private fun ProviderEditor(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = HermesSpacing.lg)
-    ) {
+    Column(Modifier.fillMaxSize().padding(horizontal = HermesSpacing.lg)) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = HermesSpacing.md),
             verticalAlignment = Alignment.CenterVertically
@@ -410,8 +369,7 @@ private fun ProviderEditor(
             Spacer(Modifier.width(HermesSpacing.md))
             Column(Modifier.weight(1f)) {
                 Text(provider.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(provider.noteAr ?: provider.auth.labelAr,
                     style = MaterialTheme.typography.bodySmall,
@@ -420,7 +378,6 @@ private fun ProviderEditor(
             }
             AuthBadge(provider.auth)
         }
-
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
@@ -429,39 +386,28 @@ private fun ProviderEditor(
                 EditorField(
                     label = "مفتاح API",
                     hint = "يُحفظ في ~/.hermes/.env بصلاحيات 600",
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    isPassword = true,
-                    showPassword = showKey,
+                    value = apiKey, onValueChange = { apiKey = it },
+                    isPassword = true, showPassword = showKey,
                     onToggleShow = { showKey = !showKey },
                     keyboardType = KeyboardType.Password
                 )
-            } else {
-                InfoNote(provider.noteAr ?: "هذا المزوّد لا يحتاج مفتاح API هنا.")
-            }
+            } else InfoNote(provider.noteAr ?: "هذا المزوّد لا يحتاج مفتاح API هنا.")
             if (hasSavedKey) InfoNote("يوجد مفتاح محفوظ لهذا المزوّد — اترك الحقل فارغاً للإبقاء عليه.")
-
             if (provider.isCustom || provider.defaultBaseUrl == null) {
                 EditorField(
                     label = "Base URL",
                     hint = provider.defaultBaseUrl ?: "https://example.com/v1",
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
+                    value = baseUrl, onValueChange = { baseUrl = it },
                     keyboardType = KeyboardType.Uri
                 )
-            } else {
-                InfoNote("Base URL: ${provider.defaultBaseUrl}")
-            }
-
+            } else InfoNote("Base URL: ${provider.defaultBaseUrl}")
             EditorField(
                 label = "النموذج",
                 hint = if (model.isBlank()) "لم يُختر نموذج بعد — اكتبه أو اكتشفه تلقائياً"
-                else "gpt-4o, claude-3-5-sonnet, …",
-                value = model,
-                onValueChange = { model = it },
+                else "gpt-4o, claude-sonnet-4-5, …",
+                value = model, onValueChange = { model = it },
                 keyboardType = KeyboardType.Text
             )
-
             SecondaryAction(
                 text = if (busy) "جارٍ العمل…" else "اكتشاف النماذج تلقائياً",
                 modifier = Modifier.fillMaxWidth(),
@@ -471,8 +417,7 @@ private fun ProviderEditor(
                 EditorField(
                     label = "بحث في النماذج المكتشفة (${discovered.size})",
                     hint = "اكتب للتصفية…",
-                    value = modelQuery,
-                    onValueChange = { modelQuery = it }
+                    value = modelQuery, onValueChange = { modelQuery = it }
                 )
                 discovered.filter { modelQuery.isBlank() || it.contains(modelQuery, true) }
                     .take(60).forEach { name ->
@@ -483,39 +428,27 @@ private fun ProviderEditor(
                             else MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(name, modifier = Modifier.padding(
-                                horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
-                                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
+                            Text(name,
+                                modifier = Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
             }
             error?.let { InfoNote(it) }
             notice?.let { InfoNote(it) }
-
             InfoNote(
                 if (provider.auth == ProviderAuth.CLOUD)
-                    "المصادقة السحابية تُدار من إعدادات مزوّد الخدمة (AWS/GCP). " +
-                        "أدخل اسم النموذج ثم اضغط حفظ."
-                else
-                    "المفتاح يُحفظ بأمان. بعد الحفظ يمكنك الاختبار من شاشة المحادثة."
+                    "المصادقة السحابية تُدار من إعدادات مزوّد الخدمة (AWS/GCP). أدخل اسم النموذج ثم اضغط حفظ."
+                else "المفتاح يُحفظ بأمان. تبديل النموذج لاحقاً فوري من زر النموذج أعلى المحادثة بلا مفتاح."
             )
         }
-
         Row(
             Modifier.fillMaxWidth().padding(vertical = HermesSpacing.md),
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
         ) {
-            SecondaryAction(
-                text = "إلغاء",
-                modifier = Modifier.weight(1f),
-                onClick = onBack
-            )
-            PrimaryAction(
-                text = if (busy) "جارٍ الحفظ…" else "حفظ",
-                modifier = Modifier.weight(1f),
-                onClick = { if (!busy) save() }
-            )
+            SecondaryAction("إلغاء", Modifier.weight(1f), onClick = onBack)
+            PrimaryAction(if (busy) "جارٍ الحفظ…" else "حفظ", Modifier.weight(1f)) { if (!busy) save() }
         }
     }
 }
@@ -532,54 +465,38 @@ private fun EditorField(
     keyboardType: KeyboardType = KeyboardType.Text
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
-        Text(label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(
             shape = RoundedCornerShape(HermesRadius.md),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(
-                1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                Modifier.padding(
-                    horizontal = HermesSpacing.md, vertical = HermesSpacing.sm
-                ),
+                Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) {
-                        Text(hint,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    if (value.isEmpty()) Text(hint,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        singleLine = true,
+                        value = value, onValueChange = onValueChange, singleLine = true,
                         visualTransformation = if (isPassword && !showPassword)
                             PasswordVisualTransformation() else VisualTransformation.None,
                         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth().semantics {
-                            contentDescription = label
-                        }
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }
                     )
                 }
                 if (isPassword && onToggleShow != null) {
                     HermesIconButton(
-                        // ظاهر الآن -> عين مشطوبة للإخفاء؛ مخفي -> عين للإظهار.
                         icon = if (showPassword) HermesIcons.EyeOff else HermesIcons.Eye,
                         contentDescription = if (showPassword) "إخفاء مفتاح API" else "إظهار مفتاح API",
                         onClick = onToggleShow,
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        containerColor = Color.Transparent
                     )
                 }
             }
@@ -594,11 +511,8 @@ private fun InfoNote(text: String) {
         verticalAlignment = Alignment.Top
     ) {
         HermesIcon(HermesIcons.Info, "ملاحظة",
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(HermesSpacing.sm))
-        Text(text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

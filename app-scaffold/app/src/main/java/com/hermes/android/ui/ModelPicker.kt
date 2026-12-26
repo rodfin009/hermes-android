@@ -1,0 +1,401 @@
+package com.hermes.android.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hermes.android.data.HermesProvider
+import com.hermes.android.data.HermesProviders
+import com.hermes.android.data.ModelDiscovery
+import com.hermes.android.data.ProviderAuth
+
+/** ورقة النموذج والتفكير: تبديل فوري بلا مفتاح، بحث، مزوّد اختياري، مستويات لكل نموذج. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProviders: () -> Unit) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val all = HermesProviders.all
+    fun resolve(): HermesProvider =
+        all.firstOrNull { it.displayName == state.provider || it.id == state.provider } ?: all.first()
+    var provider by remember { mutableStateOf(resolve()) }
+    var providerStep by remember { mutableStateOf(state.provider.isBlank()) }
+    var query by remember { mutableStateOf("") }
+    var customModel by remember { mutableStateOf("") }
+    var discovered by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fetching by remember { mutableStateOf(false) }
+
+    LaunchedEffect(provider.id) {
+        discovered = UiPrefs.discovered(context, provider.id)
+        val base = provider.defaultBaseUrl
+        if (base != null && (!provider.keyRequired || provider.auth == ProviderAuth.LOCAL)) {
+            fetching = true
+            runCatching { ModelDiscovery.fetchModels(base, "", provider.headerStyle).getOrThrow() }
+                .onSuccess {
+                    val merged = (it + discovered).distinct()
+                    discovered = merged
+                    UiPrefs.putDiscovered(context, provider.id, merged)
+                }
+            fetching = false
+        }
+    }
+    val catalog = remember(provider.id) { ReasoningCatalog.modelsFor(provider.id, provider.displayName) }
+    val models = remember(catalog, discovered, query) {
+        (catalog + discovered).distinct().filter { query.isBlank() || it.contains(query, true) }
+    }
+    val spec = ReasoningCatalog.specFor(state.modelName)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = null) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).padding(horizontal = HermesSpacing.lg)) {
+            Row(Modifier.fillMaxWidth().padding(top = HermesSpacing.lg, bottom = HermesSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(if (providerStep) "اختر المزوّد" else "النموذج والتفكير",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                HermesIconButton(HermesIcons.Close, "إغلاق", onDismiss, containerColor = Color.Transparent)
+            }
+            Surface(
+                onClick = { providerStep = !providerStep },
+                shape = RoundedCornerShape(HermesRadius.lg),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "المزوّد الحالي ${provider.displayName} — اضغط للتغيير"; role = Role.Button
+                }
+            ) {
+                Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    HermesIconTile(HermesIcons.Providers, "المزوّد", size = 32.dp, iconSize = 16.dp, active = true)
+                    Spacer(Modifier.width(HermesSpacing.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(provider.displayName, style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (providerStep) "اضغط للعودة إلى النماذج" else "اضغط لتغيير المزوّد (اختياري)",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    HermesIcon(if (providerStep) HermesIcons.Collapse else HermesIcons.Expand, null,
+                        modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(HermesSpacing.sm))
+            Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    HermesIcon(HermesIcons.Search, "بحث", modifier = Modifier.size(HermesIconSize.compact),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(HermesSpacing.sm))
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text(if (providerStep) "ابحث عن مزوّد…" else "ابحث عن نموذج…",
+                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        BasicTextField(
+                            value = query, onValueChange = { query = it }, singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "بحث في الورقة" }
+                        )
+                    }
+                    if (query.isNotEmpty()) HermesIconButton(HermesIcons.Close, "مسح البحث",
+                        onClick = { query = "" }, containerColor = Color.Transparent)
+                }
+            }
+            Spacer(Modifier.height(HermesSpacing.sm))
+            if (providerStep) {
+                val filteredProviders = all.filter {
+                    query.isBlank() || it.displayName.contains(query, true) || it.id.contains(query, true)
+                }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
+                    items(filteredProviders, key = { it.id }) { p ->
+                        val selected = p.id == provider.id
+                        Surface(
+                            onClick = { provider = p; state.updateProvider(p.displayName); providerStep = false; query = "" },
+                            shape = RoundedCornerShape(HermesRadius.md),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics {
+                                contentDescription = p.displayName; role = Role.Button
+                            }
+                        ) {
+                            Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(p.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(p.auth.labelAr, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (selected) {
+                                    Spacer(Modifier.width(HermesSpacing.sm))
+                                    HermesIcon(HermesIcons.Check, "المزوّد الحالي", modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (fetching) LoadingRow("جارٍ جلب النماذج من ${provider.displayName}…")
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
+                    items(models, key = { it }) { name ->
+                        val selected = name == state.modelName
+                        val s = ReasoningCatalog.specFor(name)
+                        Surface(
+                            onClick = { state.updateModel(name) },
+                            shape = RoundedCornerShape(HermesRadius.md),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics {
+                                contentDescription = "نموذج $name"; role = Role.Button
+                            }
+                        ) {
+                            Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                HermesIconTile(HermesIcons.Bot, null, size = 32.dp, iconSize = 16.dp,
+                                    active = selected, gradient = selected)
+                                Spacer(Modifier.width(HermesSpacing.md))
+                                Column(Modifier.weight(1f)) {
+                                    Text(name, style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(when (s) {
+                                        ReasoningSpec.None -> "بدون مستويات تفكير"
+                                        ReasoningSpec.Toggle -> "تفكير: تشغيل/إيقاف"
+                                        is ReasoningSpec.Levels -> "تفكير: " + s.values.joinToString(" / ") { ReasoningCatalog.labelOf(it) }
+                                    }, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (selected) HermesIcon(HermesIcons.Selected, "النموذج الحالي",
+                                    modifier = Modifier.size(20.dp), brush = hermesIconBrush())
+                            }
+                        }
+                    }
+                    if (models.isEmpty()) item {
+                        Text("لا نتائج — اكتب اسم النموذج يدوياً بالأسفل.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = HermesSpacing.md))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = RoundedCornerShape(HermesRadius.md), color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.weight(1f)) {
+                        Box(Modifier.padding(horizontal = HermesSpacing.md, vertical = 14.dp)) {
+                            if (customModel.isEmpty()) Text("اسم نموذج يدوي…", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            BasicTextField(
+                                value = customModel, onValueChange = { customModel = it }, singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "اسم نموذج مخصص" }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(HermesSpacing.sm))
+                    SecondaryAction("استخدام") {
+                        val m = customModel.trim()
+                        if (m.isNotEmpty()) { state.updateModel(m); customModel = "" }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text("مستوى التفكير", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = HermesSpacing.sm, bottom = HermesSpacing.xs))
+                if (spec == ReasoningSpec.None) {
+                    Text(if (state.modelName.isBlank()) "اختر نموذجاً أولاً." else "هذا النموذج لا يعلن مستويات تفكير — يُرسل كما هو.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
+                        spec.options.forEach { level ->
+                            val selected = level == state.reasoningLevel
+                            FilterChip(
+                                selected = selected, onClick = { state.setReasoning(level) },
+                                label = { Text(ReasoningCatalog.labelOf(level)) }, shape = CircleShape,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant, selectedBorderColor = Color.Transparent),
+                                modifier = Modifier.heightIn(min = HermesIconSize.touchTarget)
+                            )
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onOpenProviders) {
+                        HermesIcon(HermesIcons.Key, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(HermesSpacing.xs))
+                        Text("مفاتيح API وإعداد المزوّد")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    PrimaryAction("تم", onClick = onDismiss)
+                }
+            }
+            Spacer(Modifier.height(HermesSpacing.lg))
+        }
+    }
+}
+
+/**
+ * ورقة خيارات المحادثة (+): بيت النموذج داخل المحادثة itself.
+ * بطاقة النموذج الحالية تفتح ورقة النموذج فوراً، ومستويات التفكير
+ * هنا مباشرة، وإجراءات سريعة حقيقية (جديدة/معاينة/مهارات/حالة النظام).
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ChatOptionsSheet(
+    state: HermesUiState,
+    onDismiss: () -> Unit,
+    onOpenModelPicker: () -> Unit,
+    onNewChat: () -> Unit,
+    onOpenPreview: () -> Unit,
+    onOpenSkills: () -> Unit,
+    onOpenSystem: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val spec = state.reasoningSpec()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = null) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg)) {
+            Row(Modifier.fillMaxWidth().padding(top = HermesSpacing.lg, bottom = HermesSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("خيارات المحادثة", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                HermesIconButton(HermesIcons.Close, "إغلاق", onDismiss, containerColor = Color.Transparent)
+            }
+            Surface(
+                onClick = onOpenModelPicker,
+                shape = RoundedCornerShape(HermesRadius.xl),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "النموذج الحالي ${state.modelName.ifBlank { "غير محدد" }} — اضغط للتبديل فوراً"
+                    role = Role.Button
+                }
+            ) {
+                Row(Modifier.padding(HermesSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+                    HermesIconTile(HermesIcons.Bot, "النموذج", size = 44.dp, iconSize = 22.dp, gradient = true, glow = true)
+                    Spacer(Modifier.width(HermesSpacing.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(state.modelName.ifBlank { "اختر نموذجاً" },
+                            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(state.provider.ifBlank { "بلا مزوّد بعد" } + " · تبديل فوري بلا مفتاح",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    HermesForwardChevron()
+                }
+            }
+            Spacer(Modifier.height(HermesSpacing.md))
+            Text("مستوى التفكير", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(HermesSpacing.xs))
+            if (spec == ReasoningSpec.None) {
+                Text("هذا النموذج لا يعلن مستويات تفكير.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
+                    spec.options.forEach { level ->
+                        val selected = level == state.reasoningLevel
+                        FilterChip(
+                            selected = selected, onClick = { state.setReasoning(level) },
+                            label = { Text(ReasoningCatalog.labelOf(level)) }, shape = CircleShape,
+                            leadingIcon = if (selected) {
+                                { HermesIcon(HermesIcons.Thinking, null, modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimary) }
+                            } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant, selectedBorderColor = Color.Transparent),
+                            modifier = Modifier.heightIn(min = HermesIconSize.touchTarget)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(HermesSpacing.md))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(HermesSpacing.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                OptionAction(HermesIcons.NewChat, "محادثة جديدة", Modifier.weight(1f), onNewChat)
+                OptionAction(HermesIcons.Preview,
+                    if (state.previewOpen) "المعاينة :${state.previewPort}" else "المعاينة",
+                    Modifier.weight(1f), onOpenPreview)
+            }
+            Spacer(Modifier.height(HermesSpacing.sm))
+            Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.weight(1f), onOpenSkills)
+                OptionAction(HermesIcons.System, "حالة النظام", Modifier.weight(1f), onOpenSystem)
+            }
+            Spacer(Modifier.height(HermesSpacing.xxl))
+        }
+    }
+}
+
+@Composable
+private fun OptionAction(icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, shape = RoundedCornerShape(HermesRadius.lg),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = modifier.heightIn(min = 72.dp).semantics { contentDescription = label; role = Role.Button }
+    ) {
+        Column(Modifier.padding(HermesSpacing.md), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+            HermesIconTile(icon, null, size = 36.dp, iconSize = 18.dp, active = true)
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
