@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -85,6 +86,9 @@ class HermesUiState(private val appContext: Context) {
     var installLog by mutableStateOf("")
     var banner by mutableStateOf<String?>(null)
     var chatBusy by mutableStateOf(false)
+    val chatActivity = mutableStateListOf<ChatActivityStep>()
+    private var chatJob: Job? = null
+    fun stopChat() { chatJob?.cancel() }
 
     var provider by mutableStateOf(Prefs.provider(appContext))
     var modelName by mutableStateOf(Prefs.model(appContext))
@@ -324,12 +328,13 @@ class HermesUiState(private val appContext: Context) {
             return
         }
         chatBusy = true
+        chatActivity.clear()
         val replyIndex = messages.size
         messages.add(ChatMessage(false, "…"))
         val history = messages.dropLast(1).map {
             HermesApiClient.ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
         }
-        scope.launch {
+        chatJob = scope.launch {
             try {
                 if (!api.health()) {
                     startGateway()
@@ -337,19 +342,22 @@ class HermesUiState(private val appContext: Context) {
                     return@launch
                 }
                 val sb = StringBuilder()
-                api.chat(history, modelName) { delta ->
+                api.chat(history, modelName, onActivity = { chatActivity.applyChatActivity(it) }) { delta ->
                     sb.append(delta)
                     messages[replyIndex] = ChatMessage(false, sb.toString())
                 }
                 if (sb.isEmpty()) {
                     messages[replyIndex] = ChatMessage(false, "(رد فارغ من Hermes — تحقق من المزوّد والنموذج)")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                messages[replyIndex] = ChatMessage(false, "أُوقف الرد.")
             } catch (e: Exception) {
                 messages[replyIndex] = ChatMessage(
                     false,
                     "تعذر الاتصال بـHermes API: ${e.message}. تأكد أن Gateway يعمل وأن مزوّداً مفعّلاً."
                 )
             } finally {
+                chatActivity.finishChatActivity()
                 chatBusy = false
             }
         }
@@ -358,7 +366,7 @@ class HermesUiState(private val appContext: Context) {
     fun updateProvider(value: String) {
         provider = value
         Prefs.setProvider(appContext, value)
-        banner = "المزوّد: $value — أكمل إعداده (مفتاح/OAuth) من Terminal بأمر hermes model."
+        banner = "المزوّد: $value"
     }
 
     fun updateModel(value: String) {
