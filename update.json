@@ -1,6 +1,6 @@
 {
-  "versionCode": 153,
-  "versionName": "1.0.53",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.53/hermes-android.apk",
-  "notes": "Emulator verify script as file"
+  "versionCode": 155,
+  "versionName": "1.0.55",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.55/hermes-android.apk",
+  "notes": "إصلاح فشل التثبيت على x86_64: PRoot وUbuntu amd64\n\nتقرير انهيار تلقائي من محاكي x86_64: libproot.so مفقود تحت lib/x86_64. أضفت ثنائيات PRoot لمعمارية x86_64 من حزم Termux الرسمية، والمثبّت يختار Ubuntu amd64 على x86_64 وarm64 على arm64-v8a ويمسح rootfs بمعمارية خاطئة."
 }
