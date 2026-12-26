@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
 import com.hermes.android.data.HermesData
 import com.hermes.android.data.Prefs
 import com.hermes.android.linux.GatewayState
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,7 +66,8 @@ data class GatewayPlatform(
  * الخدمة الأمامية، محادثة عبر API :8642، Terminal عبر PRoot،
  * وبيانات ~/.hermes الحقيقية (ذاكرة/مهارات/Cron/بوابات).
  */
-class HermesUiState(private val appContext: Context) {
+/** يعيش في ViewModel فينجو من التدوير؛ يُلغى scope في onCleared فقط. */
+class HermesUiState(private val appContext: Context) : ViewModel() {
 
     companion object {
         private const val INSTALL_NOTIFICATION_ID = 3001
@@ -88,7 +91,38 @@ class HermesUiState(private val appContext: Context) {
     var chatBusy by mutableStateOf(false)
     val chatActivity = mutableStateListOf<ChatActivityStep>()
     private var chatJob: Job? = null
+    // جيل المحادثة: يزداد مع كل إرسال ومحادثة جديدة، فلا يكتب بثٌّ قديم
+    // (أُلغي أو مُسحت رسائله) في قائمة جديدة أو بمؤشر لم يعد صالحاً.
+    private var chatGeneration = 0
     fun stopChat() { chatJob?.cancel() }
+
+    /** محادثة جديدة آمنة أثناء البث: أوقف أولاً ثم امسح. */
+    fun newChat() {
+        chatGeneration++
+        chatJob?.cancel()
+        chatJob = null
+        chatBusy = false
+        chatActivity.clear()
+        messages.clear()
+    }
+
+    /** كتابة رد محروسة بالجيل وحدود القائمة — لا انهيار بعد المسح. */
+    private fun setReply(generation: Int, index: Int, text: String) {
+        if (generation != chatGeneration) return
+        if (index in messages.indices) messages[index] = ChatMessage(false, text)
+    }
+
+    /** إلغاء كل عمل الواجهة (حلقة الصحة، البث، التحميل) عند انتهائها. */
+    fun dispose() {
+        chatJob?.cancel()
+        chatJob = null
+        scope.cancel()
+    }
+
+    override fun onCleared() {
+        dispose()
+        super.onCleared()
+    }
 
     var provider by mutableStateOf(Prefs.provider(appContext))
     var modelName by mutableStateOf(Prefs.model(appContext))
@@ -133,7 +167,7 @@ class HermesUiState(private val appContext: Context) {
         GatewayPlatform("API Server :8642", "محلي", true)
     )
 
-    var themeMode by mutableStateOf(ThemeMode.SYSTEM)
+    var themeMode by mutableStateOf(HermesThemeMode.SYSTEM)
     var rtl by mutableStateOf(true)
     var backgroundAlways by mutableStateOf(Prefs.backgroundAlways(appContext))
     var wakeLock by mutableStateOf(Prefs.wakeLock(appContext))
@@ -329,6 +363,7 @@ class HermesUiState(private val appContext: Context) {
         }
         chatBusy = true
         chatActivity.clear()
+        val generation = ++chatGeneration
         val replyIndex = messages.size
         messages.add(ChatMessage(false, "…"))
         val history = messages.dropLast(1).map {
@@ -338,27 +373,37 @@ class HermesUiState(private val appContext: Context) {
             try {
                 if (!api.health()) {
                     startGateway()
-                    messages[replyIndex] = ChatMessage(false, "أُقلع Gateway الآن… أعد الإرسال بعد ثوانٍ.")
+                    setReply(generation, replyIndex, "أُقلع Gateway الآن… أعد الإرسال بعد ثوانٍ.")
                     return@launch
                 }
                 val sb = StringBuilder()
-                api.chat(history, modelName, onActivity = { chatActivity.applyChatActivity(it) }) { delta ->
-                    sb.append(delta)
-                    messages[replyIndex] = ChatMessage(false, sb.toString())
+                api.chat(
+                    history, modelName,
+                    onActivity = {
+                        if (generation == chatGeneration) chatActivity.applyChatActivity(it)
+                    }
+                ) { delta ->
+                    if (generation == chatGeneration) {
+                        sb.append(delta)
+                        setReply(generation, replyIndex, sb.toString())
+                    }
                 }
                 if (sb.isEmpty()) {
-                    messages[replyIndex] = ChatMessage(false, "(رد فارغ من Hermes — تحقق من المزوّد والنموذج)")
+                    setReply(generation, replyIndex, "(رد فارغ من Hermes — تحقق من المزوّد والنموذج)")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                messages[replyIndex] = ChatMessage(false, "أُوقف الرد.")
+                setReply(generation, replyIndex, "أُوقف الرد.")
             } catch (e: Exception) {
-                messages[replyIndex] = ChatMessage(
-                    false,
+                setReply(
+                    generation, replyIndex,
                     "تعذر الاتصال بـHermes API: ${e.message}. تأكد أن Gateway يعمل وأن مزوّداً مفعّلاً."
                 )
             } finally {
-                chatActivity.finishChatActivity()
-                chatBusy = false
+                // لا تلمس حالة محادثة أحدث بدأت بعد إلغاء هذه.
+                if (generation == chatGeneration) {
+                    chatActivity.finishChatActivity()
+                    chatBusy = false
+                }
             }
         }
     }
@@ -529,13 +574,15 @@ class HermesUiState(private val appContext: Context) {
         }
     }
 
+    private fun shq(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
     fun cronAction(task: CronTask, action: String) {
         if (!installer.isInstalled) { banner = "ثبّت Hermes أولاً."; return }
         val id = task.hermesId.ifBlank { task.name }
         val cmd = when (action) {
-            "run" -> "hermes cron run \"$id\" 2>&1 | tail -5"
-            "delete" -> "hermes cron delete \"$id\" 2>&1 | tail -5"
-            "toggle" -> "hermes cron ${if (task.enabled) "resume" else "pause"} \"$id\" 2>&1 | tail -5"
+            "run" -> "hermes cron run ${shq(id)} 2>&1 | tail -5"
+            "delete" -> "hermes cron delete ${shq(id)} 2>&1 | tail -5"
+            "toggle" -> "hermes cron ${if (task.enabled) "resume" else "pause"} ${shq(id)} 2>&1 | tail -5"
             else -> return
         }
         scope.launch(Dispatchers.IO) {
@@ -551,11 +598,9 @@ class HermesUiState(private val appContext: Context) {
     fun cronAdd(name: String, schedule: String) {
         if (!installer.isInstalled) { banner = "ثبّت Hermes أولاً."; return }
         scope.launch(Dispatchers.IO) {
-            val safeName = name.replace("\"", "'")
-            val safeSchedule = schedule.replace("\"", "'")
             val result = try {
                 runner.runShellCapture(
-                    "hermes cron create \"$safeSchedule\" \"$safeName\" 2>&1 | tail -5"
+                    "hermes cron create ${shq(schedule)} ${shq(name)} 2>&1 | tail -5"
                 )
             } catch (e: Exception) { null }
             scope.launch {
@@ -717,9 +762,12 @@ class HermesUiState(private val appContext: Context) {
     }
 
     fun emergencyStop() {
+        stopChat()
+        chatBusy = false
         stopGateway()
         stopNextJs()
-        TerminalManager.session(terminalSession).stop()
+        // كل جلسات Terminal لا الحالية فقط.
+        TerminalManager.stopAll()
         serviceIntent(HermesForegroundService.ACTION_STOP_SERVICE)
         serviceState = RunState.STOPPED
         banner = "أُوقف كل شيء."

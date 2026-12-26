@@ -55,6 +55,12 @@ object TerminalManager {
 
     fun session(id: Int): Session = sessions.getOrPut(id) { Session(id) }
 
+    /** إيقاف طارئ: كل الجلسات المعروفة، لا الجلسة الحالية فقط.
+     *  تبقى السطور والجلسة نفسها ليعيد ensureStarted تشغيلها عند الطلب. */
+    fun stopAll() {
+        sessions.values.forEach { it.stop() }
+    }
+
     @Synchronized
     fun ensureStarted(context: Context, id: Int): Session {
         val s = session(id)

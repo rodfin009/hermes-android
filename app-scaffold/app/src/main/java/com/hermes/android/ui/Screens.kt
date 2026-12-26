@@ -1,8 +1,5 @@
 package com.hermes.android.ui
 
-import android.annotation.SuppressLint
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -37,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -159,16 +157,20 @@ internal fun IconToggleRow(
     title: String,
     subtitle: String?,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         Modifier.fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
             .clip(RoundedCornerShape(HermesRadius.md))
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange
+            // enabled=false: عرض فقط (حالة حقيقية من مصدر آخر) بلا تبديل وهمي.
+            .then(
+                if (enabled) Modifier.toggleable(
+                    value = checked,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange
+                ) else Modifier
             )
             .semantics {
                 stateDescription = if (checked) "مفعّل" else "معطّل"
@@ -192,6 +194,7 @@ internal fun IconToggleRow(
             checked = checked,
             // الصف نفسه يبدّل؛ المفتاح للعرض والحالة فقط حتى لا يتنافس هدفان.
             onCheckedChange = null,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -341,23 +344,24 @@ private fun ProviderSummaryCard(state: HermesUiState, go: (Destination) -> Unit)
             icon = HermesIcons.Providers,
             iconDescription = "أيقونة المزوّدين والنماذج",
             title = state.provider.ifBlank { "لم يُختر مزوّد بعد" },
-            subtitle = "النموذج: ${state.modelName.ifBlank { "لم يُختر بعد" }} · " +
-                "41 مزوّداً أصيلاً + Custom، مفتاح API واكتشاف نماذج"
+            subtitle = if (state.modelName.isBlank())
+                "لم يُختر نموذج بعد — اضغط لاختيار مزوّد ونموذج (41 أصيلاً + Custom)"
+            else
+                "النموذج: ${state.modelName} · 41 مزوّداً أصيلاً + Custom، مفتاح API واكتشاف نماذج"
         ) { go(Destination.PROVIDERS) }
-        IconNavRow(
-            icon = HermesIcons.Chat,
-            iconDescription = "أيقونة المحادثة",
-            title = "المحادثة الرئيسية",
-            subtitle = "كلّم Hermes من شاشة المحادثة الدائمة"
-        ) { go(Destination.HERMES) }
+        // لا صف محادثة هنا: المحادثة في الدرج والشريط السفلي (لا تكرار).
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         Text("الأدوات المفعّلة", style = MaterialTheme.typography.labelLarge)
-        state.toolToggles.forEachIndexed { index, (name, on) ->
+        Text(
+            "عرض فقط: تفعيل الأدوات يُضبط في إعدادات Hermes (~/.hermes/config.yaml) " +
+                "أو بطلبك منه في المحادثة، ولا يُغيَّر من هنا حتى لا تكون المفاتيح وهمية.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        state.toolToggles.forEach { (name, on) ->
             val (icon, description) = toolIcon(name)
-            IconToggleRow(icon, description, name, null, on) { checked ->
-                state.toolToggles[index] = name to checked
-            }
+            IconToggleRow(icon, description, name, null, on, enabled = false) { }
         }
         Text(
             "Docker وcomputer-use غير متاحين محلياً بدون Root؛ SSH/Modal/Daytona خيارات بعيدة.",
@@ -365,9 +369,6 @@ private fun ProviderSummaryCard(state: HermesUiState, go: (Destination) -> Unit)
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconOutlinedButton(
-                HermesIcons.Key, "المزوّدون والنماذج", Modifier.weight(1f)
-            ) { go(Destination.PROVIDERS) }
             IconOutlinedButton(
                 HermesIcons.Info, "نموذج احتياطي", Modifier.weight(1f)
             ) {
@@ -412,9 +413,12 @@ fun TerminalScreen(state: HermesUiState) {
         }
         val lines = state.terminalLines
         val scroll = rememberScrollState()
-        LaunchedEffect(lines.size, lines.lastOrNull()) {
-            scroll.animateScrollTo(scroll.maxValue)
+        LaunchedEffect(lines.size, lines.lastOrNull()?.length) {
+            // maxValue بعد التخطيط؛ scrollTo يقصّ للقيمة القصوى فيلتصق بالأسفل.
+            scroll.scrollTo(scroll.maxValue)
         }
+        // (13) الطرفية LTR دائماً: الإخراج والأوامر ومفاتيح التحكم من اليسار.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 420.dp)
                 .clip(RoundedCornerShape(18.dp))
@@ -495,6 +499,7 @@ fun TerminalScreen(state: HermesUiState) {
                 Text("تنفيذ")
             }
         }
+        } // نهاية اتجاه LTR للطرفية
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconOutlinedButton(HermesIcons.Delete, "مسح") { state.terminalClear() }
             IconOutlinedButton(HermesIcons.Terminal, "Hermes TUI") {
@@ -503,88 +508,6 @@ fun TerminalScreen(state: HermesUiState) {
             IconOutlinedButton(HermesIcons.Refresh, "إعادة بدء الجلسة") {
                 state.terminalEnsure()
             }
-        }
-    }
-}
-
-/** معاينة localhost بمنافذ جاهزة ويدوية، WebView بلا جسر JS. */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun PreviewScreen(state: HermesUiState) {
-    Column(
-        Modifier.fillMaxSize().padding(HermesSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        ScreenTitle("معاينة localhost", "مشاريعك داخل Ubuntu — Next.js على 3000، Vite على 5173.")
-        ChipRow(listOf("3000", "5173", "8080", "8000", "8642"), state.previewPort) {
-            state.previewPort = it
-            state.previewOpen = false
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = state.previewPort,
-                onValueChange = { state.previewPort = it.filter { c -> c.isDigit() }.take(5) },
-                label = { Text("المنفذ") },
-                modifier = Modifier.width(130.dp),
-                shape = RoundedCornerShape(HermesRadius.md),
-                singleLine = true
-            )
-            Spacer(Modifier.width(8.dp))
-            PrimaryAction(
-                if (state.previewOpen) "إعادة تحميل" else "فتح المعاينة",
-                Modifier.weight(1f)
-            ) {
-                if (state.previewOpen) state.previewReloads++ else state.previewOpen = true
-            }
-            Spacer(Modifier.width(8.dp))
-            IconOutlinedButton(HermesIcons.Close, "إغلاق") { state.previewOpen = false }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-        ) {
-            HermesIcon(
-                HermesIcons.Globe,
-                contentDescription = "أيقونة رابط المعاينة المحلية",
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                "http://127.0.0.1:${state.previewPort}/",
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (!state.previewOpen) {
-            SectionCard("لا معاينة مفتوحة") {
-                EmptyState(
-                    HermesIcons.Preview, "شغّل مشروعك ثم افتح المعاينة",
-                    "زر «مشروع Next.js جديد» في حالة النظام، أو اطلب من Hermes في المحادثة تشغيل مشروعك.",
-                    "فتح على ${state.previewPort}"
-                ) { state.previewOpen = true }
-            }
-        } else {
-            val url = "http://127.0.0.1:${state.previewPort}/"
-            androidx.compose.ui.viewinterop.AndroidView(
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        webViewClient = WebViewClient()
-                        loadUrl(url)
-                    }
-                },
-                update = { webView ->
-                    // إعادة التحميل عند تغيّر المنفذ أو ضغط زر إعادة التحميل.
-                    val target = "$url#${state.previewReloads}"
-                    if (webView.tag != target) {
-                        webView.tag = target
-                        webView.loadUrl(url)
-                    }
-                }
-            )
         }
     }
 }

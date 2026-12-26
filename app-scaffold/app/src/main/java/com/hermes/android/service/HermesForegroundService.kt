@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -127,21 +128,7 @@ class HermesForegroundService : Service() {
         }
     }
 
-    private fun createChannels() {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_SERVICE, getString(R.string.service_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            )
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_TASKS, getString(R.string.tasks_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-        )
-    }
+    private fun createChannels() = ensureChannels(this)
 
     private fun buildNotification(text: String): Notification {
         val openApp = PendingIntent.getActivity(
@@ -164,6 +151,38 @@ class HermesForegroundService : Service() {
     }
 
     companion object {
+        /**
+         * إنشاء قنوات الإشعارات: تُستدعى من MainActivity قبل أي نشر
+         * ومن onCreate الخدمة قبل startForeground. قناة المهام
+         * تُنشأ فقط إن كانت إشعارات المهام مفعّلة في الإعدادات
+         * (إيقافها يحذف القناة فلا تُنشر تنبيهاتها).
+         */
+        fun ensureChannels(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_SERVICE,
+                    context.getString(R.string.service_channel_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description =
+                        "إشعار ثابت أثناء عمل Ubuntu وHermes في الخلفية"
+                }
+            )
+            if (Prefs.taskNotifications(context)) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_TASKS,
+                        context.getString(R.string.tasks_channel_name),
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description =
+                            "نتائج المهام والتثبيت وطلبات الموافقة"
+                    }
+                )
+            }
+        }
+
         const val CHANNEL_SERVICE = "hermes_service"
         const val CHANNEL_TASKS = "hermes_tasks"
         const val ACTION_START_GATEWAY = "com.hermes.android.START_GATEWAY"

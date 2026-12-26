@@ -52,12 +52,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -66,18 +71,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/**
- * مكوّنات Hermes القابلة لإعادة الاستخدام.
- * كلها تستهلك tokens نظام التصميم في Theme.kt: ألوان، مسافات، زوايا وحركة.
- * الأسطح مسطّحة ناعمة بحدود رقيقة بدل الظلال الثقيلة، والزوايا سخية،
- * والضغطات تستجيب بانكماش خفيف — إحساس تطبيقات المحادثة الحديثة.
- */
-
-// ---------------------------------------------------------------------------
-// أدوات داخلية
-// ---------------------------------------------------------------------------
-
-/** انكماش خفيف عند الضغط يعطي إحساساً لمسياً ناعماً. */
 @Composable
 private fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
@@ -89,15 +82,10 @@ private fun Modifier.pressScale(interactionSource: MutableInteractionSource): Mo
     return this.graphicsLayer(scaleX = scale, scaleY = scale)
 }
 
-/** حدّ رقيق شبه شفاف يفصل الأسطح دون ظلال ثقيلة. */
 @Composable
 private fun softBorder(): BorderStroke =
     BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
 
-/**
- * حركة ظهور ناعمة: تلاشي مع انزلاق قصير من الأسفل.
- * التخطيط ثابت منذ أول إطار (لا قفزات)، و[delayMillis] يتيح تتابع العناصر.
- */
 @Composable
 fun Modifier.appear(delayMillis: Int = 0): Modifier {
     val progress = remember { Animatable(0f) }
@@ -111,17 +99,11 @@ fun Modifier.appear(delayMillis: Int = 0): Modifier {
     )
 }
 
-/** غلاف ظهور جاهز لأي محتوى. */
 @Composable
 fun Appear(delayMillis: Int = 0, content: @Composable () -> Unit) {
     Box(Modifier.appear(delayMillis)) { content() }
 }
 
-/**
- * زر أيقونة دائري قياسي لكل الواجهة: هدف لمس 48dp، أيقونة Lucide
- * حقيقية 24dp من [HermesIcons]، ووصف عربي لقارئ الشاشة.
- * [containerColor] شفاف عند الحاجة لزر داخل حبة/بطاقة.
- */
 @Composable
 fun HermesIconButton(
     @DrawableRes icon: Int,
@@ -130,15 +112,16 @@ fun HermesIconButton(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    /** تدوير الأيقونة بالدرجات (مثلاً شيفرون لأسفل يصير شيفرون رجوع). */
+    iconRotation: Float = 0f
 ) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = if (enabled) containerColor
-        else containerColor.copy(alpha = 0.38f),
+        color = if (enabled) containerColor else containerColor.copy(alpha = 0.38f),
         contentColor = contentColor,
         interactionSource = interaction,
         modifier = modifier
@@ -153,19 +136,52 @@ fun HermesIconButton(
             HermesIcon(
                 icon = icon,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(HermesIconSize.standard),
-                tint = if (enabled) contentColor
-                else contentColor.copy(alpha = 0.38f)
+                modifier = Modifier.size(HermesIconSize.standard)
+                    .graphicsLayer(rotationZ = iconRotation),
+                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
             )
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// الحالة
-// ---------------------------------------------------------------------------
+/**
+ * زر رجوع بشيفرون ينعكس مع اتجاه الواجهة: في RTL يشير يميناً
+ * (نحو بداية القراءة) وفي LTR يساراً. استعمله بدل شيفرون لأسفل
+ * (Expand) غير المدوَّر في شاشات التفاصيل.
+ */
+@Composable
+fun BackIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    HermesIconButton(
+        icon = if (rtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
+        contentDescription = "رجوع",
+        onClick = onClick,
+        modifier = modifier,
+        containerColor = containerColor,
+        contentColor = contentColor
+    )
+}
 
-/** لون دلالي لكل حالة تشغيل من [HermesSemanticColors] — بلا hex هنا. */
+/** شيفرون تقدّم/فتح: يساراً في RTL ويميناً في LTR (عكس الرجوع). */
+@Composable
+fun HermesForwardChevron(
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    HermesIcon(
+        icon = if (rtl) HermesIcons.ChevronLeft else HermesIcons.ChevronRight,
+        contentDescription = null, // الصف الحاوي يحمل الوصف
+        modifier = modifier.size(HermesIconSize.compact),
+        tint = tint
+    )
+}
+
 @Composable
 private fun statusColor(state: RunState): Color = when (state) {
     RunState.RUNNING -> MaterialTheme.semanticColors.success
@@ -175,11 +191,9 @@ private fun statusColor(state: RunState): Color = when (state) {
     RunState.NOT_INSTALLED -> MaterialTheme.colorScheme.outline
 }
 
-/** نقطة حالة بهالة ناعمة تنبض أثناء التشغيل والإقلاع. */
 @Composable
 fun StatusDot(state: RunState) {
     val color = statusColor(state)
-    // النبض للإقلاع فقط؛ التشغيل المستقر هالة ثابتة حتى لا يزعج العين.
     val pulsing = state == RunState.STARTING
     val haloAlpha = if (pulsing) {
         val transition = rememberInfiniteTransition(label = "statusPulse")
@@ -191,15 +205,12 @@ fun StatusDot(state: RunState) {
         a
     } else 0.16f
     Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(18.dp).clip(CircleShape)
-                .background(color.copy(alpha = haloAlpha))
-        )
+        Box(Modifier.size(18.dp).clip(CircleShape)
+            .background(color.copy(alpha = haloAlpha)))
         Box(Modifier.size(9.dp).clip(CircleShape).background(color))
     }
 }
 
-/** شريحة حالة ملوّنة بلون الحالة نفسه، بلا دلالة ضغط مضلّلة. */
 @Composable
 fun StatusChip(state: RunState) {
     val color = statusColor(state)
@@ -217,23 +228,12 @@ fun StatusChip(state: RunState) {
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
         ) {
             StatusDot(state)
-            Text(
-                state.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Text(state.label, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// البطاقات والأقسام
-// ---------------------------------------------------------------------------
-
-/**
- * بطاقة قسم: سطح هادئ بزوايا كبيرة وحدّ رقيق، شريط تدرّج صغير بجانب
- * العنوان، وتغيّر حجم نابضي عند ظهور/اختفاء محتوى داخلي.
- */
 @Composable
 fun SectionCard(
     title: String,
@@ -241,8 +241,7 @@ fun SectionCard(
     content: @Composable () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth()
-            .animateContentSize(HermesMotion.standardSpring()),
+        modifier = Modifier.fillMaxWidth().animateContentSize(HermesMotion.standardSpring()),
         shape = RoundedCornerShape(HermesRadius.xxl),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -258,52 +257,35 @@ fun SectionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
             ) {
-                Box(
-                    Modifier.size(width = 4.dp, height = 20.dp)
-                        .clip(CircleShape)
-                        .background(hermesAccentBrush())
-                )
+                Box(Modifier.size(width = 4.dp, height = 20.dp).clip(CircleShape)
+                    .background(hermesAccentBrush()))
                 Text(title, style = MaterialTheme.typography.titleMedium)
             }
             if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             content()
         }
     }
 }
 
-/** عنوان قسم خفيف خارج البطاقات، مع إجراء اختياري في الطرف المقابل. */
 @Composable
 fun SectionHeader(
     title: String,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
+            modifier = Modifier.weight(1f))
         if (actionLabel != null && onAction != null) {
             TextButton(onClick = onAction) { Text(actionLabel) }
         }
     }
 }
 
-/**
- * بطاقة إجراء سريع: أيقونة Lucide حقيقية من [HermesIcons] داخل مربع
- * بتدرّج التمييز + عنوان + وصف، بانكماش عند الضغط.
- */
 @Composable
 fun QuickAction(
     @DrawableRes icon: Int,
@@ -335,40 +317,31 @@ fun QuickAction(
                     .background(hermesAccentBrush()),
                 contentAlignment = Alignment.Center
             ) {
-                HermesIcon(
-                    icon = icon,
-                    contentDescription = title,
+                HermesIcon(icon, title,
                     modifier = Modifier.size(HermesIconSize.standard),
-                    tint = MaterialTheme.colorScheme.onPrimary
-                )
+                    tint = MaterialTheme.colorScheme.onPrimary)
             }
             Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// صفوف الإعدادات والاختيار
-// ---------------------------------------------------------------------------
-
-/** صف مفتاح تبديل بمنطقة ضغط كاملة مموّجة بزوايا مدوّرة. */
 @Composable
 fun ToggleRow(
     title: String,
     subtitle: String? = null,
     checked: Boolean,
+    /** false = قراءة فقط: يعرض الحالة دون وهم أنه يغيّر شيئاً. */
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+            .alpha(if (enabled) 1f else 0.55f)
             .clip(RoundedCornerShape(HermesRadius.md))
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -378,17 +351,15 @@ fun ToggleRow(
         ) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.width(HermesSpacing.md))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -401,7 +372,6 @@ fun ToggleRow(
     }
 }
 
-/** صف شرائح اختيار أحادية، المختارة ممتلئة بلون الأساسي. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChipRow(
@@ -428,8 +398,7 @@ fun ChipRow(
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = isSelected,
+                    enabled = true, selected = isSelected,
                     borderColor = MaterialTheme.colorScheme.outlineVariant,
                     selectedBorderColor = Color.Transparent
                 )
@@ -438,14 +407,6 @@ fun ChipRow(
     }
 }
 
-// ---------------------------------------------------------------------------
-// حالات فارغة وتحميل وتنبيه
-// ---------------------------------------------------------------------------
-
-/**
- * حالة فارغة: أيقونة Lucide حقيقية من [HermesIcons] داخل هالة تدرّج
- * ناعمة، نص متمركز، وإجراء اختياري.
- */
 @Composable
 fun EmptyState(
     @DrawableRes icon: Int,
@@ -464,32 +425,21 @@ fun EmptyState(
             Modifier.size(72.dp).clip(CircleShape).background(hermesSoftBrush()),
             contentAlignment = Alignment.Center
         ) {
-            HermesIcon(
-                icon = icon,
-                contentDescription = title,
+            HermesIcon(icon, title,
                 modifier = Modifier.size(HermesIconSize.standard),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
-            )
+                tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Spacer(Modifier.height(HermesSpacing.xs))
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+        Text(title, style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
+            textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(HermesSpacing.xs))
             OutlinedButton(
                 onClick = onAction,
-                modifier = Modifier.defaultMinSize(
-                    minHeight = HermesIconSize.touchTarget
-                ),
+                modifier = Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget),
                 shape = CircleShape,
                 contentPadding = PaddingValues(
                     horizontal = HermesSpacing.xl, vertical = HermesSpacing.sm
@@ -499,7 +449,6 @@ fun EmptyState(
     }
 }
 
-/** صف تحميل داخل حبة سطح هادئة. */
 @Composable
 fun LoadingRow(text: String) {
     Surface(
@@ -508,14 +457,11 @@ fun LoadingRow(text: String) {
         border = softBorder()
     ) {
         Row(
-            Modifier.padding(
-                horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm
-            ),
+            Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CircularProgressIndicator(
-                Modifier.size(18.dp),
-                strokeWidth = 2.dp,
+                Modifier.size(18.dp), strokeWidth = 2.dp,
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.primaryContainer
             )
@@ -525,9 +471,12 @@ fun LoadingRow(text: String) {
     }
 }
 
-/** شريط تنبيه ينزلق ويتمدد عند الظهور، بأيقونة معلومة وزر إغلاق دائري. */
 @Composable
 fun Banner(message: String?, onDismiss: () -> Unit) {
+    // احتفظ بآخر رسالة: عند الإغلاق تصير message فارغة فوراً، وبدون
+    // هذا تختفي البطاقة دفعة واحدة وتتحرك حركة الخروج على فراغ.
+    var lastMessage by remember { mutableStateOf(message) }
+    LaunchedEffect(message) { if (message != null) lastMessage = message }
     AnimatedVisibility(
         visible = message != null,
         enter = fadeIn(tween(HermesMotion.ENTER_MS)) +
@@ -537,7 +486,8 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
             slideOutVertically(tween(HermesMotion.EXIT_MS)) { -it / 2 } +
             shrinkVertically(HermesMotion.standardSpring())
     ) {
-        if (message != null) {
+        val shown = message ?: lastMessage
+        if (shown != null) {
             Card(
                 Modifier.fillMaxWidth()
                     .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
@@ -547,8 +497,7 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                    1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
                 )
             ) {
                 Row(
@@ -559,18 +508,12 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
                 ) {
-                    HermesIcon(
-                        icon = HermesIcons.Info,
-                        contentDescription = "تنبيه",
+                    HermesIcon(HermesIcons.Info, "تنبيه",
                         modifier = Modifier.size(HermesIconSize.compact),
-                        tint = MaterialTheme.semanticColors.info
-                    )
-                    Text(
-                        message,
-                        Modifier.weight(1f),
+                        tint = MaterialTheme.semanticColors.info)
+                    Text(shown, Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+                        color = MaterialTheme.colorScheme.onSecondaryContainer)
                     HermesIconButton(
                         icon = HermesIcons.Close,
                         contentDescription = "إغلاق التنبيه",
@@ -584,11 +527,6 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// عناوين وأزرار
-// ---------------------------------------------------------------------------
-
-/** عنوان شاشة كبير بشريط تدرّج جانبي (يتبع اتجاه RTL تلقائياً) وظهور ناعم. */
 @Composable
 fun ScreenTitle(title: String, subtitle: String) {
     Row(
@@ -606,23 +544,18 @@ fun ScreenTitle(title: String, subtitle: String) {
             verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
         ) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** الزر الرئيسي: حبة بتدرّج العلامة، ارتفاع مريح للمس، وانكماش عند الضغط. */
 @Composable
 fun PrimaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        modifier = modifier.pressScale(interaction)
-            .clip(CircleShape)
+        modifier = modifier.pressScale(interaction).clip(CircleShape)
             .background(hermesAccentBrush()),
         shape = CircleShape,
         color = Color.Transparent,
@@ -634,17 +567,13 @@ fun PrimaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Un
                 .padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text,
-                style = MaterialTheme.typography.labelLarge,
+            Text(text, style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onPrimary,
-                textAlign = TextAlign.Center
-            )
+                textAlign = TextAlign.Center)
         }
     }
 }
 
-/** زر ثانوي هادئ بسطح ملوّن خفيف — للإجراءات المساندة بجانب الرئيسي. */
 @Composable
 fun SecondaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
@@ -662,11 +591,8 @@ fun SecondaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> 
                 .padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text,
-                style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.Center
-            )
+            Text(text, style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center)
         }
     }
 }

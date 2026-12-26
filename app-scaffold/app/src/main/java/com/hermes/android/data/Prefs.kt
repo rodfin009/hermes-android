@@ -35,6 +35,35 @@ object Prefs {
     fun setModel(context: Context, v: String) =
         prefs(context).edit().putString("model", v).apply()
 
+    /**
+     * وضع الثيم المحفوظ باسم [com.hermes.android.ui.HermesThemeMode].
+     * الافتراضي DARK (اتجاه «حبر الليل») لا وضع النظام.
+     */
+    fun themeModeName(context: Context): String =
+        prefs(context).getString("themeMode", "DARK") ?: "DARK"
+    fun setThemeModeName(context: Context, v: String) =
+        prefs(context).edit().putString("themeMode", v).apply()
+
+    /** اتجاه الواجهة: عربي RTL افتراضياً، ويُحفظ اختيار المستخدم. */
+    fun rtl(context: Context): Boolean = prefs(context).getBoolean("rtl", true)
+    fun setRtl(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("rtl", v).apply()
+
+    /**
+     * مشاركة تخزين الهاتف مع Ubuntu: محفوظة لوقت ربطها فعلياً في
+     * ProotRunner؛ الواجهة تعرضها قراءةً فقط حتى يتم الربط.
+     */
+    fun storageShared(context: Context): Boolean =
+        prefs(context).getBoolean("storageShared", false)
+    fun setStorageShared(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("storageShared", v).apply()
+
+    /** طلب إذن الإشعارات تلقائياً مرة واحدة فقط؛ بعدها زر الإعدادات. */
+    fun notificationPermissionAsked(context: Context): Boolean =
+        prefs(context).getBoolean("notificationPermissionAsked", false)
+    fun setNotificationPermissionAsked(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("notificationPermissionAsked", v).apply()
+
     fun gatewayWanted(context: Context): Boolean =
         prefs(context).getBoolean("gatewayWanted", true)
     fun setGatewayWanted(context: Context, v: Boolean) =
