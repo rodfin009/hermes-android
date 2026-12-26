@@ -149,10 +149,14 @@ class HermesUiState(private val appContext: Context) {
         refreshStatus()
         loadHermesData()
         checkForUpdate(silent = true)
-        // تثبيت تلقائي عند أول إقلاع: بدون ضغط أي زر
+        // تثبيت تلقائي عند أول إقلاع: بدون ضغط أي زر. وإن كان مثبّتاً
+        // أصلاً شغّل Gateway تلقائياً (ما لم يوقفه المستخدم صراحةً) —
+        // لا تعتمد على onCreate الخدمة فقد تكون حيّة من قبل.
         if (!installer.isInstalled) {
             banner = "بدأ تثبيت Ubuntu وHermes تلقائياً — تابع التقدم هنا وفي الإشعارات."
             startInstall()
+        } else if (Prefs.gatewayWanted(appContext)) {
+            startGateway()
         }
         scope.launch {
             ProcessSupervisor.state.collect { gs ->
@@ -177,6 +181,15 @@ class HermesUiState(private val appContext: Context) {
                         !ProcessSupervisor.isRunning
                     ) {
                         gatewayState = RunState.STOPPED
+                    }
+                    // حارس: مثبّت + مطلوب + لا عملية مشرف = شغّله. يغطي
+                    // ضياع نداء Done (إعادة إنشاء الواجهة أثناء التثبيت).
+                    if (!healthy && Prefs.gatewayWanted(appContext) &&
+                        !ProcessSupervisor.isRunning &&
+                        (gatewayState == RunState.STOPPED ||
+                            gatewayState == RunState.NOT_INSTALLED)
+                    ) {
+                        startGateway()
                     }
                 }
                 delay(10_000)
@@ -252,10 +265,11 @@ class HermesUiState(private val appContext: Context) {
                         RootfsInstaller.Progress.Done -> {
                             installProgress = 1f
                             installing = false
-                            banner = "اكتمل تثبيت Ubuntu وHermes. شغّل Gateway وفعّل مزوّداً."
+                            banner = "اكتمل تثبيت Ubuntu وHermes، وGateway يُقلع الآن. فعّل مزوّداً للبدء."
                             notifyInstallProgress("اكتمل التثبيت — Hermes جاهز", 100, done = true)
-                            refreshStatus(); loadHermesData()
+                            // Gateway أولاً حتى لا يحجبه أي خطأ في تحميل البيانات
                             startGateway()
+                            refreshStatus(); loadHermesData()
                         }
                         is RootfsInstaller.Progress.Failed -> {
                             installing = false
