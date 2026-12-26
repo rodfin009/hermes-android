@@ -56,6 +56,12 @@ class HermesForegroundService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            // فتح التطبيق/الإقلاع/إعادة START_STICKY يصل بلا action، والخدمة
+            // قد تكون حيّة أصلاً فلا يعمل onCreate من جديد: ابدأ Gateway هنا
+            // أيضاً متى كان مثبّتاً والمستخدم لم يوقفه صراحةً.
+            else -> if (Prefs.gatewayWanted(this) && RootfsInstaller(this).isInstalled) {
+                ProcessSupervisor.start(this)
+            }
         }
         updateWakeLock()
         refreshNotification()
@@ -64,7 +70,9 @@ class HermesForegroundService : Service() {
 
     override fun onDestroy() {
         // إيقاف مباشر بلا سباق إلغاء: stopAll ليست suspend.
-        ProcessSupervisor.stop(this)
+        // تدمير الخدمة ليس إيقافاً من المستخدم: أبقِ gatewayWanted حتى
+        // يعيد START_STICKY/فتح التطبيق تشغيل Gateway تلقائياً.
+        ProcessSupervisor.stop(this, clearWanted = false)
         wakeLock?.takeIf { it.isHeld }?.release()
         scope.cancel()
         super.onDestroy()
