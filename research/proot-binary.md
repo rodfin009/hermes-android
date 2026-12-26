@@ -69,3 +69,32 @@ the app's nativeLibraryDir:
 
 - Actual execution on device (REDMI Note 15): proot --version, entering an
   Ubuntu rootfs, seccomp behavior. Binaries are stripped; no on-device run yet.
+
+## x86_64 binaries (added 2026-12-26, crash-watch fix)
+
+Crash report from the x86_64 CI emulator: `libproot.so` missing under
+`lib/x86_64/` (only arm64-v8a was bundled, and native-bridge translation
+does not apply to exec'd files). Same Termux packages, binary-x86_64,
+SHA-256 verified against the repository Packages index:
+
+| Package | Version | .deb SHA-256 |
+|---|---|---|
+| proot | 5.1.107.105 | 34ffe5451db21351365202c4932b0713d668628c34aad4a04046fe2dacc9e388 |
+| libtalloc | 2.6.0 | 55769ac31bb6ff4ac4ef3df9e12d4d78a48ac788047d3b45581bdcf577c93fff |
+| libandroid-shmem | 0.7 | ffa9e4c87467b158b148d0ff92dda796aa038276c2075af3269cdcdb06f25797 |
+
+Files placed in app/src/main/jniLibs/x86_64/ with the same in-place
+string patches as arm64 (RUNPATH -> $ORIGIN, libtalloc.so.2 ->
+libtalloc.so in NEEDED/SONAME; verified with readelf -d):
+
+| File | Size | SHA-256 (after patch) |
+|---|---|---|
+| libproot.so | 313816 | abcea5fe3cd07ab59a34b8baee43a47ebc4cbad881fc9e93fbefe1b858d1ef7f |
+| libproot-loader.so | 18368 | a836b0569c84b1661333d16bacf6b396ff08fea816a5c936a82e08ddeeca8341 |
+| libtalloc.so | 33056 | a3df54c9018edfc981c228197005e27a1e7138b96e6a69c44aa3d42c4803ad2c |
+| libandroid-shmem.so | 14368 | a979e6e8fbf9786c9e2eb2d4cecf95ad99ff0c00cf2817f7f91137944b12108e |
+
+RootfsInstaller now selects Ubuntu Base 24.04.5 amd64
+(SHA-256 e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86)
+on x86_64 and arm64 on arm64-v8a, and wipes a wrong-arch extracted
+rootfs (ELF e_machine check on bin/bash) before reinstalling.

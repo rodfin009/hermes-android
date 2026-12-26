@@ -1,13 +1,15 @@
 package com.hermes.android.linux
 
 import android.content.Context
+import android.os.Build
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
 
 /**
  * جسر العمليات الحقيقي: يشغّل أوامر داخل Ubuntu rootfs عبر PRoot
- * (فرع Termux). الثنائيات في jniLibs/arm64-v8a وتُستخرج إلى
+ * (فرع Termux). الثنائيات في jniLibs/<abi> لكل من arm64-v8a وx86_64
+ * وتُستخرج إلى
  * nativeLibraryDir بفضل useLegacyPackaging، وPROOT_LOADER يشير
  * إلى libproot-loader.so هناك، وPROOT_TMP_DIR لمجلد قابل للكتابة.
  */
@@ -51,6 +53,11 @@ class ProotRunner(private val context: Context) {
      */
     fun exec(argv: List<String>, env: Map<String, String> = emptyMap()): Process {
         ensureDirs()
+        check(prootBin.exists() && loaderBin.exists()) {
+            "PRoot غير مضمّن لمعمارية هذا الجهاز " +
+                "(${Build.SUPPORTED_ABIS.joinToString()}); " +
+                "المدعوم: arm64-v8a وx86_64"
+        }
         val pb = ProcessBuilder(command(argv))
         pb.redirectErrorStream(true)
         pb.environment().putAll(

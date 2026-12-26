@@ -1,6 +1,7 @@
 package com.hermes.android.linux
 
 import android.content.Context
+import android.os.Build
 import android.system.Os
 import java.io.File
 import java.net.HttpURLConnection
@@ -11,7 +12,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * مثبّت أول تشغيل حقيقي:
- * 1) تنزيل Ubuntu Base 24.04.5 ARM64 الرسمي مع استئناف (Range).
+ * 1) تنزيل Ubuntu Base 24.04.5 الرسمي بمعمارية الجهاز (arm64 للهواتف،
+ *    amd64 لمحاكي/أجهزة x86_64) مع استئناف (Range).
  * 2) تحقق SHA-256 مثبّت.
  * 3) استخراج tar.gz بـ[TarExtractor] (symlinks/صلاحيات محفوظة).
  * 4) resolv.conf + نسخ سكربتات assets إلى rootfs/usr/local/bin.
@@ -39,14 +41,23 @@ class RootfsInstaller(private val context: Context) {
         try {
             runner.ensureDirs()
             if (isInstalled) { onProgress(Progress.Done); return@withContext }
+            val spec = rootfsSpec()
+
+            // rootfs مستخرج بمعمارية خاطئة (مثلاً ARM64 على محاكي x86_64 من
+            // محاولة سابقة) لا يمكن تشغيله؛ امسحه وأعد التنزيل بالصحيحة.
+            if (isRootfsExtracted && !rootfsArchMatches(spec)) {
+                onProgress(Progress.Log("rootfs بمعمارية غير مناسبة لهذا الجهاز؛ إعادة التنزيل…"))
+                rootfsDir.deleteRecursively()
+                rootfsDir.mkdirs()
+            }
 
             if (!isRootfsExtracted) {
-                val tarball = File(context.cacheDir, "ubuntu-base.tar.gz")
-                download(tarball) { pct -> onProgress(Progress.Downloading(pct)) }
+                val tarball = File(context.cacheDir, "ubuntu-base-${spec.arch}.tar.gz")
+                download(tarball, spec) { pct -> onProgress(Progress.Downloading(pct)) }
                 onProgress(Progress.Log("التحقق من بصمة SHA-256…"))
                 val actual = sha256(tarball)
-                check(actual == ROOTFS_SHA256) {
-                    "بصمة rootfs غير مطابقة (متوقع $ROOTFS_SHA256، فعلي $actual)"
+                check(actual == spec.sha256) {
+                    "بصمة rootfs غير مطابقة (متوقع ${spec.sha256}، فعلي $actual)"
                 }
                 onProgress(Progress.Extracting)
                 var count = 0
@@ -77,7 +88,7 @@ class RootfsInstaller(private val context: Context) {
             check(hermesCode == 0) { "install-hermes.sh فشل بكود $hermesCode" }
 
             File(rootfsDir, ".hermes-installed").writeText(
-                "ubuntu=24.04.5\ninstalled=${System.currentTimeMillis()}\n"
+                "ubuntu=24.04.5\narch=${spec.arch}\ninstalled=${System.currentTimeMillis()}\n"
             )
             onProgress(Progress.Done)
         } catch (e: Exception) {
@@ -85,9 +96,9 @@ class RootfsInstaller(private val context: Context) {
         }
     }
 
-    private fun download(dest: File, onPercent: (Int) -> Unit) {
+    private fun download(dest: File, spec: RootfsSpec, onPercent: (Int) -> Unit) {
         var existing = if (dest.exists()) dest.length() else 0L
-        val conn = (URL(ROOTFS_URL).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(spec.url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30_000
             readTimeout = 60_000
             instanceFollowRedirects = true
@@ -142,12 +153,46 @@ class RootfsInstaller(private val context: Context) {
         }
     }
 
+    /** مواصفات rootfs لمعمارية واحدة: رابط وبصمة مثبّتان من SHA256SUMS الرسمي. */
+    data class RootfsSpec(val arch: String, val elfMachine: Int, val sha256: String) {
+        val url: String
+            get() = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/" +
+                "ubuntu-base-24.04.5-base-$arch.tar.gz"
+    }
+
+    /** يختار rootfs حسب ABI الجهاز؛ PRoot المضمّن يغطي arm64-v8a وx86_64 فقط. */
+    private fun rootfsSpec(): RootfsSpec =
+        when (val abi = Build.SUPPORTED_ABIS.firstOrNull()) {
+            "arm64-v8a" -> RootfsSpec(
+                "arm64", 0xB7,
+                "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
+            )
+            "x86_64" -> RootfsSpec(
+                "amd64", 0x3E,
+                "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"
+            )
+            else -> error("معمارية غير مدعومة: $abi (المدعوم: arm64-v8a وx86_64)")
+        }
+
+    /** يقارن e_machine في ترويسة ELF لملف bin/bash مع معمارية الـrootfs المطلوبة. */
+    private fun rootfsArchMatches(spec: RootfsSpec): Boolean = try {
+        val header = ByteArray(20)
+        File(rootfsDir, "bin/bash").inputStream().use { input ->
+            var read = 0
+            while (read < header.size) {
+                val n = input.read(header, read, header.size - read)
+                if (n < 0) break
+                read += n
+            }
+            read == header.size
+        } && header[0] == 0x7F.toByte() &&
+            ((header[18].toInt() and 0xFF) or ((header[19].toInt() and 0xFF) shl 8)) ==
+            spec.elfMachine
+    } catch (_: Exception) {
+        false
+    }
+
     companion object {
-        const val ROOTFS_URL =
-            "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/" +
-                "ubuntu-base-24.04.5-base-arm64.tar.gz"
-        const val ROOTFS_SHA256 =
-            "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
 
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")

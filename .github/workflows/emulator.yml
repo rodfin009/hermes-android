@@ -1,7 +1,7 @@
-name: Emulator Full Test (x86_64 + ARM translation)
-# محاكي x86_64 على ubuntu-latest مع KVM؛ صورة google_apis x86_64 فيها طبقة
-# ترجمة ARM (native bridge) تشغّل مكتبات arm64-v8a، والـAPK يُبنى بـ
-# -PhermesAbi=x86_64,arm64-v8a ليحمل مكتبات ARM أيضاً (PRoot وغيره).
+name: Emulator Full Test (x86_64)
+# محاكي x86_64 على ubuntu-latest مع KVM. الـAPK يحمل ثنائيات PRoot
+# لمعمارية x86_64 في jniLibs/x86_64، والمثبّت ينزّل Ubuntu amd64،
+# فيعمل التثبيت الكامل أصلاً دون ترجمة ARM.
 # job واحد على ubuntu-latest (فيه Android SDK). سكربت التحقق الكامل كما هو:
 # يثبّت التطبيق، يفتحه، يراقب التثبيت التلقائي لـUbuntu وHermes عبر PRoot
 # حتى 25 دقيقة، ثم يتحقق من /health على 8642 ووجود ~/.hermes.
