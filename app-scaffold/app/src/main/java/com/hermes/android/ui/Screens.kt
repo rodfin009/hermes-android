@@ -63,10 +63,10 @@ enum class Destination(val label: String, val glyph: String) {
 @Composable
 fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        ScreenTitle("Hermes", "وكيلك داخل Ubuntu على هاتفك — Gateway وAPI وTerminal حقيقيون.")
+        ScreenTitle("Hermes", "وكيلك داخل Ubuntu على هاتفك — Gateway وAPI حقيقيون، وكل شيء من الواجهة.")
 
         SectionCard("حالة النظام", "Ubuntu معزول عبر PRoot، وHermes داخله، والخدمة تحرسهما.") {
             StatusLine("Ubuntu 24.04 ARM64", state.ubuntuState)
@@ -105,7 +105,7 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit) {
         }
 
         Text("إجراءات سريعة", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
             QuickAction(
                 "▶", if (state.gatewayState == RunState.RUNNING) "إيقاف Gateway" else "تشغيل Gateway",
                 "مراسلة + Cron + API", Modifier.weight(1f)
@@ -115,7 +115,7 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit) {
                 go(Destination.PREVIEW)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
             QuickAction("⧉", "نسخ احتياطي", "تصدير ~/.hermes", Modifier.weight(1f)) {
                 state.backup()
             }
@@ -217,7 +217,7 @@ private fun MessageBubble(msg: ChatMessage) {
                 Modifier.padding(12.dp),
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (msg.fromUser) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -247,12 +247,12 @@ private fun ModelAndToolsCard(state: HermesUiState) {
             onValueChange = { state.updateModel(it) },
             label = { Text("النموذج") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(HermesRadius.md),
             singleLine = true
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
-                state.banner = "إعداد المزوّد والمفتاح: من Terminal شغّل hermes model واختر ${state.provider}."
+                state.banner = "مفتاح API والنموذج من القائمة الجانبية ← إعدادات Hermes ← المزوّدون والنماذج."
             }) { Text("مفتاح API") }
             OutlinedButton(onClick = {
                 state.banner = "النموذج الاحتياطي يُضبط في ~/.hermes/config.yaml (fallback)."
@@ -278,7 +278,7 @@ fun TerminalScreen(state: HermesUiState) {
     var command by remember { mutableStateOf("") }
     LaunchedEffect(state.terminalSession) { state.terminalEnsure() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ScreenTitle("Terminal", "bash وhermes داخل Ubuntu. الجلسة تعيش خارج الواجهة.")
@@ -339,7 +339,7 @@ fun TerminalScreen(state: HermesUiState) {
                 onValueChange = { command = it },
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("أمر bash… مثال: hermes --version") },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(HermesRadius.md),
                 singleLine = true
             )
             Spacer(Modifier.width(8.dp))
@@ -351,7 +351,7 @@ fun TerminalScreen(state: HermesUiState) {
                         command = ""
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(HermesRadius.md),
                 modifier = Modifier.height(56.dp)
             ) { Text("تنفيذ") }
         }
@@ -370,7 +370,7 @@ fun TerminalScreen(state: HermesUiState) {
 @Composable
 fun PreviewScreen(state: HermesUiState) {
     Column(
-        Modifier.fillMaxSize().padding(16.dp),
+        Modifier.fillMaxSize().padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ScreenTitle("معاينة localhost", "مشاريعك داخل Ubuntu — Next.js على 3000، Vite على 5173.")
@@ -384,7 +384,7 @@ fun PreviewScreen(state: HermesUiState) {
                 onValueChange = { state.previewPort = it.filter { c -> c.isDigit() }.take(5) },
                 label = { Text("المنفذ") },
                 modifier = Modifier.width(130.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(HermesRadius.md),
                 singleLine = true
             )
             Spacer(Modifier.width(8.dp))
@@ -404,7 +404,7 @@ fun PreviewScreen(state: HermesUiState) {
             SectionCard("لا معاينة مفتوحة") {
                 EmptyState(
                     "◎", "شغّل مشروعك ثم افتح المعاينة",
-                    "من Terminal: npm run dev — أو زر «مشروع Next.js جديد» في شاشة Hermes.",
+                    "زر «مشروع Next.js جديد» في حالة النظام، أو اطلب من Hermes في المحادثة تشغيل مشروعك.",
                     "فتح على ${state.previewPort}"
                 ) { state.previewOpen = true }
             }
