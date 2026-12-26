@@ -1,3 +1,4 @@
+// ===== app/src/main/java/com/hermes/android/ui/Theme.kt =====
 package com.hermes.android.ui
 
 import androidx.compose.animation.core.Spring
@@ -18,7 +19,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -26,21 +26,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import com.hermes.android.data.Prefs
 
 enum class HermesThemeMode { SYSTEM, LIGHT, DARK }
 
-/** الاتجاهات البصرية: حبر الليل (داكن)، ورق النهار (فاتح)، فوسفور (داكن أخضر). */
 enum class VisualDirection(val labelAr: String, val halo: Color) {
     NIGHT_INK("حبر الليل", Color(0xFF22D3EE)),
     PAPER_DAY("ورق النهار", Color(0xFF6366F1)),
     PHOSPHOR("فوسفور", Color(0xFF22C55E))
 }
 
-/**
- * لون التمييز + شريك التدرّج. الطرفان مشبعان وغامقان عمداً حتى يبقى
- * النص/الأيقونة البيضاء فوقهما بتباين ≥ 4.5:1 في الوضعين.
- */
 @Immutable
 data class HermesAccentOption(
     val id: String,
@@ -115,6 +109,17 @@ val LocalHermesSemanticColors = compositionLocalOf { LightSemanticColors }
 
 val MaterialTheme.semanticColors: HermesSemanticColors
     @Composable @ReadOnlyComposable get() = LocalHermesSemanticColors.current
+
+/** سطح الكود/الطرفية: داكن عمدًا في الوضعين — محرر أكود لا يتبدّل مع الثيم. */
+object HermesCodeSurface {
+    val background = Color(0xFF0B0D14)
+    val text = Color(0xFFD6E4FF)
+    val muted = Color(0xFF9FB4D8)
+    val keyword = Color(0xFFC4B5FD)
+    val string = Color(0xFF86EFAC)
+    val number = Color(0xFFFBBF24)
+    val comment = Color(0xFF7C8DB0)
+}
 
 private val NightInkDark = darkColorScheme(
     primary = Color(0xFF818CF8), onPrimary = Color(0xFF0B0D14),
@@ -223,34 +228,29 @@ object HermesMotion {
     fun <T> standardSpring(): SpringSpec<T> = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 400f)
 }
 
-/** تدرّج التمييز: طرفان مشبعان غامقان — محتوى أبيض بتباين مضمون في الوضعين. */
 @Composable
 fun hermesAccentBrush(): Brush {
     val a = LocalHermesAccent.current
     return Brush.linearGradient(listOf(a.primary, a.gradientPartner))
 }
 
-/** فقاعة المستخدم تتبع لون التمييز المختار. */
 @Composable
 fun hermesUserBubbleBrush(): Brush = hermesAccentBrush()
 
+/**
+ * مصدر الحقيقة الوحيد للوضع الداكن هو المعامل القادم من HermesUiState.
+ * لا قراءة SharedPreferences داخل الـcomposition (كانت مصدراً ثانياً صامتاً).
+ */
 @Composable
-private fun effectiveThemeMode(mode: HermesThemeMode): HermesThemeMode {
-    val context = LocalContext.current
-    return HermesThemeMode.entries.firstOrNull { it.name == Prefs.themeModeName(context) } ?: mode
-}
-
-@Composable
-fun hermesIsDark(mode: HermesThemeMode, direction: VisualDirection): Boolean =
-    when (effectiveThemeMode(mode)) {
-        HermesThemeMode.LIGHT -> false
-        HermesThemeMode.DARK -> true
-        HermesThemeMode.SYSTEM -> when (direction) {
-            VisualDirection.PAPER_DAY -> false
-            VisualDirection.PHOSPHOR -> true
-            VisualDirection.NIGHT_INK -> isSystemInDarkTheme()
-        }
+fun hermesIsDark(mode: HermesThemeMode, direction: VisualDirection): Boolean = when (mode) {
+    HermesThemeMode.LIGHT -> false
+    HermesThemeMode.DARK -> true
+    HermesThemeMode.SYSTEM -> when (direction) {
+        VisualDirection.PAPER_DAY -> false
+        VisualDirection.PHOSPHOR -> true
+        VisualDirection.NIGHT_INK -> isSystemInDarkTheme()
     }
+}
 
 @Composable
 fun HermesTheme(mode: HermesThemeMode, direction: VisualDirection, content: @Composable () -> Unit) {

@@ -1,44 +1,212 @@
 {
   "nous-portal": {
     "file": "nous-portal.png",
-    "source": "favicon nousresearch.com",
-    "url": "https://www.google.com/s2/favicons?domain=nousresearch.com&sz=128",
+    "source": "official site favicon (trademark of owner)",
     "bytes": 4416
+  },
+  "openai-codex": {
+    "file": "openai-codex.svg",
+    "source": "simple-icons CC0",
+    "bytes": 1570
+  },
+  "anthropic": {
+    "file": "anthropic.svg",
+    "source": "simple-icons CC0",
+    "bytes": 281
+  },
+  "openrouter": {
+    "file": "openrouter.svg",
+    "source": "simple-icons CC0",
+    "bytes": 684
   },
   "ramp-router": {
     "file": "ramp-router.png",
-    "source": "favicon ramp.com (unverified brand match)",
-    "url": "https://www.google.com/s2/favicons?domain=ramp.com&sz=128",
+    "source": "official site favicon (trademark of owner)",
     "bytes": 2941
+  },
+  "fireworks": {
+    "file": "fireworks.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 597
+  },
+  "novita": {
+    "file": "novita.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 291
+  },
+  "ai-gateway": {
+    "file": "ai-gateway.svg",
+    "source": "simple-icons CC0",
+    "bytes": 132
+  },
+  "zai": {
+    "file": "zai.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 3602
+  },
+  "kimi": {
+    "file": "kimi.svg",
+    "source": "simple-icons CC0",
+    "bytes": 654
+  },
+  "kimi-china": {
+    "file": "kimi-china.svg",
+    "source": "simple-icons CC0",
+    "bytes": 654
+  },
+  "arcee": {
+    "file": "arcee.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 402
   },
   "gmi-cloud": {
     "file": "gmi-cloud.png",
-    "source": "favicon gmicloud.ai",
-    "url": "https://www.google.com/s2/favicons?domain=gmicloud.ai&sz=128",
+    "source": "official site favicon (trademark of owner)",
     "bytes": 429
+  },
+  "nebius": {
+    "file": "nebius.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 519
   },
   "actual-computer": {
     "file": "actual-computer.jpg",
-    "source": "favicon actual.computer",
-    "url": "https://www.google.com/s2/favicons?domain=actual.computer&sz=128",
+    "source": "official site favicon (trademark of owner)",
     "bytes": 2330
+  },
+  "minimax": {
+    "file": "minimax.svg",
+    "source": "simple-icons CC0",
+    "bytes": 721
+  },
+  "minimax-china": {
+    "file": "minimax-china.svg",
+    "source": "simple-icons CC0",
+    "bytes": 721
+  },
+  "xai": {
+    "file": "xai.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 372
+  },
+  "xai-oauth": {
+    "file": "xai-oauth.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 372
+  },
+  "qwen-cloud": {
+    "file": "qwen-cloud.svg",
+    "source": "simple-icons CC0",
+    "bytes": 805
+  },
+  "alibaba-coding-plan": {
+    "file": "alibaba-coding-plan.svg",
+    "source": "simple-icons CC0",
+    "bytes": 547
+  },
+  "alibaba-token-plan": {
+    "file": "alibaba-token-plan.svg",
+    "source": "simple-icons CC0",
+    "bytes": 547
   },
   "kilo-code": {
     "file": "kilo-code.png",
-    "source": "favicon kilo.ai",
-    "url": "https://www.google.com/s2/favicons?domain=kilo.ai&sz=128",
+    "source": "official site favicon (trademark of owner)",
     "bytes": 1363
+  },
+  "xiaomi-mimo": {
+    "file": "xiaomi-mimo.svg",
+    "source": "simple-icons CC0",
+    "bytes": 903
+  },
+  "tencent-tokenhub": {
+    "file": "tencent-tokenhub.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 282
+  },
+  "tencent-tokenplan": {
+    "file": "tencent-tokenplan.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 282
+  },
+  "opencode-zen": {
+    "file": "opencode-zen.svg",
+    "source": "simple-icons CC0",
+    "bytes": 144
   },
   "commandcode": {
     "file": "commandcode.png",
-    "source": "favicon commandcode.ai",
-    "url": "https://www.google.com/s2/favicons?domain=commandcode.ai&sz=128",
+    "source": "official site favicon (trademark of owner)",
     "bytes": 709
+  },
+  "opencode-go": {
+    "file": "opencode-go.svg",
+    "source": "simple-icons CC0",
+    "bytes": 144
+  },
+  "deepseek": {
+    "file": "deepseek.svg",
+    "source": "simple-icons CC0",
+    "bytes": 2086
+  },
+  "huggingface": {
+    "file": "huggingface.svg",
+    "source": "simple-icons CC0",
+    "bytes": 3027
+  },
+  "gemini": {
+    "file": "gemini.svg",
+    "source": "simple-icons CC0",
+    "bytes": 401
+  },
+  "vertex-ai": {
+    "file": "vertex-ai.svg",
+    "source": "simple-icons CC0",
+    "bytes": 683
+  },
+  "openai": {
+    "file": "openai.svg",
+    "source": "simple-icons CC0",
+    "bytes": 1570
+  },
+  "azure-ai-foundry": {
+    "file": "azure-ai-foundry.svg",
+    "source": "simple-icons CC0",
+    "bytes": 593
+  },
+  "aws-bedrock": {
+    "file": "aws-bedrock.svg",
+    "source": "simple-icons CC0",
+    "bytes": 3165
+  },
+  "nvidia": {
+    "file": "nvidia.svg",
+    "source": "simple-icons CC0",
+    "bytes": 881
+  },
+  "ollama-cloud": {
+    "file": "ollama-cloud.svg",
+    "source": "simple-icons CC0",
+    "bytes": 4769
+  },
+  "minimax-oauth": {
+    "file": "minimax-oauth.svg",
+    "source": "simple-icons CC0",
+    "bytes": 721
+  },
+  "stepfun": {
+    "file": "stepfun.svg",
+    "source": "lobehub/icons MIT",
+    "bytes": 447
+  },
+  "lm-studio": {
+    "file": "lm-studio.svg",
+    "source": "simple-icons CC0",
+    "bytes": 735
   },
   "custom": {
     "file": "custom.svg",
     "source": "generated letter fallback",
-    "url": "",
     "bytes": 245
   }
 }

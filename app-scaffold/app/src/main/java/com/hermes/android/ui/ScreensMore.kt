@@ -1,3 +1,4 @@
+// ===== app/src/main/java/com/hermes/android/ui/ScreensMore.kt =====
 package com.hermes.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +67,7 @@ private fun Destination.toRoute(): HermesRoute = when (this) {
 fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     var newName by remember { mutableStateOf("") }
     var newSchedule by remember { mutableStateOf("كل يوم 09:00") }
+    var pendingDelete by remember { mutableStateOf<CronTask?>(null) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
@@ -103,26 +105,20 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                                 state.cronAction(current, "run")
                             }
                         }
-                        IconOutlinedButton(HermesIcons.Delete, "حذف") {
-                            val index = currentIndex()
-                            if (index >= 0) {
-                                state.cronAction(state.cronTasks[index], "delete")
-                                state.cronTasks.removeAt(index)
-                            }
-                        }
+                        IconOutlinedButton(HermesIcons.Delete, "حذف") { pendingDelete = task }
                     }
                 }
             }
             OutlinedTextField(
                 value = newName, onValueChange = { newName = it },
                 label = { Text("اسم مهمة جديدة") },
-                leadingIcon = { HermesIcon(HermesIcons.Add, "أيقونة إضافة مهمة", modifier = Modifier.size(22.dp)) },
+                leadingIcon = { HermesIcon(HermesIcons.Add, null, modifier = Modifier.size(22.dp)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(HermesRadius.md),
                 singleLine = true
             )
             ChipRow(listOf("كل يوم 09:00", "كل ساعة", "كل اثنين 10:00", "كل 30 دقيقة"), newSchedule) { newSchedule = it }
-            PrimaryAction("إضافة مهمة", Modifier.fillMaxWidth()) {
+            PrimaryAction("إضافة مهمة", Modifier.fillMaxWidth(), enabled = newName.isNotBlank()) {
                 val cleanName = newName.filter { !it.isISOControl() }.trim()
                 if (cleanName.isNotBlank()) {
                     val nextId = (state.cronTasks.maxOfOrNull { it.id } ?: 0) + 1
@@ -144,7 +140,11 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                     IconOutlinedButton(
                         if (proc.running) HermesIcons.Stop else HermesIcons.Play,
                         if (proc.running) "إيقاف" else "تشغيل"
-                    ) { state.toggleProcess(index) }
+                    ) {
+                        // إيقاف الطرفية يوقف فعلاً — كان الزر يعيد التشغيل فقط.
+                        if (index == 2 && proc.running) state.stopTerminal()
+                        else state.toggleProcess(index)
+                    }
                 }
             }
         }
@@ -169,6 +169,24 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 onAskAgent("اعرض حالة الوكلاء الفرعيين الآن، وأوقف أي وكيل عالق أو زائد عن الحد.")
             }
         }
+    }
+    pendingDelete?.let { task ->
+        ConfirmDialog(
+            title = "حذف المهمة؟",
+            text = "«${task.name}» ستُحذف من جدولة Hermes نهائياً. لا يمكن التراجع بعد الحذف.",
+            confirmLabel = "حذف",
+            onConfirm = {
+                val index = state.cronTasks.indexOfFirst {
+                    if (task.hermesId.isNotBlank()) it.hermesId == task.hermesId else it.id == task.id
+                }
+                if (index >= 0) {
+                    state.cronAction(state.cronTasks[index], "delete")
+                    state.cronTasks.removeAt(index)
+                }
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null }
+        )
     }
 }
 
@@ -215,7 +233,7 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             OutlinedTextField(
                 value = state.memoryText, onValueChange = { state.memoryText = it },
                 label = { Text("MEMORY.md") },
-                leadingIcon = { HermesIcon(HermesIcons.Memory, "أيقونة ذاكرة Hermes", modifier = Modifier.size(22.dp)) },
+                leadingIcon = { HermesIcon(HermesIcons.Memory, null, modifier = Modifier.size(22.dp)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(HermesRadius.md),
                 minLines = 3
@@ -223,7 +241,7 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             OutlinedTextField(
                 value = state.userText, onValueChange = { state.userText = it },
                 label = { Text("USER.md") },
-                leadingIcon = { HermesIcon(HermesIcons.Bot, "أيقونة ملف المستخدم", modifier = Modifier.size(22.dp)) },
+                leadingIcon = { HermesIcon(HermesIcons.Bot, null, modifier = Modifier.size(22.dp)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(HermesRadius.md),
                 minLines = 3
@@ -256,7 +274,7 @@ internal fun SearchField(
     OutlinedTextField(
         value = value, onValueChange = onValueChange,
         label = { Text(label) },
-        leadingIcon = { HermesIcon(HermesIcons.Search, "أيقونة بحث", modifier = Modifier.size(22.dp)) },
+        leadingIcon = { HermesIcon(HermesIcons.Search, null, modifier = Modifier.size(22.dp)) },
         trailingIcon = {
             if (value.isNotEmpty()) {
                 HermesIconButton(
@@ -309,7 +327,7 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
                 ) {
-                    RowIconBox(HermesIcons.Gateways, "أيقونة بوابة مراسلة")
+                    RowIconBox(HermesIcons.Gateways, null)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(platform.name, style = MaterialTheme.typography.bodyLarge)
                         Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {

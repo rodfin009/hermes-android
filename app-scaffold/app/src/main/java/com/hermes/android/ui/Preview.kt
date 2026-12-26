@@ -1,11 +1,16 @@
+// ===== app/src/main/java/com/hermes/android/ui/Preview.kt =====
 package com.hermes.android.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
@@ -45,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -60,16 +64,42 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
+private fun isLocalHost(host: String?): Boolean =
+    host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "10.0.2.2"
+
+private fun openExternal(ctx: Context, url: String) {
+    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/**
+ * WebView معاينة مقفول: لا ملفات، لا mixed-content، والروابط الخارجية
+ * تفتح في المتصفح بدل أن تبتلعها المعاينة. حالة التنقل تتحدث حياً.
+ */
 private fun buildWebView(
-    ctx: android.content.Context, url: String,
+    ctx: Context, url: String,
     onStarted: () -> Unit, onFinished: (String?) -> Unit,
-    onMainError: (String) -> Unit, onProgress: (Int) -> Unit
+    onMainError: (String) -> Unit, onProgress: (Int) -> Unit,
+    onNavState: (Boolean, Boolean) -> Unit = { _, _ -> }
 ): WebView = WebView(ctx).apply {
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
+    settings.allowFileAccess = false
+    settings.allowContentAccess = false
+    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    settings.setSupportMultipleWindows(false)
     webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            val u = request?.url ?: return false
+            return if (isLocalHost(u.host)) false else { openExternal(ctx, u.toString()); true }
+        }
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) = onStarted()
-        override fun onPageFinished(view: WebView?, url: String?) = onFinished(url)
+        override fun onPageFinished(view: WebView?, url: String?) {
+            onFinished(url)
+            onNavState(view?.canGoBack() == true, view?.canGoForward() == true)
+        }
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            onNavState(view?.canGoBack() == true, view?.canGoForward() == true)
+        }
         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
             if (request?.isForMainFrame == true) onMainError(error?.description?.toString() ?: "تعذّر تحميل الصفحة")
         }
@@ -85,11 +115,15 @@ fun PreviewInlineCard(
     card: PreviewCard, serverAlive: Boolean, reloads: Int,
     onExpandFull: () -> Unit, onDismiss: () -> Unit, onRefresh: () -> Unit
 ) {
+    val context = LocalContext.current
     var expanded by rememberSaveable(card.port) { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var miniError by remember { mutableStateOf<String?>(null) }
     var lastReload by remember { mutableIntStateOf(reloads) }
-    DisposableEffect(card.url) { onDispose { webView?.destroy(); webView = null } }
+    // دورة حياة صحيحة: الطي يدمّر WebView فعلاً — لا تسريب مع كل طي/توسيع.
+    DisposableEffect(expanded, card.url) {
+        onDispose { webView?.destroy(); webView = null }
+    }
     Surface(
         shape = RoundedCornerShape(HermesRadius.xl),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -103,13 +137,13 @@ fun PreviewInlineCard(
                 Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HermesIconTile(HermesIcons.PreviewWindow, "معاينة", size = 40.dp, iconSize = 20.dp, gradient = true, glow = serverAlive)
+                HermesIconTile(HermesIcons.PreviewWindow, null, size = 40.dp, iconSize = 20.dp, gradient = true, glow = serverAlive)
                 Spacer(Modifier.width(HermesSpacing.md))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             card.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(Modifier.width(HermesSpacing.sm))
                         Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -157,7 +191,7 @@ fun PreviewInlineCard(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    HermesIcon(HermesIcons.Warning, "خطأ", modifier = Modifier.size(24.dp), tint = MaterialTheme.semanticColors.warning)
+                                    HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.semanticColors.warning)
                                     Spacer(Modifier.height(HermesSpacing.sm))
                                     Text("الخادم لا يرد بعد", style = MaterialTheme.typography.bodyMedium)
                                     Spacer(Modifier.height(HermesSpacing.sm))
@@ -167,9 +201,14 @@ fun PreviewInlineCard(
                         }
                     }
                     Spacer(Modifier.height(HermesSpacing.sm))
-                    Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                         SecondaryAction("تحديث", Modifier.weight(1f)) { onRefresh() }
                         PrimaryAction("ملء الشاشة", Modifier.weight(1f), onClick = onExpandFull)
+                        HermesIconButton(
+                            HermesIcons.ExternalLink, "فتح في المتصفح",
+                            onClick = { openExternal(context, card.url) },
+                            containerColor = Color.Transparent
+                        )
                     }
                 }
             }
@@ -188,6 +227,8 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
     var webView by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
+    var copiedUrl by remember { mutableStateOf(false) }
+    LaunchedEffect(copiedUrl) { if (copiedUrl) { kotlinx.coroutines.delay(1600); copiedUrl = false } }
     DisposableEffect(Unit) { onDispose { webView?.destroy(); webView = null } }
     var firstReadyCheck by remember { mutableStateOf(true) }
     LaunchedEffect(state.previewOpen, state.previewReloads) {
@@ -204,7 +245,7 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
         ) {
             BackIconButton(onBack)
             Spacer(Modifier.width(HermesSpacing.md))
-            HermesIconTile(HermesIcons.Preview, "المعاينة", size = 40.dp, iconSize = 20.dp, gradient = true, glow = state.previewOpen)
+            HermesIconTile(HermesIcons.Preview, null, size = 40.dp, iconSize = 20.dp, gradient = true, glow = state.previewOpen)
             Spacer(Modifier.width(HermesSpacing.md))
             Column(Modifier.weight(1f)) {
                 Text("المعاينة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -227,13 +268,24 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm)
         ) {
-            Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                HermesIcon(HermesIcons.Globe, "عنوان المعاينة", modifier = Modifier.size(HermesIconSize.compact), tint = MaterialTheme.colorScheme.primary)
+            Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                HermesIcon(HermesIcons.Globe, null, modifier = Modifier.size(HermesIconSize.compact), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(HermesSpacing.sm))
                 Text(
                     url, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { contentDescription = "عنوان المعاينة: $url" }
+                )
+                HermesIconButton(
+                    if (copiedUrl) HermesIcons.Check else HermesIcons.Copy,
+                    if (copiedUrl) "نُسخ العنوان" else "نسخ العنوان",
+                    onClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("preview-url", url))
+                        copiedUrl = true
+                    },
+                    containerColor = Color.Transparent,
+                    contentColor = if (copiedUrl) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 StatusDot(if (state.previewOpen) RunState.RUNNING else RunState.STOPPED)
             }
@@ -248,10 +300,21 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.xs),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
         ) {
-            NavControlButton(HermesIcons.Expand, "رجوع", { webView?.let { if (it.canGoBack()) it.goBack() } }, enabled = canGoBack, rotation = if (isRtl) 270f else 90f)
-            NavControlButton(HermesIcons.Expand, "تقدم", { webView?.let { if (it.canGoForward()) it.goForward() } }, enabled = canGoForward, rotation = if (isRtl) 90f else 270f)
-            NavControlButton(HermesIcons.Loading, "تحديث", { errorMessage = null; webView?.reload() })
-            NavControlButton(HermesIcons.Globe, "فتح في المتصفح", { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } })
+            // دلالات صحيحة: أسهم اتجاهية للرجوع/التقدّم، وRefresh للتحديث.
+            NavControlButton(
+                if (isRtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft, "رجوع",
+                { webView?.let { if (it.canGoBack()) it.goBack() } }, enabled = canGoBack
+            )
+            NavControlButton(
+                if (isRtl) HermesIcons.ChevronLeft else HermesIcons.ChevronRight, "تقدم",
+                { webView?.let { if (it.canGoForward()) it.goForward() } }, enabled = canGoForward
+            )
+            NavControlButton(
+                HermesIcons.Refresh, "تحديث",
+                { errorMessage = null; webView?.reload() },
+                contentColor = if (isLoading) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            NavControlButton(HermesIcons.ExternalLink, "فتح في المتصفح", { openExternal(context, url) })
             Spacer(Modifier.weight(1f))
             if (!state.previewOpen) SecondaryAction("شغّل خادماً") {
                 onAskAgent("شغّل مشروع Next.js على المنفذ 3000 واعرض المعاينة في المحادثة.")
@@ -263,9 +326,10 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                     buildWebView(
                         ctx, url,
                         { isLoading = true; errorMessage = null },
-                        { isLoading = false; webView?.let { canGoBack = it.canGoBack(); canGoForward = it.canGoForward() } },
+                        { isLoading = false },
                         { isLoading = false; errorMessage = it },
-                        { progress = it }
+                        { progress = it },
+                        { back, fwd -> canGoBack = back; canGoForward = fwd }
                     ).also { webView = it }
                 },
                 modifier = Modifier.fillMaxSize()
@@ -279,7 +343,7 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                         Modifier.padding(HermesSpacing.xxl), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
                     ) {
-                        HermesIconTile(HermesIcons.Warning, "خطأ", size = 64.dp, iconSize = 32.dp, active = true)
+                        HermesIconTile(HermesIcons.Warning, null, size = 64.dp, iconSize = 32.dp, active = true)
                         Text("تعذّر فتح الصفحة", style = MaterialTheme.typography.titleMedium)
                         Text(errorMessage ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -297,7 +361,7 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
 @Composable
 private fun NavControlButton(
     icon: Int, label: String, onClick: () -> Unit,
-    enabled: Boolean = true, rotation: Float = 0f,
+    enabled: Boolean = true,
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
@@ -309,7 +373,7 @@ private fun NavControlButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             HermesIcon(
-                icon, label, modifier = Modifier.size(HermesIconSize.standard).rotate(rotation),
+                icon, null, modifier = Modifier.size(HermesIconSize.standard),
                 tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
             )
         }

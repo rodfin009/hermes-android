@@ -1,3 +1,4 @@
+// ===== app/src/main/java/com/hermes/android/ui/HermesIcons.kt =====
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
@@ -22,11 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as LucideR
 
-/**
- * أيقونات Hermes — مصدر Lucide واحد، تلوين صلب فقط.
- * لا BlendMode ولا SrcIn: كانت تصبغ كامل حدود الأيقونة فوق خلفية الحاوية
- * فتظهر مربعات بنفسجية فارغة. الحاوية المتدرّجة (HermesIconTile) تحمل الهوية.
- */
+/** أيقونات Hermes — مصدر Lucide واحد، تلوين صلب فقط. */
 object HermesIcons {
     @DrawableRes val Menu: Int = LucideR.drawable.lucide_ic_menu
     @DrawableRes val Drawer: Int = LucideR.drawable.lucide_ic_panel_left
@@ -93,9 +90,14 @@ object HermesIcons {
     @DrawableRes val Info: Int = LucideR.drawable.lucide_ic_info
     @DrawableRes val Warning: Int = LucideR.drawable.lucide_ic_triangle_alert
     @DrawableRes val Error: Int = LucideR.drawable.lucide_ic_circle_alert
+    // إضافات: دلالات صحيحة للتنقل والإجراءات
+    @DrawableRes val Retry: Int = LucideR.drawable.lucide_ic_rotate_ccw
+    @DrawableRes val ScrollBottom: Int = LucideR.drawable.lucide_ic_chevrons_down
+    @DrawableRes val ExternalLink: Int = LucideR.drawable.lucide_ic_external_link
+    @DrawableRes val Lock: Int = LucideR.drawable.lucide_ic_lock
+    @DrawableRes val Eraser: Int = LucideR.drawable.lucide_ic_eraser
 }
 
-/** أيقونة Lucide بلون صلب — بلا فرش ولا مزج. */
 @Composable
 fun HermesIcon(
     @DrawableRes icon: Int,
@@ -106,10 +108,6 @@ fun HermesIcon(
     Icon(painter = painterResource(icon), contentDescription = contentDescription, modifier = modifier, tint = tint)
 }
 
-/**
- * حاوية الأيقونة الموحّدة: squircle + حدود ناعمة + هالة داخلية عند النشاط.
- * gradient=true حاوية هوية بأيقونة بيضاء، وإلا حاوية هادئة بأيقونة primary.
- */
 @Composable
 fun HermesIconTile(
     @DrawableRes icon: Int,

@@ -1,3 +1,4 @@
+// ===== app/src/main/java/com/hermes/android/ui/Settings.kt =====
 package com.hermes.android.ui
 
 import android.Manifest
@@ -14,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -68,12 +73,7 @@ fun SettingsScreen(
     accentSlot: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        state.themeMode = HermesThemeMode.entries.firstOrNull { it.name == Prefs.themeModeName(context) } ?: HermesThemeMode.DARK
-        state.rtl = Prefs.rtl(context)
-        state.storageShared = Prefs.storageShared(context)
-        state.refreshStatus()
-    }
+    LaunchedEffect(Unit) { state.refreshStatus() }
     fun applyThemeMode(mode: HermesThemeMode) {
         Prefs.setThemeModeName(context, mode.name)
         state.themeMode = mode
@@ -168,18 +168,23 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 SecondaryAction("نسخ احتياطي ~/.hermes", Modifier.fillMaxWidth()) { state.backup() }
+                Text(
+                    "تُحفظ النسخة داخل Ubuntu في /root/projects — انسخها للطرفية أو فعّل مشاركة التخزين لاحقاً للوصول إليها من تطبيقات الهاتف.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         SectionCard("التحديثات") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 Text(state.appVersionText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                    SecondaryAction("فحص تحديث التطبيق", Modifier.weight(1f)) { if (!state.updateBusy) state.checkForUpdate() }
-                    SecondaryAction("تحديث السكربتات", Modifier.weight(1f)) { if (!state.updateBusy) state.updateScripts() }
+                    SecondaryAction("فحص تحديث التطبيق", Modifier.weight(1f), enabled = !state.updateBusy) { state.checkForUpdate() }
+                    SecondaryAction("تحديث السكربتات", Modifier.weight(1f), enabled = !state.updateBusy) { state.updateScripts() }
                 }
                 if (state.pendingUpdate != null) PrimaryAction(
-                    "تنزيل وتثبيت ${state.pendingUpdate?.versionName ?: ""}", Modifier.fillMaxWidth()
-                ) { if (!state.updateBusy) state.downloadAndInstallUpdate() }
+                    "تنزيل وتثبيت ${state.pendingUpdate?.versionName ?: ""}",
+                    Modifier.fillMaxWidth(), enabled = !state.updateBusy
+                ) { state.downloadAndInstallUpdate() }
                 if (state.updateStatus.isNotEmpty()) Text(
                     state.updateStatus, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -187,6 +192,10 @@ fun SettingsScreen(
         }
         SectionCard("أمان وإيقاف طارئ") {
             SecondaryAction("إيقاف طارئ لكل شيء", Modifier.fillMaxWidth()) { state.emergencyStop() }
+            Text(
+                "يوقف المحادثة وGateway والمعاينة والطرفية والخدمة، ويمنع إعادة التشغيل التلقائي حتى تضغط «تشغيل» بنفسك.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         SectionCard("حول") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
@@ -263,13 +272,13 @@ private fun NotificationGrantButton(state: HermesUiState) {
 private fun StatusCard(state: HermesUiState) {
     Card(
         shape = RoundedCornerShape(HermesRadius.xxl),
-        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     ) {
         Column(Modifier.fillMaxWidth().padding(HermesSpacing.card), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HermesIconTile(
-                    HermesIcons.Server, "Gateway", size = 40.dp, iconSize = 20.dp,
+                    HermesIcons.Server, null, size = 40.dp, iconSize = 20.dp,
                     active = state.gatewayState == RunState.RUNNING, glow = state.gatewayState == RunState.RUNNING
                 )
                 Spacer(Modifier.width(HermesSpacing.sm))
@@ -285,11 +294,17 @@ private fun StatusCard(state: HermesUiState) {
     }
 }
 
+/** FlowRow بدل Row الثابت — لا فيض أفقي على شاشات 320dp. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> AppearanceBlock(label: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+        ) {
             options.forEach { (optLabel, optValue) ->
                 val isSelected = optValue == selected
                 FilterChip(
@@ -319,7 +334,7 @@ private fun SettingsNavCard(icon: Int, title: String, subtitle: String, onClick:
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).semantics { contentDescription = "$title — $subtitle"; role = Role.Button }
     ) {
         Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-            HermesIconTile(icon, title, size = 40.dp, iconSize = 20.dp, active = true)
+            HermesIconTile(icon, null, size = 40.dp, iconSize = 20.dp, active = true)
             Spacer(Modifier.width(HermesSpacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
@@ -342,20 +357,25 @@ private fun AboutRow(label: String, value: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccentPickerCard(selected: HermesAccentOption, onPick: (HermesAccentOption) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+    ) {
         hermesAccentOptions.forEach { option ->
             val isSelected = option.id == selected.id
             Box(
                 Modifier.size(44.dp).clip(CircleShape)
-                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(option.primary, option.gradientPartner)))
+                    .background(Brush.linearGradient(listOf(option.primary, option.gradientPartner)))
                     .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
                     .clickable { onPick(option) }
                     .semantics { contentDescription = "لون ${option.labelAr}${if (isSelected) " — محدد" else ""}"; role = Role.Button },
                 contentAlignment = Alignment.Center
             ) {
-                if (isSelected) HermesIcon(HermesIcons.Check, "محدد", modifier = Modifier.size(20.dp), tint = Color.White)
+                if (isSelected) HermesIcon(HermesIcons.Check, null, modifier = Modifier.size(20.dp), tint = Color.White)
             }
         }
     }

@@ -1,3 +1,4 @@
+// ===== app/src/main/java/com/hermes/android/ui/AppDrawer.kt =====
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
@@ -26,7 +27,6 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -45,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.hermes.android.data.Prefs
 
 private data class DrawerEntrySpec(
     val route: HermesRoute, @DrawableRes val icon: Int,
@@ -78,8 +76,9 @@ private fun badgeFor(state: HermesUiState, route: HermesRoute): String? = when (
 }
 
 /**
- * الدرج الجانبي: تنقّل فقط. لا اسم نموذج مثبّت بالأسفل —
- * النموذج مكانه الترويسة وورقة الاختيار. كل صف بأيقونة ونص واضح.
+ * الدرج الجانبي: تنقّل فقط. حالة الثيم/الاتجاه مصدرها HermesUiState —
+ * لا إعادة قراءة تفضيلات هنا (كانت مصدراً ثانياً للحقيقة).
+ * صفوف بsemantics مدمجة بلا تكرار وصف الأيقونة والعنوان.
  */
 @Composable
 fun AppDrawerContent(
@@ -88,12 +87,6 @@ fun AppDrawerContent(
     onNavigate: (HermesRoute) -> Unit,
     onNewChat: () -> Unit
 ) {
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        state.themeMode = HermesThemeMode.entries.firstOrNull { it.name == Prefs.themeModeName(context) } ?: HermesThemeMode.DARK
-        state.rtl = Prefs.rtl(context)
-        state.storageShared = Prefs.storageShared(context)
-    }
     var query by remember { mutableStateOf("") }
     fun spec(route: HermesRoute) = DrawerEntrySpec(route, route.iconRes(), route.labelAr(), keywordsFor(route))
     val main = MAIN_ENTRIES.map(::spec)
@@ -103,9 +96,12 @@ fun AppDrawerContent(
         else list.filter { it.title.contains(query, true) || it.keywords.contains(query, true) }
     val filteredMain = filter(main)
     val filteredSetup = filter(setup)
+    val searching = query.isNotBlank()
+
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drawerShape = if (rtl) RoundedCornerShape(topEnd = HermesRadius.drawer, bottomEnd = HermesRadius.drawer)
     else RoundedCornerShape(topStart = HermesRadius.drawer, bottomStart = HermesRadius.drawer)
+
     ModalDrawerSheet(
         modifier = Modifier.fillMaxWidth(HermesLayout.DRAWER_WIDTH_FRACTION),
         drawerShape = drawerShape,
@@ -120,7 +116,7 @@ fun AppDrawerContent(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HermesIconTile(
-                        HermesIcons.Bot, "Hermes", size = 48.dp, iconSize = 24.dp,
+                        HermesIcons.Bot, null, size = 48.dp, iconSize = 24.dp,
                         gradient = true, glow = state.gatewayState == RunState.RUNNING
                     )
                     Spacer(Modifier.width(HermesSpacing.md))
@@ -162,7 +158,7 @@ fun AppDrawerContent(
                     .padding(start = HermesSpacing.lg, end = HermesSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HermesIcon(HermesIcons.Search, "بحث", modifier = Modifier.size(HermesIconSize.compact), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                HermesIcon(HermesIcons.Search, null, modifier = Modifier.size(HermesIconSize.compact), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(HermesSpacing.sm))
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("بحث في الأقسام", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -187,13 +183,13 @@ fun AppDrawerContent(
                     )
                 }
                 if (filteredMain.isNotEmpty()) {
-                    DrawerSectionTitle(if (query.isBlank()) "الأقسام" else "نتائج البحث")
+                    DrawerSectionTitle(if (searching) "نتائج البحث" else "الأقسام")
                     filteredMain.forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { query = ""; onNavigate(entry.route) }
                     }
                 }
                 if (filteredSetup.isNotEmpty()) {
-                    DrawerSectionTitle("الضبط والأدوات")
+                    DrawerSectionTitle(if (searching) "نتائج البحث — الضبط والأدوات" else "الضبط والأدوات")
                     filteredSetup.forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { query = ""; onNavigate(entry.route) }
                     }
@@ -219,14 +215,17 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
     Surface(
         onClick = { onNavigate(entry.route) }, shape = RoundedCornerShape(999.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected; contentDescription = entry.title }
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            this.selected = selected
+            contentDescription = if (badge != null) "${entry.title}، $badge" else entry.title
+        }
     ) {
         Row(
             Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget)
                 .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            HermesIconTile(entry.icon, entry.title, size = 36.dp, iconSize = 18.dp, active = selected)
+            HermesIconTile(entry.icon, null, size = 36.dp, iconSize = 18.dp, active = selected)
             Spacer(Modifier.width(HermesSpacing.md))
             Text(
                 entry.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,

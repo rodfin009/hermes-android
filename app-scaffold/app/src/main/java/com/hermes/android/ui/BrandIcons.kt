@@ -1,6 +1,8 @@
 package com.hermes.android.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -23,7 +25,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import org.json.JSONObject
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -169,7 +178,48 @@ private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
     }
 }
 
-/** بلاطة شعار المزوّد: خلفية العلامة الرسمية + علامة مرسومة أو حرف مميز. */
+private data class LogoAsset(val file: String, val svgPath: Path?, val viewBox: Float, val bitmap: androidx.compose.ui.graphics.ImageBitmap?)
+
+private val logoCache = mutableMapOf<String, LogoAsset?>()
+private var logoIndex: Map<String, String>? = null
+
+private fun loadLogo(context: android.content.Context, providerId: String, displayName: String): LogoAsset? {
+    val key = providerId.lowercase()
+    if (logoCache.containsKey(key)) return logoCache[key]
+    val result = runCatching {
+        val index = logoIndex ?: run {
+            val json = context.assets.open("provider-logos/logos.json").bufferedReader().readText()
+            val obj = JSONObject(json)
+            val map = mutableMapOf<String, String>()
+            obj.keys().forEach { k -> map[k] = obj.getJSONObject(k).getString("file") }
+            logoIndex = map
+            map
+        }
+        val slug = displayName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        val file = index[key] ?: index[slug]
+            ?: index.entries.firstOrNull { key.contains(it.key) || it.key.contains(key) }?.value
+            ?: return@runCatching null
+        val bytes = context.assets.open("provider-logos/$file").readBytes()
+        if (file.endsWith(".svg")) {
+            val text = bytes.decodeToString()
+            val d = Regex("""<path[^>]*\bd="([^"]+)"""").find(text)?.groupValues?.get(1)
+                ?: return@runCatching null
+            val vb = Regex("""viewBox="([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)"""").find(text)
+            val size = vb?.groupValues?.get(3)?.toFloatOrNull() ?: 24f
+            val path = PathParser().parsePathString(d).toPath()
+            if (text.contains("evenodd")) path.fillType = PathFillType.EvenOdd
+            LogoAsset(file, path, size, null)
+        } else {
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+            LogoAsset(file, null, 24f, bmp.asImageBitmap())
+        }
+    }.getOrNull()
+    logoCache[key] = result
+    return result
+}
+
+/** بلاطة شعار المزوّد: الشعار الأصلي من assets/provider-logos (logos.json)،
+ *  وبديله علامة مرسومة أو حرف بلون العلامة عند غياب الملف. */
 @Composable
 fun ProviderLogo(
     providerId: String,
@@ -178,14 +228,26 @@ fun ProviderLogo(
     modifier: Modifier = Modifier
 ) {
     val brand = remember(providerId, displayName) { providerBrand(providerId, displayName) }
+    val context = LocalContext.current
+    val logo = remember(providerId, displayName) { loadLogo(context, providerId, displayName) }
     val shape = RoundedCornerShape(size * 0.28f)
     Box(
         modifier.size(size).clip(shape).background(brand.bg)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
-        if (brand.mark == ProviderMark.LETTER) {
-            Text(
+        when {
+            logo?.bitmap != null -> Image(
+                logo.bitmap, contentDescription = displayName.ifBlank { providerId },
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+            )
+            logo?.svgPath != null -> Canvas(Modifier.fillMaxSize().padding(size * 0.18f)) {
+                val scale = this.size.minDimension / logo.viewBox
+                withTransform({ scale(scale, scale, Offset.Zero) }) {
+                    drawPath(logo.svgPath, brand.fg)
+                }
+            }
+            brand.mark == ProviderMark.LETTER -> Text(
                 brand.letter,
                 color = brand.fg,
                 fontWeight = FontWeight.Bold,
@@ -193,8 +255,7 @@ fun ProviderLogo(
                 fontFamily = if (brand.letter == ">_") FontFamily.Monospace else FontFamily.Default,
                 maxLines = 1
             )
-        } else {
-            Canvas(Modifier.fillMaxSize().padding(size * 0.2f)) { drawBrandMark(brand) }
+            else -> Canvas(Modifier.fillMaxSize().padding(size * 0.2f)) { drawBrandMark(brand) }
         }
     }
 }

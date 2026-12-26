@@ -1,3 +1,4 @@
+// ===== app/src/main/java/com/hermes/android/ui/Screens.kt =====
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
@@ -8,10 +9,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -82,7 +85,7 @@ internal fun ForwardChevron(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun RowIconBox(@DrawableRes icon: Int, iconDescription: String) {
+internal fun RowIconBox(@DrawableRes icon: Int, iconDescription: String?) {
     HermesIconTile(icon, iconDescription, size = 40.dp, iconSize = 20.dp)
 }
 
@@ -101,7 +104,7 @@ internal fun IconNavRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
     ) {
-        RowIconBox(icon, iconDescription)
+        RowIconBox(icon, null)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -114,10 +117,11 @@ internal fun IconNavRow(
 internal fun IconToggleRow(
     @DrawableRes icon: Int, iconDescription: String,
     title: String, subtitle: String?, checked: Boolean,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
+        modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
             .clip(RoundedCornerShape(HermesRadius.md))
             .then(if (enabled) Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange) else Modifier)
             .semantics { stateDescription = if (checked) "مفعّل" else "معطّل" }
@@ -125,7 +129,7 @@ internal fun IconToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
     ) {
-        RowIconBox(icon, iconDescription)
+        RowIconBox(icon, null)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -189,29 +193,33 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
                         state.installLog, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PrimaryAction(if (state.installing) "جارٍ التثبيت…" else "بدء التثبيت", Modifier.weight(1f)) { state.startInstall() }
+                        PrimaryAction(
+                            if (state.installing) "جارٍ التثبيت…" else "بدء التثبيت",
+                            Modifier.weight(1f), enabled = !state.installing
+                        ) { state.startInstall() }
                         IconOutlinedButton(HermesIcons.Settings, "الأذونات") { go(Destination.SETTINGS) }
                     }
                 }
             }
         }
         Text("إجراءات سريعة", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
+        // ارتفاع موحّد للبطاقات المتجاورة — لا تفاوت بصري مع النص الطويل.
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
             QuickAction(
                 HermesIcons.Power,
                 if (state.gatewayState == RunState.RUNNING) "إيقاف Gateway" else "تشغيل Gateway",
-                "مراسلة + Cron + API", Modifier.weight(1f)
+                "مراسلة + Cron + API", Modifier.weight(1f).fillMaxHeight()
             ) { state.toggleGateway() }
             QuickAction(
                 HermesIcons.Code, "مشروع Next.js جديد",
-                "إنشاء وتشغيل — المعاينة تظهر في المحادثة", Modifier.weight(1f)
+                "إنشاء وتشغيل — المعاينة تظهر في المحادثة", Modifier.weight(1f).fillMaxHeight()
             ) {
                 state.startNextJs(); go(Destination.PREVIEW)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-            QuickAction(HermesIcons.Backup, "نسخ احتياطي", "تصدير ~/.hermes", Modifier.weight(1f)) { state.backup() }
-            QuickAction(HermesIcons.HealthCheck, "فحص صحي", "hermes doctor", Modifier.weight(1f)) { state.healthCheck() }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
+            QuickAction(HermesIcons.Backup, "نسخ احتياطي", "تصدير ~/.hermes", Modifier.weight(1f).fillMaxHeight()) { state.backup() }
+            QuickAction(HermesIcons.HealthCheck, "فحص صحي", "hermes doctor", Modifier.weight(1f).fillMaxHeight()) { state.healthCheck() }
         }
         ProviderSummaryCard(state, go, onAskAgent)
         Spacer(Modifier.height(8.dp))
@@ -275,15 +283,19 @@ private fun toolIcon(name: String): Pair<Int, String> = when (name) {
     else -> HermesIcons.Tool to "أيقونة أداة"
 }
 
+/**
+ * الطرفية: المخرجات وحدها تتمرّر، والإدخال مثبّت أسفل الشاشة دائماً
+ * (كان داخل تمرير خارجي فيختفي تحت الكيبورد). مفاتيح تحكم موسّعة.
+ */
 @Composable
 fun TerminalScreen(state: HermesUiState) {
     var command by remember { mutableStateOf("") }
     LaunchedEffect(state.terminalSession) { state.terminalEnsure() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(HermesSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         ScreenTitle("الطرفية", "bash وhermes داخل Ubuntu. الجلسة تعيش خارج الواجهة.")
         ChipRow(
@@ -303,64 +315,67 @@ fun TerminalScreen(state: HermesUiState) {
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 420.dp)
-                    .clip(RoundedCornerShape(18.dp)).background(Color(0xFF0B0D14))
+                Modifier.fillMaxWidth().weight(1f)
+                    .clip(RoundedCornerShape(18.dp)).background(HermesCodeSurface.background)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
                     .padding(14.dp)
             ) {
                 Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (lines.isEmpty()) Text(
                         "جارٍ بدء bash داخل Ubuntu…",
-                        color = Color(0xFFD6E4FF), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium
+                        color = HermesCodeSurface.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium
                     )
                     lines.forEach { line ->
                         Text(
-                            line.ifEmpty { " " }, color = Color(0xFFD6E4FF),
+                            line.ifEmpty { " " }, color = HermesCodeSurface.text,
                             fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium
                         )
                     }
                 }
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("Esc", "Tab", "Ctrl+C", "Ctrl+B", "↑", "↓", "|", "~", "/")) { key ->
-                    FilterChip(
-                        selected = false, onClick = { state.terminalKey(key) },
-                        label = { Text(key, fontFamily = FontFamily.Monospace) },
-                        modifier = Modifier.heightIn(min = HermesIconSize.touchTarget).semantics {
-                            contentDescription = when (key) {
-                                "↑" -> "مفتاح السهم لأعلى"
-                                "↓" -> "مفتاح السهم لأسفل"
-                                else -> "مفتاح $key"
-                            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf("Esc", "Tab", "Ctrl+C", "Ctrl+D", "Ctrl+Z", "Ctrl+L", "↑", "↓", "←", "→", "|", "~", "/")) { key ->
+                FilterChip(
+                    selected = false, onClick = { state.terminalKey(key) },
+                    label = { Text(key, fontFamily = FontFamily.Monospace) },
+                    modifier = Modifier.heightIn(min = HermesIconSize.touchTarget).semantics {
+                        contentDescription = when (key) {
+                            "↑" -> "مفتاح السهم لأعلى"
+                            "↓" -> "مفتاح السهم لأسفل"
+                            "←" -> "مفتاح السهم لليسار"
+                            "→" -> "مفتاح السهم لليمين"
+                            else -> "مفتاح $key"
                         }
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = command, onValueChange = { command = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("أمر bash… مثال: hermes --version") },
-                    shape = RoundedCornerShape(HermesRadius.md), singleLine = true
+                    }
                 )
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = {
-                        val cmd = command.trim()
-                        if (cmd.isNotEmpty()) { state.terminalSend(cmd); command = "" }
-                    },
-                    shape = RoundedCornerShape(HermesRadius.md), modifier = Modifier.height(56.dp)
-                ) {
-                    HermesIcon(HermesIcons.Play, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(HermesSpacing.sm))
-                    Text("تنفيذ")
-                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = command, onValueChange = { command = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("أمر bash… مثال: hermes --version") },
+                shape = RoundedCornerShape(HermesRadius.md), singleLine = true
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    val cmd = command.trim()
+                    if (cmd.isNotEmpty()) { state.terminalSend(cmd); command = "" }
+                },
+                enabled = command.isNotBlank(),
+                shape = RoundedCornerShape(HermesRadius.md), modifier = Modifier.height(56.dp)
+            ) {
+                HermesIcon(HermesIcons.Play, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(HermesSpacing.sm))
+                Text("تنفيذ")
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconOutlinedButton(HermesIcons.Delete, "مسح") { state.terminalClear() }
+            IconOutlinedButton(HermesIcons.Eraser, "مسح") { state.terminalClear() }
             IconOutlinedButton(HermesIcons.Terminal, "Hermes TUI") { state.terminalSend("hermes --tui") }
-            IconOutlinedButton(HermesIcons.Refresh, "إعادة بدء الجلسة") { state.terminalEnsure() }
+            IconOutlinedButton(HermesIcons.Refresh, "إعادة بدء") { state.terminalEnsure() }
         }
     }
 }
