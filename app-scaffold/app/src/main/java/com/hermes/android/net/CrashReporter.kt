@@ -10,6 +10,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * تتبع أخطاء فوري: يحفظ تقارير الانهيار محلياً في filesDir/crashes
@@ -25,6 +26,9 @@ object CrashReporter {
 
     @Volatile
     private var appContext: Context? = null
+
+    /** يمنع إرسالين متزامنين لنفس التقارير (install + reportError). */
+    private val flushing = AtomicBoolean(false)
 
     /** يُستدعى أول شي في MainActivity.onCreate. */
     fun install(context: Context) {
@@ -56,14 +60,23 @@ object CrashReporter {
     private fun saveReport(tag: String, throwable: Throwable) {
         val dir = crashesDir() ?: return
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val file = File(dir, "$stamp-${tag.replace(Regex("[^A-Za-z0-9-]"), "_")}.txt")
-        file.writeText(buildReport(tag, throwable))
-        // حد أعلى لعدد التقارير المعلقة
-        dir.listFiles()?.sortedBy { it.lastModified() }?.let { files ->
-            if (files.size > MAX_REPORTS) {
-                files.take(files.size - MAX_REPORTS).forEach { it.delete() }
-            }
+        val safeTag = tag.replace(Regex("[^A-Za-z0-9-]"), "_")
+        // كتابة ذرية: ملف مؤقت ثم إعادة تسمية، حتى لا يرسل flushPending
+        // ملفاً فارغاً/مبتوراً إذا ماتت العملية أثناء الكتابة عند الانهيار.
+        val file = File(dir, "$stamp-${System.currentTimeMillis() % 100_000}-$safeTag.txt")
+        val tmp = File(dir, file.name + ".tmp")
+        tmp.writeText(buildReport(tag, throwable))
+        if (!tmp.renameTo(file)) {
+            tmp.copyTo(file, overwrite = true)
+            tmp.delete()
         }
+        // حد أعلى لعدد التقارير المعلقة
+        dir.listFiles { f -> f.name.endsWith(".txt") }
+            ?.sortedBy { it.lastModified() }?.let { files ->
+                if (files.size > MAX_REPORTS) {
+                    files.take(files.size - MAX_REPORTS).forEach { it.delete() }
+                }
+            }
     }
 
     private fun buildReport(tag: String, throwable: Throwable): String {
@@ -92,25 +105,47 @@ object CrashReporter {
 
     /** يرسل كل تقرير معلق إلى ntfy ويحذفه عند نجاح الإرسال فقط. */
     private fun flushPending() {
-        val dir = crashesDir() ?: return
-        val files = dir.listFiles()?.sortedBy { it.lastModified() } ?: return
-        for (file in files) {
-            try {
-                val body = file.readText().take(MAX_BODY_CHARS)
-                val conn = URL(NTFY_URL).openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 15_000
-                conn.doOutput = true
-                conn.setRequestProperty("Title", "Hermes Android Crash")
-                conn.setRequestProperty("Tags", "warning")
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                conn.disconnect()
-                if (code in 200..299) file.delete() else return
-            } catch (_: Exception) {
-                return // بلا شبكة: تبقى التقارير للإقلاع التالي
+        if (!flushing.compareAndSet(false, true)) return
+        try {
+            val dir = crashesDir() ?: return
+            // ملفات .tmp القديمة بقايا كتابة منقطعة: احذفها ولا ترسلها
+            // (الأحدث من دقيقة قد تكون كتابة جارية الآن)
+            val cutoff = System.currentTimeMillis() - 60_000
+            dir.listFiles { f -> f.name.endsWith(".tmp") && f.lastModified() < cutoff }
+                ?.forEach { it.delete() }
+            val files = dir.listFiles { f -> f.name.endsWith(".txt") }
+                ?.sortedBy { it.lastModified() } ?: return
+            for (file in files) {
+                try {
+                    val raw = file.readText().take(MAX_BODY_CHARS)
+                    // لا ترسل جسماً فارغاً أبداً: تقرير فارغ يعني كتابة انقطعت
+                    // عند الانهيار، فنرسل إشارة صريحة بذلك بدل POST فارغ.
+                    val body = raw.ifBlank {
+                        buildReport(
+                            "empty-report-file",
+                            RuntimeException("crash report file was empty: ${file.name}"),
+                        )
+                    }
+                    val bytes = body.toByteArray(Charsets.UTF_8)
+                    val conn = URL(NTFY_URL).openConnection() as HttpURLConnection
+                    conn.requestMethod = "POST"
+                    conn.connectTimeout = 10_000
+                    conn.readTimeout = 15_000
+                    conn.doOutput = true
+                    conn.setRequestProperty("Title", "Hermes Android Crash")
+                    conn.setRequestProperty("Tags", "warning")
+                    conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+                    conn.setFixedLengthStreamingMode(bytes.size)
+                    conn.outputStream.use { it.write(bytes) }
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    if (code in 200..299) file.delete() else return
+                } catch (_: Exception) {
+                    return // بلا شبكة: تبقى التقارير للإقلاع التالي
+                }
             }
+        } finally {
+            flushing.set(false)
         }
     }
 }
