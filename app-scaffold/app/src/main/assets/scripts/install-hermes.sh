@@ -21,7 +21,10 @@ else
   tmp="$(mktemp)"
   trap 'rm -f "$tmp"' EXIT
   curl -fsSL https://hermesagent.com/install.sh -o "$tmp"
-  bash "$tmp"
+  # The official installer can fail at its final "app products or command
+  # publication" step inside PRoot even when Hermes itself installed fine.
+  # Tolerate that: success is decided by `hermes --version` below.
+  bash "$tmp" || echo "official installer exited non-zero; verifying hermes binary..."
   hash -r
 fi
 command -v hermes >/dev/null 2>&1 || { echo "hermes not on PATH after install" >&2; exit 1; }
