@@ -1,6 +1,6 @@
 {
-  "versionCode": 177,
-  "versionName": "1.0.77",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.77/hermes-android.apk",
-  "notes": "Serialize installs with process-wide mutex to stop apt lock race"
+  "versionCode": 179,
+  "versionName": "1.0.79",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.79/hermes-android.apk",
+  "notes": "Fix dex merge OOM from Lucide icons: raise Gradle heap to 4g"
 }
