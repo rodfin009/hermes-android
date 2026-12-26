@@ -44,9 +44,9 @@ object ProcessSupervisor {
     }
 
     @Synchronized
-    fun stop(context: Context) {
+    fun stop(context: Context, clearWanted: Boolean = true) {
         wantRunning = false
-        Prefs.setGatewayWanted(context.applicationContext, false)
+        if (clearWanted) Prefs.setGatewayWanted(context.applicationContext, false)
         killProcess()
         job?.cancel()
         job = null
