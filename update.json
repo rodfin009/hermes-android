@@ -1,6 +1,6 @@
 {
-  "versionCode": 175,
-  "versionName": "1.0.75",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.75/hermes-android.apk",
-  "notes": "apt waits for lock instead of failing"
+  "versionCode": 177,
+  "versionName": "1.0.77",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.77/hermes-android.apk",
+  "notes": "Serialize installs with process-wide mutex to stop apt lock race"
 }
