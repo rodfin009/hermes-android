@@ -2,7 +2,9 @@ package com.hermes.android.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
@@ -13,6 +15,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,9 +32,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -48,20 +52,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +80,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -83,27 +96,29 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hermes.android.net.ChatActivity
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownColor
+import com.mikepenz.markdown.m3.markdownTypography
 import kotlinx.coroutines.launch
 
 /**
- * شاشة محادثة Hermes الحديثة (عربي RTL، بلا مكتبات جديدة ولا أيقونات —
- * رموز نصية كما في بقية التطبيق).
+ * شاشة محادثة Hermes الحديثة (عربي RTL، أيقونات Lucide حقيقية عبر
+ * [HermesIcons]، وMarkdown عبر mikepenz ‏m3 ‏0.43.0).
+ *
+ * لا شريط وسيط بين الرسائل والإدخال: سطر المزوّد/النموذج وزر جلسة جديدة
+ * داخل حبة الإدخال العائمة نفسها، والاقتراحات رقائق عائمة فوقها، وحشوة
+ * سفلية مقاسة بارتفاع الشريط العائم فلا يحجب آخر رسالة.
  *
  * الربط الأدنى من القائد: استبدل `ChatCard(state)` بـ`ChatScreen(state)`
  * داخل حاوية ذات ارتفاع محدود (الأفضل شاشة كاملة؛ أو
@@ -335,117 +350,185 @@ fun ChatPanel(
         }
     }
 
-    Column(modifier.imePadding()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (messages.isEmpty()) {
-                WelcomeEmpty(suggestions = suggestions, enabled = !busy, onPick = onSend)
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    itemsIndexed(messages) { index, msg ->
-                        val prev = messages.getOrNull(index - 1)
-                        val grouped = prev != null && prev.fromUser == msg.fromUser
-                        val isPlaceholder = !msg.fromUser && index == messages.lastIndex &&
-                            busy && (msg.text.isBlank() || msg.text == "…")
-                        Box(Modifier.padding(top = if (index == 0) 0.dp else if (grouped) 4.dp else 14.dp)) {
-                            MessageRow(
-                                msg = msg,
-                                showHeader = !msg.fromUser && prev?.fromUser != false,
-                                typing = isPlaceholder
-                            )
-                        }
-                    }
-                    if (showActivity) {
-                        item(key = "activity") {
-                            Box(Modifier.padding(top = 14.dp, start = 42.dp)) {
-                                ActivityPanel(activity = activity, busy = busy)
-                            }
-                        }
-                    }
-                    if (showTypingRow) {
-                        item(key = "typing") {
-                            Box(Modifier.padding(top = 14.dp)) {
-                                MessageRow(
-                                    msg = ChatMessage(false, ""),
-                                    showHeader = true,
-                                    typing = true
-                                )
-                            }
-                        }
-                    }
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !atBottom && messages.isNotEmpty(),
-                    enter = fadeIn(tween(200)),
-                    exit = fadeOut(tween(150)),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
-                ) {
-                    Surface(
-                        onClick = {
-                            stickToBottom = true
-                            scope.launch {
-                                if (totalItems > 0) listState.animateScrollToItem(totalItems - 1)
-                            }
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shadowElevation = 3.dp,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                "↓",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (messages.size == 1 && !busy && suggestions.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(suggestions) { suggestion ->
-                    SuggestionChip(
-                        onClick = { onSend(suggestion) },
-                        label = { Text(suggestion) }
-                    )
-                }
-            }
-        }
-
-        if (!statusLine.isNullOrBlank() || onNewChat != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    statusLine.orEmpty(),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (onNewChat != null) {
-                    TextButton(
-                        onClick = onNewChat,
-                        enabled = !busy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                    ) { Text("جلسة جديدة") }
-                }
-            }
-        }
-
-        ChatInputBar(busy = busy, onSend = onSend, onStop = onStop)
+    // الشريط السفلي عائم فوق الرسائل (لا شريط وسيط مزدحم): نقيس ارتفاعه
+    // فعلياً ونضعه حشوة سفلية للقائمة، فلا يحجب آخر رسالة أبداً مهما
+    // تعددت أسطر الإدخال أو ظهرت رقائق الاقتراحات.
+    val density = LocalDensity.current
+    // تقدير أولي بارتفاع حبة الإدخال حتى لا تقفز الحشوة بعد أول قياس.
+    var bottomBarHeightPx by remember {
+        mutableIntStateOf(with(density) { 96.dp.roundToPx() })
     }
+    val bottomBarHeight = with(density) { bottomBarHeightPx.toDp() }
+    val showSuggestions = messages.size == 1 && !busy && suggestions.isNotEmpty()
+
+    Box(modifier.imePadding()) {
+        if (messages.isEmpty()) {
+            WelcomeEmpty(
+                suggestions = suggestions,
+                enabled = !busy,
+                bottomPadding = bottomBarHeight + 16.dp,
+                onPick = onSend
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 12.dp,
+                    bottom = bottomBarHeight + 16.dp
+                )
+            ) {
+                itemsIndexed(
+                    messages,
+                    key = { index, _ -> "msg-$index" }
+                ) { index, msg ->
+                    val prev = messages.getOrNull(index - 1)
+                    val grouped = prev != null && prev.fromUser == msg.fromUser
+                    val isPlaceholder = !msg.fromUser && index == messages.lastIndex &&
+                        busy && (msg.text.isBlank() || msg.text == "…")
+                    Box(
+                        Modifier
+                            .animateItem(
+                                fadeInSpec = tween(220),
+                                placementSpec = tween(220),
+                                fadeOutSpec = tween(180)
+                            )
+                            .padding(top = if (index == 0) 0.dp else if (grouped) 4.dp else 14.dp)
+                    ) {
+                        MessageRow(
+                            msg = msg,
+                            showHeader = !msg.fromUser && prev?.fromUser != false,
+                            typing = isPlaceholder
+                        )
+                    }
+                }
+                if (showActivity) {
+                    item(key = "activity") {
+                        Box(
+                            Modifier
+                                .animateItem(
+                                    fadeInSpec = tween(220),
+                                    placementSpec = tween(220),
+                                    fadeOutSpec = tween(180)
+                                )
+                                .padding(top = 14.dp, start = 42.dp)
+                        ) {
+                            ActivityPanel(activity = activity, busy = busy)
+                        }
+                    }
+                }
+                if (showTypingRow) {
+                    item(key = "typing") {
+                        Box(
+                            Modifier
+                                .animateItem(
+                                    fadeInSpec = tween(220),
+                                    placementSpec = tween(220),
+                                    fadeOutSpec = tween(180)
+                                )
+                                .padding(top = 14.dp)
+                        ) {
+                            MessageRow(
+                                msg = ChatMessage(false, ""),
+                                showHeader = true,
+                                typing = true
+                            )
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = !atBottom && messages.isNotEmpty(),
+                enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.85f),
+                exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.85f),
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = bottomBarHeight + 10.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        stickToBottom = true
+                        scope.launch {
+                            if (totalItems > 0) listState.animateScrollToItem(totalItems - 1)
+                        }
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.size(48.dp)
+                        .semantics { contentDescription = "النزول إلى آخر رسالة" }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        HermesIcon(
+                            HermesIcons.Expand,
+                            contentDescription = "النزول إلى آخر رسالة",
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { bottomBarHeightPx = it.height }
+        ) {
+            // اقتراحات عائمة فوق الإدخال بعد أول رسالة (كانت شريطاً وسيطاً).
+            AnimatedVisibility(
+                visible = showSuggestions,
+                enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+            ) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(suggestions) { suggestion ->
+                        SuggestionChip(
+                            onClick = { onSend(suggestion) },
+                            label = { Text(suggestion) },
+                            icon = {
+                                HermesIcon(
+                                    suggestionIcon(suggestion),
+                                    contentDescription = suggestionIconLabel(suggestion),
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            colors = SuggestionChipDefaults.suggestionChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+            }
+            ChatInputBar(
+                busy = busy,
+                onSend = onSend,
+                onStop = onStop,
+                statusLine = statusLine,
+                onNewChat = onNewChat
+            )
+        }
+    }
+}
+
+/** أيقونة دلالية لاقتراح بحسب نصه (الافتراضية والحرّة معاً). */
+private fun suggestionIcon(suggestion: String): Int = when {
+    "Next" in suggestion || "مشروع" in suggestion -> HermesIcons.Code
+    "ملفات" in suggestion || "لخّص" in suggestion -> HermesIcons.Folder
+    "جدول" in suggestion || "موجز" in suggestion || "صباح" in suggestion -> HermesIcons.Cron
+    "ابحث" in suggestion || "ويب" in suggestion -> HermesIcons.Globe
+    else -> HermesIcons.Skills
+}
+
+private fun suggestionIconLabel(suggestion: String): String = when {
+    "Next" in suggestion || "مشروع" in suggestion -> "مشروع"
+    "ملفات" in suggestion || "لخّص" in suggestion -> "ملفات"
+    "جدول" in suggestion || "موجز" in suggestion || "صباح" in suggestion -> "جدولة"
+    "ابحث" in suggestion || "ويب" in suggestion -> "بحث في الويب"
+    else -> "اقتراح"
 }
 
 /** حالة فارغة ترحيبية مع اقتراحات تُرسل مباشرة عند الضغط. */
@@ -453,12 +536,12 @@ fun ChatPanel(
 private fun WelcomeEmpty(
     suggestions: List<String>,
     enabled: Boolean,
+    bottomPadding: Dp,
     onPick: (String) -> Unit
 ) {
-    val glyphs = listOf("▶", "⧉", "☰", "◎", "✦")
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = bottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -467,10 +550,11 @@ private fun WelcomeEmpty(
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                "◉",
-                fontSize = 34.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+            HermesIcon(
+                HermesIcons.Bot,
+                contentDescription = "Hermes",
+                modifier = Modifier.size(36.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
             )
         }
         Text("مرحباً، أنا Hermes", style = MaterialTheme.typography.headlineSmall)
@@ -487,17 +571,24 @@ private fun WelcomeEmpty(
                 onClick = { if (enabled) onPick(suggestion) },
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        glyphs[index % glyphs.size],
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HermesIcon(
+                            suggestionIcon(suggestion),
+                            contentDescription = suggestionIconLabel(suggestion),
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                     Spacer(Modifier.width(12.dp))
                     Text(suggestion, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -507,12 +598,18 @@ private fun WelcomeEmpty(
     }
 }
 
-/** شريط إدخال مدوّر متعدد الأسطر مع زر إرسال/إيقاف دائري. */
+/**
+ * حبة إدخال عائمة واحدة: سطر المزوّد/النموذج وزر جلسة جديدة داخلها
+ * (بدل الشريط الوسيط المحذوف)، وحقل متعدد الأسطر، وزر إرسال/إيقاف/تحميل
+ * يتبدّل بـ[AnimatedContent]. كل أهداف اللمس 48dp على الأقل.
+ */
 @Composable
 private fun ChatInputBar(
     busy: Boolean,
     onSend: (String) -> Unit,
-    onStop: (() -> Unit)?
+    onStop: (() -> Unit)?,
+    statusLine: String?,
+    onNewChat: (() -> Unit)?
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     fun submit() {
@@ -522,23 +619,63 @@ private fun ChatInputBar(
             input = ""
         }
     }
-    // composer pill واحد: الحقل وزر الإرسال داخل سطح عائم واحد (§2)،
-    // لا حقل مؤطّر وزر منفصل عنه.
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
             1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
         ),
-        shadowElevation = 2.dp,
+        shadowElevation = 3.dp,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
+    Column {
+        if (!statusLine.isNullOrBlank()) {
+            Row(
+                Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HermesIcon(
+                    HermesIcons.Bot,
+                    contentDescription = "المزوّد والنموذج",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    statusLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     Row(
-        Modifier.padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.padding(
+            start = 6.dp, end = 6.dp,
+            top = if (statusLine.isNullOrBlank()) 6.dp else 2.dp, bottom = 6.dp
+        ),
         verticalAlignment = Alignment.Bottom
     ) {
+        if (onNewChat != null) {
+            IconButton(
+                onClick = onNewChat,
+                enabled = !busy,
+                modifier = Modifier.size(48.dp)
+            ) {
+                HermesIcon(
+                    HermesIcons.NewChat,
+                    contentDescription = "جلسة جديدة",
+                    modifier = Modifier.size(22.dp),
+                    tint = if (busy) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.primary
+                )
+            }
+        } else {
+            Spacer(Modifier.width(12.dp))
+        }
         Box(
-            Modifier.weight(1f).padding(vertical = 11.dp),
+            Modifier.weight(1f).padding(vertical = 12.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (input.isEmpty()) {
@@ -551,7 +688,9 @@ private fun ChatInputBar(
             BasicTextField(
                 value = input,
                 onValueChange = { input = it },
-                modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                modifier = Modifier.fillMaxWidth()
+                    .semantics { contentDescription = "رسالة إلى Hermes" }
+                    .onPreviewKeyEvent { event ->
                     // Enter للإرسال من لوحة مفاتيح فعلية؛ Shift+Enter لسطر جديد.
                     if (event.key == Key.Enter && event.type == KeyEventType.KeyDown &&
                         !event.isShiftPressed
@@ -573,36 +712,81 @@ private fun ChatInputBar(
             )
         }
         Spacer(Modifier.width(8.dp))
-        when {
-            busy && onStop != null -> FilledIconButton(
-                onClick = onStop,
-                modifier = Modifier.size(46.dp),
+        SendStopButton(
+            busy = busy,
+            canSend = input.isNotBlank(),
+            onSend = { submit() },
+            onStop = onStop
+        )
+    }
+    }
+    }
+}
+
+/** حالات زر الإدخال الدائري الثلاث. */
+private enum class SendButtonState { SEND, STOP, LOADING }
+
+/**
+ * زر إرسال/إيقاف/تحميل واحد يتبدّل بـ[AnimatedContent] ‏(180-220ms،
+ * تلاشٍ وتكبير خفيف) بدل القفز الفوري بين ثلاثة أزرار.
+ */
+@Composable
+private fun SendStopButton(
+    busy: Boolean,
+    canSend: Boolean,
+    onSend: () -> Unit,
+    onStop: (() -> Unit)?
+) {
+    val state = when {
+        busy && onStop != null -> SendButtonState.STOP
+        busy -> SendButtonState.LOADING
+        else -> SendButtonState.SEND
+    }
+    AnimatedContent(
+        targetState = state,
+        transitionSpec = {
+            (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.8f)) togetherWith
+                (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.8f))
+        },
+        label = "sendStopButton"
+    ) { current ->
+        when (current) {
+            SendButtonState.STOP -> FilledIconButton(
+                onClick = { onStop?.invoke() },
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer
                 )
-            ) { Text("■", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-            busy -> FilledIconButton(
+            ) {
+                HermesIcon(
+                    HermesIcons.Stop,
+                    contentDescription = "إيقاف الرد",
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            SendButtonState.LOADING -> FilledIconButton(
                 onClick = {},
                 enabled = false,
-                modifier = Modifier.size(46.dp),
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
-                CircularProgressIndicator(
-                    Modifier.size(22.dp),
-                    strokeWidth = 2.5.dp,
-                    color = MaterialTheme.colorScheme.primary
+                SpinningIcon(
+                    HermesIcons.Loading,
+                    contentDescription = "جارٍ الرد",
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.primary
                 )
             }
-            else -> FilledIconButton(
-                onClick = { submit() },
-                enabled = input.isNotBlank(),
-                modifier = Modifier.size(46.dp),
+            SendButtonState.SEND -> FilledIconButton(
+                onClick = onSend,
+                enabled = canSend,
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -610,33 +794,70 @@ private fun ChatInputBar(
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            ) { Text("↑", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+            ) {
+                HermesIcon(
+                    HermesIcons.SendUp,
+                    contentDescription = "إرسال",
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
-    }
     }
 }
 
-/** فقاعة رسالة: المستخدم ممتلئة بلون الأساسي، والوكيل هادئة مع صورة واسم. */
+/** أيقونة تحميل دوّارة (Lucide loader) — دوران مستمر، لا حركة انتقال. */
+@Composable
+private fun SpinningIcon(
+    icon: Int,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color
+) {
+    val transition = rememberInfiniteTransition(label = "loadingSpin")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "loadingAngle"
+    )
+    HermesIcon(
+        icon,
+        contentDescription = contentDescription,
+        modifier = modifier.rotate(angle),
+        tint = tint
+    )
+}
+
+/** فقاعة رسالة: المستخدم متدرّجة بلون التمييز (نيلي→بنفسجي في حبر
+ *  الليل، نص أبيض ≥4.5:1 فوق كل طرف)، والوكيل هادئة مع صورة واسم. */
 @Composable
 private fun MessageRow(msg: ChatMessage, showHeader: Boolean, typing: Boolean) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMax = maxWidth * 0.86f
         if (msg.fromUser) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                val bubbleShape = RoundedCornerShape(
+                    topStart = 20.dp, topEnd = 20.dp,
+                    bottomEnd = 6.dp, bottomStart = 20.dp
+                )
                 Surface(
-                    shape = RoundedCornerShape(
-                        topStart = 20.dp, topEnd = 20.dp,
-                        bottomEnd = 6.dp, bottomStart = 20.dp
-                    ),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.widthIn(max = bubbleMax)
+                    shape = bubbleShape,
+                    color = Color.Transparent,
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .widthIn(max = bubbleMax)
+                        .clip(bubbleShape)
+                        .background(hermesUserBubbleBrush())
                 ) {
                     SelectionContainer {
                         Text(
                             msg.text,
                             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = Color.White
                         )
                     }
                 }
@@ -649,10 +870,11 @@ private fun MessageRow(msg: ChatMessage, showHeader: Boolean, typing: Boolean) {
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            "◉",
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold
+                        HermesIcon(
+                            HermesIcons.Bot,
+                            contentDescription = "Hermes",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 } else {
@@ -751,18 +973,29 @@ private fun ActivityPanel(activity: List<ChatActivityStep>, busy: Boolean) {
     ) {
         Column {
             Row(
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .clickable { expanded = !expanded }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription =
+                            if (expanded) "طي نشاط الوكيل" else "توسيع نشاط الوكيل"
+                    }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (busy) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    SpinningIcon(
+                        HermesIcons.Loading,
+                        contentDescription = "جارٍ العمل",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 } else {
-                    Text(
-                        "✦",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
+                    HermesIcon(
+                        HermesIcons.Selected,
+                        contentDescription = "اكتمل نشاط الوكيل",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
                 Spacer(Modifier.width(10.dp))
@@ -787,17 +1020,18 @@ private fun ActivityPanel(activity: List<ChatActivityStep>, busy: Boolean) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    "⌄",
-                    modifier = Modifier.rotate(chevron),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                HermesIcon(
+                    HermesIcons.Expand,
+                    contentDescription =
+                        if (expanded) "طي نشاط الوكيل" else "توسيع نشاط الوكيل",
+                    modifier = Modifier.size(22.dp).rotate(chevron),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             AnimatedVisibility(
                 visible = expanded,
                 enter = expandVertically(tween(240)) + fadeIn(tween(240)),
-                exit = shrinkVertically(tween(200)) + fadeOut(tween(160))
+                exit = shrinkVertically(tween(200)) + fadeOut(tween(180))
             ) {
                 Column(
                     Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
@@ -813,11 +1047,11 @@ private fun ActivityPanel(activity: List<ChatActivityStep>, busy: Boolean) {
 
 @Composable
 private fun ActivityStepRow(step: ChatActivityStep) {
-    val glyph = when (step.kind) {
-        ChatActivityStep.Kind.REASONING -> "✦"
-        ChatActivityStep.Kind.TOOL -> "⚙"
-        ChatActivityStep.Kind.TOOL_RESULT -> "✓"
-        ChatActivityStep.Kind.STATUS -> "•"
+    val (stepIcon, stepIconLabel) = when (step.kind) {
+        ChatActivityStep.Kind.REASONING -> HermesIcons.Thinking to "تفكير"
+        ChatActivityStep.Kind.TOOL -> HermesIcons.Tool to "أداة"
+        ChatActivityStep.Kind.TOOL_RESULT -> HermesIcons.ToolResult to "نتيجة أداة"
+        ChatActivityStep.Kind.STATUS -> HermesIcons.Info to "حالة"
     }
     Row(verticalAlignment = Alignment.Top) {
         Box(
@@ -828,13 +1062,18 @@ private fun ActivityStepRow(step: ChatActivityStep) {
             contentAlignment = Alignment.Center
         ) {
             if (step.running) {
-                CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.8.dp)
+                SpinningIcon(
+                    HermesIcons.Loading,
+                    contentDescription = "جارية: $stepIconLabel",
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
             } else {
-                Text(
-                    glyph,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Bold
+                HermesIcon(
+                    stepIcon,
+                    contentDescription = stepIconLabel,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -845,7 +1084,14 @@ private fun ActivityStepRow(step: ChatActivityStep) {
                 Modifier.fillMaxWidth()
                     .then(
                         if (step.detail.isNotBlank())
-                            Modifier.clickable { detailOpen = !detailOpen }
+                            Modifier.heightIn(min = 48.dp)
+                                .clickable { detailOpen = !detailOpen }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription =
+                                        if (detailOpen) "إخفاء تفاصيل ${step.title}"
+                                        else "إظهار تفاصيل ${step.title}"
+                                }
                         else Modifier
                     )
                     .padding(vertical = 2.dp),
@@ -859,17 +1105,19 @@ private fun ActivityStepRow(step: ChatActivityStep) {
                     modifier = Modifier.weight(1f)
                 )
                 if (step.detail.isNotBlank()) {
-                    Text(
-                        if (detailOpen) "⌃" else "⌄",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    HermesIcon(
+                        if (detailOpen) HermesIcons.Collapse else HermesIcons.Expand,
+                        contentDescription =
+                            if (detailOpen) "إخفاء التفاصيل" else "إظهار التفاصيل",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             AnimatedVisibility(
                 visible = detailOpen && step.detail.isNotBlank(),
                 enter = expandVertically(tween(200)) + fadeIn(tween(200)),
-                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(180))
             ) {
                 SelectionContainer {
                     when (step.kind) {
@@ -905,103 +1153,55 @@ private fun ActivityStepRow(step: ChatActivityStep) {
 }
 
 // ---------------------------------------------------------------------
-// Markdown بسيط بلا مكتبات: عناوين، قوائم، اقتباس، كود (``` و`)،
-// عريض/مائل/مشطوب، روابط ملوّنة، جداول كنص أحادي المسافة.
-// متسامح مع البث الجزئي (أسوار/علامات غير مغلقة تظهر حرفياً).
+// Markdown عبر mikepenz multiplatform-markdown-renderer-m3 0.43.0
+// (بدل المحلّل اليدوي السابق): عناوين، قوائم، اقتباس، جداول GFM، روابط،
+// عريض/مائل/مشطوب، كود داخلي — بتحليل JetBrains Markdown المتسامح مع
+// البث الجزئي. الاستثناء الوحيد كتل الكود المسوّرة (```): تُفصل قبل
+// المكتبة وتُعرض بـ[CodeBlock] الخاصة بنا حفاظاً على زر النسخ والاتجاه
+// LTR والهوية الداكنة، فلا تُحذف ميزة. الكود المُزاح (indented) والجداول
+// تذهب للمكتبة كما هي.
 // ---------------------------------------------------------------------
 
-private sealed interface MdBlock {
-    data class Paragraph(val text: String) : MdBlock
-    data class Heading(val level: Int, val text: String) : MdBlock
-    data class ListItem(val marker: String, val text: String, val indent: Int) : MdBlock
-    data class Quote(val text: String) : MdBlock
-    data class Code(val language: String, val code: String) : MdBlock
-    data class Table(val text: String) : MdBlock
-    data object Divider : MdBlock
+/** مقطع من رد الوكيل: نص Markdown للمكتبة، أو كتلة كود مسوّرة لنا. */
+private sealed interface MdSegment {
+    data class Text(val markdown: String) : MdSegment
+    data class Code(val language: String, val code: String) : MdSegment
 }
 
-private val HeadingRegex = Regex("""^(#{1,4})\s+(.*)$""")
-private val BulletRegex = Regex("""^(\s*)[-*•]\s+(.*)$""")
-private val NumberedRegex = Regex("""^(\s*)(\d{1,3})[.)]\s+(.*)$""")
-private val DividerRegex = Regex("""^\s*(-{3,}|\*{3,}|_{3,})\s*$""")
-
-private fun parseMarkdown(source: String): List<MdBlock> {
-    val blocks = mutableListOf<MdBlock>()
+/**
+ * يفصل كتل ``` عن بقية النص. سور غير مغلق (بث جارٍ) يجعل الباقي كوداً
+ * حتى يصل الإغلاق — نفس سلوك المحلّل اليدوي السابق.
+ */
+private fun splitFencedCode(source: String): List<MdSegment> {
+    val segments = mutableListOf<MdSegment>()
+    val text = StringBuilder()
+    fun flushText() {
+        val chunk = text.toString().trim('\n')
+        if (chunk.isNotBlank()) segments += MdSegment.Text(chunk)
+        text.clear()
+    }
     val lines = source.lines()
     var i = 0
-    fun isBlockStart(line: String): Boolean =
-        line.trimStart().startsWith("```") || HeadingRegex.matches(line) ||
-            BulletRegex.matches(line) || NumberedRegex.matches(line) ||
-            DividerRegex.matches(line) || line.trimStart().startsWith(">") ||
-            line.trimStart().startsWith("|")
     while (i < lines.size) {
-        val line = lines[i]
-        val trimmed = line.trim()
-        when {
-            trimmed.isEmpty() -> i++
-            trimmed.startsWith("```") -> {
-                val language = trimmed.removePrefix("```").trim()
-                val code = StringBuilder()
-                i++
-                while (i < lines.size && !lines[i].trim().startsWith("```")) {
-                    code.appendLine(lines[i])
-                    i++
-                }
-                if (i < lines.size) i++ // سطر الإغلاق إن وُجد (البث قد لا يغلقه بعد)
-                blocks += MdBlock.Code(language, code.toString().trimEnd('\n'))
-            }
-            HeadingRegex.matches(line) -> {
-                val match = HeadingRegex.matchEntire(line)!!
-                blocks += MdBlock.Heading(match.groupValues[1].length, match.groupValues[2])
+        val trimmed = lines[i].trim()
+        if (trimmed.startsWith("```")) {
+            flushText()
+            val language = trimmed.removePrefix("```").trim()
+            val code = StringBuilder()
+            i++
+            while (i < lines.size && !lines[i].trim().startsWith("```")) {
+                code.appendLine(lines[i])
                 i++
             }
-            DividerRegex.matches(line) -> {
-                blocks += MdBlock.Divider
-                i++
-            }
-            trimmed.startsWith(">") -> {
-                val quote = StringBuilder()
-                while (i < lines.size && lines[i].trimStart().startsWith(">")) {
-                    quote.appendLine(lines[i].trimStart().removePrefix(">").trim())
-                    i++
-                }
-                blocks += MdBlock.Quote(quote.toString().trim())
-            }
-            trimmed.startsWith("|") -> {
-                val table = StringBuilder()
-                while (i < lines.size && lines[i].trimStart().startsWith("|")) {
-                    table.appendLine(lines[i].trim())
-                    i++
-                }
-                blocks += MdBlock.Table(table.toString().trim())
-            }
-            BulletRegex.matches(line) -> {
-                val match = BulletRegex.matchEntire(line)!!
-                blocks += MdBlock.ListItem(
-                    "•", match.groupValues[2], match.groupValues[1].length / 2
-                )
-                i++
-            }
-            NumberedRegex.matches(line) -> {
-                val match = NumberedRegex.matchEntire(line)!!
-                blocks += MdBlock.ListItem(
-                    "${match.groupValues[2]}.", match.groupValues[3],
-                    match.groupValues[1].length / 2
-                )
-                i++
-            }
-            else -> {
-                val paragraph = StringBuilder(line)
-                i++
-                while (i < lines.size && lines[i].isNotBlank() && !isBlockStart(lines[i])) {
-                    paragraph.append('\n').append(lines[i])
-                    i++
-                }
-                blocks += MdBlock.Paragraph(paragraph.toString())
-            }
+            if (i < lines.size) i++ // سطر الإغلاق إن وُجد
+            segments += MdSegment.Code(language, code.toString().trimEnd('\n'))
+        } else {
+            text.appendLine(lines[i])
+            i++
         }
     }
-    return blocks
+    flushText()
+    return segments
 }
 
 @Composable
@@ -1014,69 +1214,43 @@ private fun MarkdownText(source: String) {
         }
         return
     }
-    val blocks = remember(source) { parseMarkdown(source) }
+    val segments = remember(source) { splitFencedCode(source) }
+    // ألوان/خطوط m3 متناسقة مع فقاعة الوكيل، وعناوين مضغوطة لحجم الفقاعة
+    // (بدل مقاسات المستند الافتراضية الضخمة).
+    val colors = markdownColor(
+        text = color,
+        inlineCodeBackground = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+        dividerColor = MaterialTheme.colorScheme.outlineVariant
+    )
+    val typography = markdownTypography(
+        h1 = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = 20.sp, fontWeight = FontWeight.Bold
+        ),
+        h2 = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = 18.sp, fontWeight = FontWeight.Bold
+        ),
+        h3 = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = 16.sp, fontWeight = FontWeight.Bold
+        ),
+        paragraph = MaterialTheme.typography.bodyLarge
+    )
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            blocks.forEachIndexed { index, block ->
-                when (block) {
-                    is MdBlock.Paragraph -> Text(
-                        inlineMarkdown(block.text),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = color
-                    )
-                    is MdBlock.Heading -> Text(
-                        inlineMarkdown(block.text),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = when (block.level) {
-                                1 -> 20.sp
-                                2 -> 18.sp
-                                3 -> 16.sp
-                                else -> 15.sp
-                            },
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = if (index == 0) 0.dp else 6.dp)
-                    )
-                    is MdBlock.ListItem -> Row(
-                        Modifier.padding(start = (block.indent.coerceAtMost(4) * 14).dp)
-                    ) {
-                        Text(
-                            block.marker,
-                            modifier = Modifier.width(22.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            inlineMarkdown(block.text),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = color,
-                            modifier = Modifier.weight(1f)
-                        )
+            segments.forEachIndexed { index, segment ->
+                key(index, segment is MdSegment.Code) {
+                    when (segment) {
+                        is MdSegment.Code -> CodeBlock(segment.language, segment.code)
+                        is MdSegment.Text -> {
+                            // retainState: أثناء البث يبقى المعروض ظاهراً ريثما
+                            // يُحلَّل الجديد (لا وميض حالة تحميل)، وimmediate
+                            // لأن الفقاعات صغيرة فلا تومض عند أول ظهور/تدوير.
+                            Markdown(
+                                content = segment.markdown,
+                                colors = colors,
+                                typography = typography
+                            )
+                        }
                     }
-                    is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Max)) {
-                        Box(
-                            Modifier.width(3.dp).fillMaxHeight()
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            inlineMarkdown(block.text),
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontStyle = FontStyle.Italic
-                            ),
-                            color = color,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    is MdBlock.Code -> CodeBlock(block.language, block.code)
-                    is MdBlock.Table -> CodeBlock("", block.text, fontSize = 12)
-                    MdBlock.Divider -> HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
                 }
             }
         }
@@ -1110,10 +1284,18 @@ private fun CodeBlock(language: String, code: String, fontSize: Int = 13) {
                     clipboard?.setPrimaryClip(ClipData.newPlainText("code", code))
                     copied = true
                 },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
+                HermesIcon(
+                    if (copied) HermesIcons.Check else HermesIcons.Copy,
+                    contentDescription = if (copied) "نُسخ الكود" else "نسخ الكود",
+                    modifier = Modifier.size(16.dp),
+                    tint = Color(0xFFD6E4FF)
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    if (copied) "نُسخ ✓" else "نسخ",
+                    if (copied) "نُسخ" else "نسخ",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFD6E4FF)
                 )
@@ -1132,107 +1314,6 @@ private fun CodeBlock(language: String, code: String, fontSize: Int = 13) {
                 fontFamily = FontFamily.Monospace,
                 color = Color(0xFFD6E4FF)
             )
-        }
-    }
-}
-
-/** تنسيق داخلي: **عريض**، *مائل*، ~~مشطوب~~، `كود`، [رابط](url). */
-@Composable
-private fun inlineMarkdown(text: String): AnnotatedString {
-    val codeBackground = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
-    val linkColor = MaterialTheme.colorScheme.primary
-    return remember(text, codeBackground, linkColor) {
-        buildAnnotatedString { appendInline(text, codeBackground, linkColor, depth = 0) }
-    }
-}
-
-private fun AnnotatedString.Builder.appendInline(
-    text: String,
-    codeBackground: Color,
-    linkColor: Color,
-    depth: Int
-) {
-    var i = 0
-    while (i < text.length) {
-        val rest = text.substring(i)
-        when {
-            rest.startsWith("**") || rest.startsWith("__") -> {
-                val marker = rest.substring(0, 2)
-                val end = rest.indexOf(marker, 2)
-                if (end > 2 && depth < 3) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                        appendInline(rest.substring(2, end), codeBackground, linkColor, depth + 1)
-                    }
-                    i += end + 2
-                } else {
-                    append(marker)
-                    i += 2
-                }
-            }
-            rest.startsWith("~~") -> {
-                val end = rest.indexOf("~~", 2)
-                if (end > 2 && depth < 3) {
-                    withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
-                        appendInline(rest.substring(2, end), codeBackground, linkColor, depth + 1)
-                    }
-                    i += end + 2
-                } else {
-                    append("~~")
-                    i += 2
-                }
-            }
-            rest.startsWith("`") -> {
-                val end = rest.indexOf('`', 1)
-                if (end > 1) {
-                    withStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            background = codeBackground
-                        )
-                    ) { append(rest.substring(1, end)) }
-                    i += end + 1
-                } else {
-                    append('`')
-                    i++
-                }
-            }
-            rest.startsWith("[") -> {
-                val closeBracket = rest.indexOf("](")
-                val closeParen = if (closeBracket > 1) {
-                    rest.indexOf(')', closeBracket + 2)
-                } else -1
-                if (closeBracket > 1 && closeParen > closeBracket + 2) {
-                    withStyle(
-                        SpanStyle(
-                            color = linkColor,
-                            textDecoration = TextDecoration.Underline
-                        )
-                    ) { append(rest.substring(1, closeBracket)) }
-                    i += closeParen + 1
-                } else {
-                    append('[')
-                    i++
-                }
-            }
-            rest.startsWith("*") || rest.startsWith("_") -> {
-                val marker = rest[0]
-                // _ داخل كلمة (snake_case) ليس مائلاً.
-                val prevOk = i == 0 || !text[i - 1].isLetterOrDigit()
-                val end = if (prevOk) rest.indexOf(marker, 1) else -1
-                if (end > 1 && depth < 3 && !rest.substring(1, end).contains('\n')) {
-                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                        appendInline(rest.substring(1, end), codeBackground, linkColor, depth + 1)
-                    }
-                    i += end + 1
-                } else {
-                    append(marker)
-                    i++
-                }
-            }
-            else -> {
-                append(text[i])
-                i++
-            }
         }
     }
 }

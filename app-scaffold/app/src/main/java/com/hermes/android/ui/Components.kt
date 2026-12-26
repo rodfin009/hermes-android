@@ -1,5 +1,6 @@
 package com.hermes.android.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -57,7 +58,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -113,15 +117,59 @@ fun Appear(delayMillis: Int = 0, content: @Composable () -> Unit) {
     Box(Modifier.appear(delayMillis)) { content() }
 }
 
+/**
+ * زر أيقونة دائري قياسي لكل الواجهة: هدف لمس 48dp، أيقونة Lucide
+ * حقيقية 24dp من [HermesIcons]، ووصف عربي لقارئ الشاشة.
+ * [containerColor] شفاف عند الحاجة لزر داخل حبة/بطاقة.
+ */
+@Composable
+fun HermesIconButton(
+    @DrawableRes icon: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    enabled: Boolean = true
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (enabled) containerColor
+        else containerColor.copy(alpha = 0.38f),
+        contentColor = contentColor,
+        interactionSource = interaction,
+        modifier = modifier
+            .size(HermesIconSize.touchTarget)
+            .pressScale(interaction)
+            .semantics {
+                this.contentDescription = contentDescription
+                role = Role.Button
+            }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            HermesIcon(
+                icon = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(HermesIconSize.standard),
+                tint = if (enabled) contentColor
+                else contentColor.copy(alpha = 0.38f)
+            )
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // الحالة
 // ---------------------------------------------------------------------------
 
-/** لون دلالي لكل حالة تشغيل، متناسق مع اللوحة. */
+/** لون دلالي لكل حالة تشغيل من [HermesSemanticColors] — بلا hex هنا. */
 @Composable
 private fun statusColor(state: RunState): Color = when (state) {
-    RunState.RUNNING -> Color(0xFF1F9D63)
-    RunState.STARTING -> Color(0xFFE08A00)
+    RunState.RUNNING -> MaterialTheme.semanticColors.success
+    RunState.STARTING -> MaterialTheme.semanticColors.warning
     RunState.ERROR -> MaterialTheme.colorScheme.error
     RunState.STOPPED -> MaterialTheme.colorScheme.outline
     RunState.NOT_INSTALLED -> MaterialTheme.colorScheme.outline
@@ -161,7 +209,10 @@ fun StatusChip(state: RunState) {
         border = BorderStroke(1.dp, color.copy(alpha = 0.30f))
     ) {
         Row(
-            Modifier.padding(start = HermesSpacing.sm, end = HermesSpacing.md, top = 3.dp, bottom = 3.dp),
+            Modifier.padding(
+                start = HermesSpacing.sm, end = HermesSpacing.md,
+                top = HermesSpacing.xs, bottom = HermesSpacing.xs
+            ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
         ) {
@@ -249,10 +300,13 @@ fun SectionHeader(
     }
 }
 
-/** بطاقة إجراء سريع: أيقونة بتدرّج العلامة + عنوان + وصف، بانكماش عند الضغط. */
+/**
+ * بطاقة إجراء سريع: أيقونة Lucide حقيقية من [HermesIcons] داخل مربع
+ * بتدرّج التمييز + عنوان + وصف، بانكماش عند الضغط.
+ */
 @Composable
 fun QuickAction(
-    glyph: String,
+    @DrawableRes icon: Int,
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
@@ -276,16 +330,16 @@ fun QuickAction(
             verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
         ) {
             Box(
-                Modifier.size(44.dp)
+                Modifier.size(HermesIconSize.touchTarget)
                     .clip(RoundedCornerShape(HermesRadius.md))
                     .background(hermesAccentBrush()),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    glyph,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                HermesIcon(
+                    icon = icon,
+                    contentDescription = title,
+                    modifier = Modifier.size(HermesIconSize.standard),
+                    tint = MaterialTheme.colorScheme.onPrimary
                 )
             }
             Text(title, style = MaterialTheme.typography.labelLarge)
@@ -320,7 +374,7 @@ fun ToggleRow(
     ) {
         Column(
             Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
         ) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) {
@@ -388,9 +442,18 @@ fun ChipRow(
 // حالات فارغة وتحميل وتنبيه
 // ---------------------------------------------------------------------------
 
-/** حالة فارغة: رمز داخل هالة تدرّج ناعمة، نص متمركز، وإجراء اختياري. */
+/**
+ * حالة فارغة: أيقونة Lucide حقيقية من [HermesIcons] داخل هالة تدرّج
+ * ناعمة، نص متمركز، وإجراء اختياري.
+ */
 @Composable
-fun EmptyState(glyph: String, title: String, subtitle: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+fun EmptyState(
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
     Column(
         Modifier.fillMaxWidth().appear()
             .padding(vertical = HermesSpacing.xxl, horizontal = HermesSpacing.lg),
@@ -398,13 +461,14 @@ fun EmptyState(glyph: String, title: String, subtitle: String, actionLabel: Stri
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
     ) {
         Box(
-            Modifier.size(68.dp).clip(CircleShape).background(hermesSoftBrush()),
+            Modifier.size(72.dp).clip(CircleShape).background(hermesSoftBrush()),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                glyph,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+            HermesIcon(
+                icon = icon,
+                contentDescription = title,
+                modifier = Modifier.size(HermesIconSize.standard),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
             )
         }
         Spacer(Modifier.height(HermesSpacing.xs))
@@ -423,6 +487,9 @@ fun EmptyState(glyph: String, title: String, subtitle: String, actionLabel: Stri
             Spacer(Modifier.height(HermesSpacing.xs))
             OutlinedButton(
                 onClick = onAction,
+                modifier = Modifier.defaultMinSize(
+                    minHeight = HermesIconSize.touchTarget
+                ),
                 shape = CircleShape,
                 contentPadding = PaddingValues(
                     horizontal = HermesSpacing.xl, vertical = HermesSpacing.sm
@@ -458,7 +525,7 @@ fun LoadingRow(text: String) {
     }
 }
 
-/** شريط تنبيه ينزلق ويتمدد عند الظهور، ويُغلق بزر نصي. */
+/** شريط تنبيه ينزلق ويتمدد عند الظهور، بأيقونة معلومة وزر إغلاق دائري. */
 @Composable
 fun Banner(message: String?, onDismiss: () -> Unit) {
     AnimatedVisibility(
@@ -486,18 +553,31 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
             ) {
                 Row(
                     Modifier.padding(
-                        start = HermesSpacing.lg, end = HermesSpacing.sm,
-                        top = HermesSpacing.sm, bottom = HermesSpacing.sm
+                        start = HermesSpacing.lg, end = HermesSpacing.xs,
+                        top = HermesSpacing.xs, bottom = HermesSpacing.xs
                     ),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
                 ) {
+                    HermesIcon(
+                        icon = HermesIcons.Info,
+                        contentDescription = "تنبيه",
+                        modifier = Modifier.size(HermesIconSize.compact),
+                        tint = MaterialTheme.semanticColors.info
+                    )
                     Text(
                         message,
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
-                    TextButton(onClick = onDismiss) { Text("إغلاق") }
+                    HermesIconButton(
+                        icon = HermesIcons.Close,
+                        contentDescription = "إغلاق التنبيه",
+                        onClick = onDismiss,
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 }
             }
         }

@@ -34,12 +34,27 @@ android {
     }
     buildTypes {
         debug { if (System.getenv("ANDROID_KEYSTORE_PATH") != null) signingConfig = signingConfigs.getByName("hermes") }
-        release { isMinifyEnabled = false; if (System.getenv("ANDROID_KEYSTORE_PATH") != null) signingConfig = signingConfigs.getByName("hermes") }
+        release {
+            // R8 + resource shrinking: drops unused code and, crucially,
+            // the ~1600 unreferenced Lucide drawables (only icons named in
+            // ui/HermesIcons.kt survive).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (System.getenv("ANDROID_KEYSTORE_PATH") != null) signingConfig = signingConfigs.getByName("hermes")
+        }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"; jniLibs { useLegacyPackaging = true } }
+}
+configurations.all {
+    resolutionStrategy {
+        force("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.0.21")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.0.21")
+    }
 }
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
@@ -51,5 +66,13 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Professional UI libraries (research/ui-libraries.md)
+    // Single icon set: Lucide (drawable resources, referenced only via
+    // ui/HermesIcons.kt so R8 resource shrinking can drop the rest).
+    implementation("com.composables:icons-lucide-android:2.2.1")
+    implementation("com.mikepenz:multiplatform-markdown-renderer-android:0.32.0")
+    implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.32.0")
+    implementation("com.airbnb.android:lottie-compose:6.6.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.1.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

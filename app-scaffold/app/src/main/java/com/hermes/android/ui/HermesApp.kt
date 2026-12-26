@@ -5,6 +5,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -15,16 +19,20 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +40,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -54,25 +63,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /**
  * هيكل التطبيق بترتيب Muse (research/muse-ui-design.md §9) بهوية Hermes:
  * - محادثة رئيسية واحدة دائمة هي الافتراضية، لا تبويبات نصية تقليدية.
- * - أعلى الشاشة: همبرغر دائري، هوية مركزية (علامة ◉ بتدرّج Hermes)
+ * - أعلى الشاشة: همبرغر دائري، هوية مركزية (أيقونة Bot بتدرّج Hermes)
  *   تحتها pill اسم + سطر حالة حي (يعمل/جاهز/حالة Gateway)، وزر
  *   تشغيل/إيقاف Gateway دائري بالجهة المقابلة. لا TopAppBar.
  * - أسفل الشاشة: composer المحادثة pill (داخل ChatScreen) وتحته مباشرة
@@ -94,13 +107,20 @@ private val routeOrder = listOf(
     HermesRoute.SETTINGS
 )
 
+/** وجهة في شريط التنقّل العائم: أيقونة Lucide حقيقية + وصف عربي. */
+private data class PillNavSpec(
+    val route: HermesRoute,
+    @androidx.annotation.DrawableRes val icon: Int,
+    val label: String
+)
+
 /** وجهات شريط التنقّل العائم: أيقونات فقط، خمس وجهات رئيسية. */
 private val pillNavRoutes = listOf(
-    HermesRoute.CHAT to ("◉" to "المحادثة"),
-    HermesRoute.PREVIEW to ("◎" to "معاينة localhost"),
-    HermesRoute.TASKS to ("◷" to "مهام وعمليات"),
-    HermesRoute.SKILLS to ("✦" to "Skills وذاكرة"),
-    HermesRoute.MORE to ("⋯" to "المزيد")
+    PillNavSpec(HermesRoute.CHAT, HermesIcons.Chat, "المحادثة"),
+    PillNavSpec(HermesRoute.PREVIEW, HermesIcons.Preview, "معاينة localhost"),
+    PillNavSpec(HermesRoute.TASKS, HermesIcons.Tasks, "مهام وعمليات"),
+    PillNavSpec(HermesRoute.SKILLS, HermesIcons.Skills, "Skills وذاكرة"),
+    PillNavSpec(HermesRoute.MORE, HermesIcons.More, "المزيد")
 )
 
 /** أي أيقونة pill تُضاء لكل وجهة (وجهات الإعدادات تُضاء «المزيد»). */
@@ -120,56 +140,16 @@ private fun Destination.toRoute(): HermesRoute = when (this) {
     Destination.SKILLS -> HermesRoute.SKILLS
     Destination.GATEWAYS -> HermesRoute.GATEWAYS
     Destination.SETTINGS -> HermesRoute.SETTINGS
+    Destination.PROVIDERS -> HermesRoute.PROVIDERS
 }
 
-// ---------------------------------------------------------------------------
-// لون التمييز القابل للاختيار من الإعدادات (Appearance §7)
-// ---------------------------------------------------------------------------
-
-private data class AccentOption(
-    val id: String,
-    val label: String,
-    /** الأساسي في الفاتح (نص أبيض فوقه ≥4.5:1). */
-    val primary: Color,
-    /** الأساسي في الداكن: درجة فاتحة من اللون نفسه حتى لا ينهار التباين
-     *  على الخلفية شبه السوداء (النيلي المشبع = 3.4:1 فقط). */
-    val primaryDark: Color,
-    val onPrimaryDark: Color,
-    val containerLight: Color,
-    val onContainerLight: Color,
-    val containerDark: Color,
-    val onContainerDark: Color
-)
-
-private val accentOptions = listOf(
-    AccentOption(
-        "indigo", "نيلي", Color(0xFF3B5BDB), Color(0xFF9DB8FF), Color(0xFF0B2350),
-        Color(0xFFDCE6FF), Color(0xFF12265E), Color(0xFF25407E), Color(0xFFDCE6FF)
-    ),
-    AccentOption(
-        "teal", "فيروزي", Color(0xFF0B7A75), Color(0xFF6FD3CB), Color(0xFF00332F),
-        Color(0xFFC7ECE8), Color(0xFF053B38), Color(0xFF0B4A46), Color(0xFFC7ECE8)
-    ),
-    AccentOption(
-        "plum", "بنفسجي", Color(0xFF8E4FA3), Color(0xFFD9A8E6), Color(0xFF3A1445),
-        Color(0xFFF2DFF5), Color(0xFF3A1445), Color(0xFF5B2E6E), Color(0xFFF2DFF5)
-    ),
-    AccentOption(
-        "coral", "مرجاني", Color(0xFFC93A3A), Color(0xFFFFB4AB), Color(0xFF690005),
-        Color(0xFFFFDAD6), Color(0xFF5C1A16), Color(0xFF7A2A24), Color(0xFFFFDAD6)
-    ),
-    AccentOption(
-        "amber", "كهرماني", Color(0xFF9A6206), Color(0xFFF2C94C), Color(0xFF4A3205),
-        Color(0xFFF7E3B8), Color(0xFF4A3205), Color(0xFF5E420C), Color(0xFFF7E3B8)
-    ),
-    AccentOption(
-        "green", "أخضر", Color(0xFF2E7D32), Color(0xFFA5D6A7), Color(0xFF0C3B10),
-        Color(0xFFCDE8CE), Color(0xFF0C3B10), Color(0xFF1E5230), Color(0xFFCDE8CE)
-    )
-)
+// لون التمييز القابل للاختيار من الإعدادات (Appearance §7):
+// تعريفاته وقيمه في Theme.kt (HermesAccentOption / hermesAccentOptions)
+// حتى لا تحمل هذه الشاشة أي hex.
 
 private const val ACCENT_PREFS = "hermes_ui"
 private const val ACCENT_KEY = "accent_color"
+private const val DIRECTION_KEY = "visual_direction"
 
 @Composable
 fun HermesApp() {
@@ -183,12 +163,28 @@ fun HermesApp() {
     var accent by remember {
         val saved = appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .getString(ACCENT_KEY, null)
-        mutableStateOf(accentOptions.firstOrNull { it.id == saved } ?: accentOptions.first())
+        mutableStateOf(hermesAccentOptions.firstOrNull { it.id == saved } ?: hermesAccentOptions.first())
     }
-    fun pickAccent(option: AccentOption) {
+    fun pickAccent(option: HermesAccentOption) {
         accent = option
         appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .edit().putString(ACCENT_KEY, option.id).apply()
+    }
+
+    // الاتجاه البصري: «حبر الليل» افتراضياً، وورق النهار/فوسفور
+    // خياران محفوظان يُبدَّلان من قسم المظهر في الإعدادات.
+    var direction by remember {
+        val saved = appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
+            .getString(DIRECTION_KEY, null)
+        mutableStateOf(
+            VisualDirection.entries.firstOrNull { it.name == saved }
+                ?: VisualDirection.NIGHT_INK
+        )
+    }
+    fun pickDirection(option: VisualDirection) {
+        direction = option
+        appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
+            .edit().putString(DIRECTION_KEY, option.name).apply()
     }
 
     LaunchedEffect(Unit) { state.refreshStatus(); state.loadHermesData() }
@@ -234,13 +230,9 @@ fun HermesApp() {
         }
     }
 
-    HermesTheme(state.themeMode) {
+    HermesTheme(state.themeMode, direction) {
         // تطبيق لون التمييز المختار فوق ألوان الثيم دون المساس ببقيتها.
-        val dark = when (state.themeMode) {
-            ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT -> false
-        }
+        val dark = hermesIsDark(state.themeMode, direction)
         val baseColors = MaterialTheme.colorScheme
         val accentColors = baseColors.copy(
             primary = if (dark) accent.primaryDark else accent.primary,
@@ -257,7 +249,8 @@ fun HermesApp() {
         ) {
             CompositionLocalProvider(
                 LocalLayoutDirection provides
-                    if (state.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                    if (state.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                LocalHermesAccent provides accent
             ) {
                 ModalNavigationDrawer(
                     drawerState = drawerState,
@@ -276,6 +269,7 @@ fun HermesApp() {
                         topBar = {
                             HermesHeader(
                                 state = state,
+                                direction = direction,
                                 compact = route != HermesRoute.CHAT,
                                 onMenu = { scope.launch { drawerState.open() } },
                                 onIdentity = { navigate(HermesRoute.SYSTEM) }
@@ -284,12 +278,13 @@ fun HermesApp() {
                         bottomBar = {
                             AnimatedVisibility(
                                 visible = !imeVisible,
-                                enter = fadeIn(tween(200)) +
-                                    expandVertically(tween(220, easing = FastOutSlowInEasing)),
-                                exit = fadeOut(tween(150)) +
-                                    shrinkVertically(tween(200, easing = FastOutSlowInEasing))
+                                enter = fadeIn(tween(HermesMotion.STANDARD_MS)) +
+                                    expandVertically(tween(HermesMotion.STANDARD_MS, easing = FastOutSlowInEasing)),
+                                exit = fadeOut(tween(HermesMotion.PRESS_MS)) +
+                                    shrinkVertically(tween(HermesMotion.STANDARD_MS, easing = FastOutSlowInEasing))
                             ) {
                                 FloatingPillNav(
+                                    direction = direction,
                                     current = pillHighlight(route),
                                     onNavigate = ::navigate
                                 )
@@ -305,13 +300,13 @@ fun HermesApp() {
                                         routeOrder.indexOf(initialState)
                                     val enterFrom = (if (forward) 1 else -1) *
                                         (if (state.rtl) -1 else 1)
-                                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                                    (fadeIn(tween(HermesMotion.ENTER_MS, easing = FastOutSlowInEasing)) +
                                         slideInHorizontally(
-                                            tween(260, easing = FastOutSlowInEasing)
+                                            tween(HermesMotion.ENTER_MS, easing = FastOutSlowInEasing)
                                         ) { enterFrom * it / 10 })
                                         .togetherWith(
-                                            fadeOut(tween(180)) +
-                                                slideOutHorizontally(tween(180)) {
+                                            fadeOut(tween(HermesMotion.EXIT_MS)) +
+                                                slideOutHorizontally(tween(HermesMotion.EXIT_MS)) {
                                                     -enterFrom * it / 14
                                                 }
                                         )
@@ -350,7 +345,12 @@ fun HermesApp() {
                                     HermesRoute.TERMINAL -> TerminalScreen(state)
                                     // قائمة إعدادات واحدة قابلة للتمرير (§7):
                                     // بطاقة لون التمييز داخلها لا مثبّتة فوقها.
-                                    HermesRoute.SETTINGS -> SettingsScreen(state) {
+                                    HermesRoute.SETTINGS -> SettingsScreen(
+                                        state,
+                                        go = { goFromScreen(it.toRoute()) },
+                                        direction = direction,
+                                        onDirection = ::pickDirection
+                                    ) {
                                         AccentPickerCard(
                                             selected = accent,
                                             onPick = ::pickAccent
@@ -374,6 +374,7 @@ fun HermesApp() {
 @Composable
 private fun HermesHeader(
     state: HermesUiState,
+    direction: VisualDirection,
     compact: Boolean = false,
     onMenu: () -> Unit,
     onIdentity: () -> Unit
@@ -390,26 +391,19 @@ private fun HermesHeader(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.Top
+            .padding(
+                horizontal = HermesSpacing.lg,
+                vertical = HermesSpacing.sm
+            ),
+        // محاذاة وسطية: الزرّان الدائريان بمحاذاة منتصف الهوية
+        // المركزية مهما كان ارتفاعها (كاملة أو مضغوطة).
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            onClick = onMenu,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier
-                .size(44.dp)
-                .semantics { contentDescription = "القائمة الجانبية" }
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    "☰",
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+        HermesIconButton(
+            icon = HermesIcons.Menu,
+            contentDescription = "القائمة الجانبية",
+            onClick = onMenu
+        )
 
         Spacer(Modifier.weight(1f))
 
@@ -419,23 +413,64 @@ private fun HermesHeader(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(HermesRadius.lg))
                 .clickable(onClick = onIdentity)
-                .padding(horizontal = 8.dp, vertical = 2.dp)
-                .semantics { contentDescription = "حالة Hermes والنظام" }
+                .defaultMinSize(minHeight = HermesIconSize.touchTarget)
+                .padding(
+                    horizontal = HermesSpacing.sm,
+                    vertical = HermesSpacing.xs
+                )
+                .semantics {
+                    contentDescription = "حالة Hermes والنظام"
+                    role = Role.Button
+                }
         ) {
-            if (!compact) Box {
+            if (!compact) Box(contentAlignment = Alignment.Center) {
+                // نبض هالة الهوية أثناء عمل الوكيل فقط (chatBusy):
+                // حلقة بلون هالة الاتجاه تتمدد وتخفت كل 2400ms،
+                // وتختفي كلياً عند الخمول فلا حركة زائدة.
+                if (state.chatBusy) {
+                    val pulse = rememberInfiniteTransition(label = "identityPulse")
+                    val pulseScale by pulse.animateFloat(
+                        initialValue = 1f,
+                        targetValue = 1.45f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(HermesMotion.IDENTITY_PULSE_MS),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "pulseScale"
+                    )
+                    val pulseAlpha by pulse.animateFloat(
+                        initialValue = 0.45f,
+                        targetValue = 0f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(HermesMotion.IDENTITY_PULSE_MS),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "pulseAlpha"
+                    )
+                    Box(
+                        Modifier
+                            .size(HermesIconSize.touchTarget)
+                            .scale(pulseScale)
+                            .alpha(pulseAlpha)
+                            .clip(CircleShape)
+                            .background(direction.halo)
+                    )
+                }
                 Box(
                     Modifier
-                        .size(46.dp)
+                        .size(HermesIconSize.touchTarget)
                         .clip(CircleShape)
-                        .background(hermesAccentBrush()),
+                        .background(hermesUserBubbleBrush()),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        "◉", fontSize = 23.sp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.Bold
+                    HermesIcon(
+                        icon = HermesIcons.Bot,
+                        contentDescription = "Hermes",
+                        modifier = Modifier.size(HermesIconSize.standard),
+                        // أبيض فوق تدرّج التمييز في الوضعين (≥4.5:1).
+                        tint = Color.White
                     )
                 }
                 // نقطة حالة Gateway ملتصقة بزاوية الهوية كمؤشر حي.
@@ -451,20 +486,23 @@ private fun HermesHeader(
                     StatusDot(if (state.chatBusy) RunState.STARTING else state.gatewayState)
                 }
             }
-            if (!compact) Spacer(Modifier.height(5.dp))
+            if (!compact) Spacer(Modifier.height(HermesSpacing.xs))
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = if (compact) 9.dp else 4.dp),
+                    Modifier.padding(
+                        horizontal = HermesSpacing.md,
+                        vertical = if (compact) HermesSpacing.sm else HermesSpacing.xs
+                    ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (compact) {
                         StatusDot(
                             if (state.chatBusy) RunState.STARTING else state.gatewayState
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(HermesSpacing.sm))
                     }
                     Text(
                         "Hermes",
@@ -472,7 +510,7 @@ private fun HermesHeader(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(HermesSpacing.sm))
                     Text(
                         "· $statusText",
                         style = MaterialTheme.typography.labelMedium,
@@ -486,104 +524,138 @@ private fun HermesHeader(
 
         Spacer(Modifier.weight(1f))
 
+        // يعمل: أيقونة Power للإيقاف؛ متوقف: Play للتشغيل.
         val running = state.gatewayState == RunState.RUNNING
-        Surface(
+        HermesIconButton(
+            icon = if (running) HermesIcons.Power else HermesIcons.Play,
+            contentDescription =
+                if (running) "إيقاف Gateway" else "تشغيل Gateway",
             onClick = { state.toggleGateway() },
-            shape = CircleShape,
-            color = if (running) MaterialTheme.colorScheme.primaryContainer
+            containerColor = if (running)
+                MaterialTheme.colorScheme.primaryContainer
             else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier
-                .size(44.dp)
-                .semantics {
-                    contentDescription =
-                        if (running) "إيقاف Gateway" else "تشغيل Gateway"
-                }
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    if (running) "■" else "▶",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (running) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+            contentColor = if (running)
+                MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
-/** شريط تنقّل عائم pill بأيقونات فقط، النشط بخلفية ممتلئة (§2). */
+/** شريط تنقّل عائم pill بارتفاع 64dp: هالة الاتجاه خلفه وحدّ متدرّج
+ *  (هالة→تمييز)، أيقونات فقط والنشط بخلفية ممتلئة (§2). */
 @Composable
 private fun FloatingPillNav(
+    direction: VisualDirection,
     current: HermesRoute,
     onNavigate: (HermesRoute) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 4.dp,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-        ),
-        modifier = Modifier
+    Box(
+        Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(
+                horizontal = HermesSpacing.lg,
+                vertical = HermesSpacing.sm
+            )
+            .height(HermesLayout.floatingBarHeight),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            Modifier.padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        // هالة الاتجاه (سماوية #39D5FF في حبر الليل) خلف الشريط:
+        // تدرّج شعاعي يخفت للأطراف دون أي blur، ويمتد خارج ارتفاع
+        // الشريط بالرسم فقط (requiredHeight) فلا يزاحم المحتوى فوقه.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .requiredHeight(HermesLayout.floatingBarHeight + HermesSpacing.lg)
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            direction.halo.copy(alpha = 0.32f),
+                            direction.halo.copy(alpha = 0f)
+                        )
+                    )
+                )
+        )
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 4.dp,
+            border = BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    colors = listOf(
+                        direction.halo.copy(alpha = 0.85f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        direction.halo.copy(alpha = 0.25f)
+                    )
+                )
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HermesLayout.floatingBarHeight)
         ) {
-            pillNavRoutes.forEach { (dest, glyphAndLabel) ->
-                val (glyph, label) = glyphAndLabel
+        Row(
+            Modifier.fillMaxHeight().padding(HermesSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
+        ) {
+            pillNavRoutes.forEach { spec ->
+                val dest = spec.route
                 val selected = dest == current
                 val bg by animateColorAsState(
                     if (selected) MaterialTheme.colorScheme.primaryContainer
                     else Color.Transparent,
-                    tween(220), label = "navBg"
+                    tween(HermesMotion.STANDARD_MS), label = "navBg"
                 )
                 val fg by animateColorAsState(
                     if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                    tween(220), label = "navFg"
+                    tween(HermesMotion.STANDARD_MS), label = "navFg"
                 )
-                val glyphScale by animateFloatAsState(
-                    if (selected) 1.12f else 1f, tween(220), label = "navScale"
+                val iconScale by animateFloatAsState(
+                    if (selected) 1.12f else 1f,
+                    tween(HermesMotion.STANDARD_MS), label = "navScale"
                 )
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(HermesIconSize.touchTarget)
                         .clip(RoundedCornerShape(999.dp))
                         .background(bg)
                         .clickable { onNavigate(dest) }
-                        .semantics { contentDescription = label },
+                        .semantics {
+                            contentDescription = spec.label
+                            this.selected = selected
+                            role = Role.Tab
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        glyph,
-                        // ⋯ يبدو أصغر بصرياً من بقية الرموز بنفس الحجم.
-                        fontSize = if (glyph == "⋯") 25.sp else 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = fg,
-                        modifier = Modifier.scale(glyphScale)
+                    HermesIcon(
+                        icon = spec.icon,
+                        contentDescription = spec.label,
+                        modifier = Modifier
+                            .size(HermesIconSize.standard)
+                            .scale(iconScale),
+                        tint = fg
                     )
                 }
             }
+        }
         }
     }
 }
 
 /** بطاقة لون التمييز أعلى قائمة الإعدادات الواحدة (§7 Appearance). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccentPickerCard(
-    selected: AccentOption,
-    onPick: (AccentOption) -> Unit
+    selected: HermesAccentOption,
+    onPick: (HermesAccentOption) -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(HermesRadius.xxl),
+        shape = RoundedCornerShape(HermesRadius.settingsCard),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(
+        border = BorderStroke(
             1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         ),
         modifier = Modifier.fillMaxWidth()
@@ -602,15 +674,16 @@ private fun AccentPickerCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
             ) {
-                accentOptions.forEach { option ->
+                hermesAccentOptions.forEach { option ->
                     val isSelected = option.id == selected.id
                     Box(
                         Modifier
-                            .size(42.dp)
+                            .size(HermesIconSize.touchTarget)
                             .clip(CircleShape)
                             .background(option.primary)
                             .then(
@@ -621,11 +694,20 @@ private fun AccentPickerCard(
                                 ) else Modifier
                             )
                             .clickable { onPick(option) }
-                            .semantics { contentDescription = "لون ${option.label}" },
+                            .semantics {
+                                contentDescription = "لون ${option.label}"
+                                this.selected = isSelected
+                                role = Role.RadioButton
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         if (isSelected) {
-                            Text("✓", color = Color.White, fontWeight = FontWeight.Bold)
+                            HermesIcon(
+                                icon = HermesIcons.Check,
+                                contentDescription = "اللون المختار",
+                                modifier = Modifier.size(HermesIconSize.compact),
+                                tint = Color.White
+                            )
                         }
                     }
                 }
