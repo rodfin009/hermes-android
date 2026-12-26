@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,11 +33,11 @@ import kotlin.math.roundToInt
 @Composable
 fun MoreScreen(go: (Destination) -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ScreenTitle("المزيد", "كل قدرات Hermes مرتبة بأزرار، لا أوامر نصية فقط.")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
             QuickAction("✦", "Skills وذاكرة", "مهارات، MEMORY، جلسات", Modifier.weight(1f)) {
                 go(Destination.SKILLS)
             }
@@ -46,7 +45,7 @@ fun MoreScreen(go: (Destination) -> Unit) {
                 go(Destination.GATEWAYS)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
             QuickAction("⚙", "إعدادات وأذونات", "مظهر، خلفية، بطارية", Modifier.weight(1f)) {
                 go(Destination.SETTINGS)
             }
@@ -63,8 +62,8 @@ fun TasksScreen(state: HermesUiState) {
     var newName by remember { mutableStateOf("") }
     var newSchedule by remember { mutableStateOf("كل يوم 09:00") }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
         ScreenTitle("مهام وعمليات", "Cron يعمل ما دامت البوابة والخدمة حيتين، مع إشعار عند الاكتمال.")
 
@@ -93,7 +92,7 @@ fun TasksScreen(state: HermesUiState) {
             OutlinedTextField(
                 value = newName, onValueChange = { newName = it },
                 label = { Text("اسم مهمة جديدة") },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(HermesRadius.md),
                 singleLine = true
             )
             ChipRow(listOf("كل يوم 09:00", "كل ساعة", "كل اثنين 10:00", "كل 30 دقيقة"), newSchedule) {
@@ -153,8 +152,8 @@ fun SkillsScreen(state: HermesUiState) {
         query.isBlank() || it.name.contains(query, true) || it.description.contains(query)
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
         ScreenTitle("Skills وذاكرة", "Hermes يتعلم مهارات من عمله ويتذكر تفضيلاتك عبر الجلسات.")
 
@@ -162,7 +161,7 @@ fun SkillsScreen(state: HermesUiState) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text("ابحث في المهارات") },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(HermesRadius.md),
                 singleLine = true
             )
             if (filtered.isEmpty()) {
@@ -176,7 +175,7 @@ fun SkillsScreen(state: HermesUiState) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
-                    state.banner = "Skills Hub من Terminal: hermes skills hub"
+                    state.banner = "اطلب من Hermes في المحادثة الرئيسية عرض Skills Hub وتثبيت ما تريد."
                 }) { Text("فتح Hub") }
                 OutlinedButton(onClick = {
                     state.banner = "اطلب من Hermes في المحادثة إنشاء Skill، أو أضف مجلداً في ~/.hermes/skills"
@@ -188,13 +187,13 @@ fun SkillsScreen(state: HermesUiState) {
             OutlinedTextField(
                 value = state.memoryText, onValueChange = { state.memoryText = it },
                 label = { Text("MEMORY.md") },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(HermesRadius.md),
                 minLines = 3
             )
             OutlinedTextField(
                 value = state.userText, onValueChange = { state.userText = it },
                 label = { Text("USER.md") },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(HermesRadius.md),
                 minLines = 3
             )
             PrimaryAction("حفظ الذاكرة", Modifier.fillMaxWidth()) {
@@ -206,7 +205,7 @@ fun SkillsScreen(state: HermesUiState) {
             OutlinedTextField(
                 value = sessionQuery, onValueChange = { sessionQuery = it },
                 label = { Text("ابحث في جلسات سابقة") },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(HermesRadius.md),
                 singleLine = true
             )
             if (sessionQuery.isBlank()) {
@@ -222,8 +221,8 @@ fun SkillsScreen(state: HermesUiState) {
 @Composable
 fun GatewaysScreen(state: HermesUiState) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
         ScreenTitle("بوابات مراسلة", "عملية Gateway واحدة تخدم كل المنصات، والذاكرة واحدة أينما كلمته.")
         SectionCard(
@@ -244,16 +243,37 @@ fun GatewaysScreen(state: HermesUiState) {
         SectionCard("المنصات", "«بعيد» يعني حساباً/خدمة خارجية، و«مشروط» يحتاج إعداداً إضافياً.") {
             state.gateways.forEachIndexed { index, platform ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(platform.name, style = MaterialTheme.typography.bodyLarge)
-                        AssistChip(onClick = {}, label = { Text(platform.tag) })
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                platform.tag,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     androidx.compose.material3.Switch(
                         checked = platform.enabled,
+                        colors = androidx.compose.material3.SwitchDefaults.colors(
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                        ),
                         onCheckedChange = {
                             state.gateways[index] = platform.copy(enabled = it)
                             if (it) state.banner =
-                                "تهيئة ${platform.name}: من Terminal شغّل hermes gateway setup ثم أعد تشغيل Gateway."
+                                "تهيئة ${platform.name}: اطلب من Hermes في المحادثة إعدادها، ثم أعد تشغيل Gateway من الأعلى."
                         }
                     )
                 }
@@ -262,10 +282,10 @@ fun GatewaysScreen(state: HermesUiState) {
         SectionCard("MCP وPlugins", "خوادم أدوات محلية stdio أو بعيدة HTTP/OAuth بموافقتك.") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
-                    state.banner = "إضافة MCP من Terminal: hermes mcp add"
+                    state.banner = "اطلب من Hermes في المحادثة إضافة خادم MCP؛ سيطلب موافقتك قبل أي اتصال."
                 }) { Text("إضافة MCP") }
                 OutlinedButton(onClick = {
-                    state.banner = "اختبار MCP من Terminal: hermes mcp test"
+                    state.banner = "اطلب من Hermes في المحادثة اختبار خوادم MCP وعرض النتيجة هنا."
                 }) { Text("اختبار MCP") }
             }
         }
@@ -274,12 +294,18 @@ fun GatewaysScreen(state: HermesUiState) {
 
 /** إعدادات: مظهر واتجاه وخلفية وأذونات وتخزين وتحديث. */
 @Composable
-fun SettingsScreen(state: HermesUiState) {
+fun SettingsScreen(
+    state: HermesUiState,
+    /** بطاقة لون التمييز من HermesApp — داخل القائمة الواحدة لا فوقها. */
+    header: @Composable () -> Unit = {}
+) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(HermesSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
         ScreenTitle("إعدادات", "المظهر والخلفية والأذونات والتخزين — كلها بأزرار واضحة.")
+        header()
 
         SectionCard("المظهر واللغة") {
             Text("المظهر", style = MaterialTheme.typography.labelLarge)
@@ -357,7 +383,7 @@ fun SettingsScreen(state: HermesUiState) {
                     onClick = { state.downloadAndInstallUpdate() },
                     enabled = !state.updateBusy,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(HermesRadius.md)
                 ) {
                     Text("تنزيل وتثبيت ${state.pendingUpdate?.versionName ?: ""}")
                 }
@@ -371,7 +397,7 @@ fun SettingsScreen(state: HermesUiState) {
             }
         }
 
-        SectionCard("التحديث والأمان", "إصدار Hermes مثبّت، والتحديث اختياري مع snapshot وتراجع.") {
+        SectionCard("أمان وإيقاف طارئ", "إصدار Hermes مثبّت، والتحديث اختياري مع snapshot وتراجع.") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { state.banner = "فحص تحديث Hermes دون تثبيته تلقائياً." }) {
                     Text("فحص تحديث")
@@ -383,7 +409,11 @@ fun SettingsScreen(state: HermesUiState) {
             Button(
                 onClick = { state.emergencyStop() },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(HermesRadius.md),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
             ) { Text("إيقاف طارئ لكل شيء") }
         }
         Spacer(Modifier.height(8.dp))
