@@ -1,6 +1,6 @@
 {
-  "versionCode": 156,
-  "versionName": "1.0.56",
-  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.56/hermes-android.apk",
-  "notes": "Tolerate Hermes installer publication step failure"
+  "versionCode": 157,
+  "versionName": "1.0.57",
+  "apkUrl": "https://github.com/rodfin009/hermes-android/releases/download/v1.0.57/hermes-android.apk",
+  "notes": "Reliable gateway auto-start"
 }
