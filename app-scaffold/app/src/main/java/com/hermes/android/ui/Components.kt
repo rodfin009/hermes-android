@@ -186,10 +186,7 @@ fun StatusDot(state: RunState) {
             if (live) {
                 val r = size.minDimension * 0.9f
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(color.copy(alpha = haloAlpha), Color.Transparent),
-                        center = center, radius = r
-                    ),
+                    brush = Brush.radialGradient(listOf(color.copy(alpha = haloAlpha), Color.Transparent), center = center, radius = r),
                     radius = r, center = center
                 )
             }
@@ -204,19 +201,14 @@ fun StatusDot(state: RunState) {
 @Composable
 fun StatusChip(state: RunState) {
     val color = statusColor(state)
-    Surface(
-        shape = CircleShape, color = color.copy(alpha = 0.13f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.30f))
-    ) {
+    Surface(shape = CircleShape, color = color.copy(alpha = 0.13f), border = BorderStroke(1.dp, color.copy(alpha = 0.30f))) {
         Row(
-            Modifier.padding(start = HermesSpacing.sm, end = HermesSpacing.md,
-                top = HermesSpacing.xs, bottom = HermesSpacing.xs),
+            Modifier.padding(start = HermesSpacing.sm, end = HermesSpacing.md, top = HermesSpacing.xs, bottom = HermesSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
         ) {
             StatusDot(state)
-            Text(state.label, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface)
+            Text(state.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -231,13 +223,11 @@ fun SectionCard(title: String, subtitle: String? = null, content: @Composable ()
         border = softBorder()
     ) {
         Column(Modifier.padding(HermesSpacing.card), verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 Box(Modifier.size(width = 4.dp, height = 20.dp).clip(CircleShape).background(hermesAccentBrush()))
                 Text(title, style = MaterialTheme.typography.titleMedium)
             }
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             content()
         }
     }
@@ -246,8 +236,7 @@ fun SectionCard(title: String, subtitle: String? = null, content: @Composable ()
 @Composable
 fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         if (actionLabel != null && onAction != null) TextButton(onClick = onAction) { Text(actionLabel) }
     }
 }
@@ -288,8 +277,7 @@ fun ToggleRow(
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(HermesSpacing.md))
         Switch(
@@ -341,16 +329,14 @@ fun EmptyState(
     actionLabel: String? = null, onAction: (() -> Unit)? = null
 ) {
     Column(
-        Modifier.fillMaxWidth().appear()
-            .padding(vertical = HermesSpacing.xxl, horizontal = HermesSpacing.lg),
+        Modifier.fillMaxWidth().appear().padding(vertical = HermesSpacing.xxl, horizontal = HermesSpacing.lg),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
     ) {
         HermesIconTile(icon, title, size = 72.dp, iconSize = 32.dp, gradient = true, glow = true)
         Spacer(Modifier.height(HermesSpacing.xs))
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(HermesSpacing.xs))
             OutlinedButton(
@@ -365,13 +351,12 @@ fun EmptyState(
 
 @Composable
 fun LoadingRow(text: String) {
-    Surface(shape = RoundedCornerShape(HermesRadius.lg),
-        color = MaterialTheme.colorScheme.surfaceContainer, border = softBorder()) {
-        Row(Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.primaryContainer)
+    Surface(shape = RoundedCornerShape(HermesRadius.lg), color = MaterialTheme.colorScheme.surfaceContainer, border = softBorder()) {
+        Row(Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(
+                Modifier.size(18.dp), strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.primaryContainer
+            )
             Spacer(Modifier.width(HermesSpacing.sm))
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
@@ -401,19 +386,20 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
             ) {
                 Row(
-                    Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.xs,
-                        top = HermesSpacing.xs, bottom = HermesSpacing.xs),
+                    Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.xs, top = HermesSpacing.xs, bottom = HermesSpacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
                 ) {
-                    HermesIcon(HermesIcons.Info, "تنبيه",
+                    HermesIcon(
+                        HermesIcons.Info, "تنبيه",
                         modifier = Modifier.size(HermesIconSize.compact),
-                        brush = hermesIconBrush())
-                    Text(shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    HermesIconButton(HermesIcons.Close, "إغلاق التنبيه", onDismiss,
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    HermesIconButton(
+                        HermesIcons.Close, "إغلاق التنبيه", onDismiss,
+                        containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 }
             }
         }
@@ -423,8 +409,7 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
 @Composable
 fun ScreenTitle(title: String, subtitle: String) {
     Row(Modifier.fillMaxWidth().appear(), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-        Box(Modifier.padding(top = HermesSpacing.xs).size(width = 5.dp, height = 44.dp)
-            .clip(CircleShape).background(hermesAccentBrush()))
+        Box(Modifier.padding(top = HermesSpacing.xs).size(width = 5.dp, height = 44.dp).clip(CircleShape).background(hermesAccentBrush()))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -432,6 +417,7 @@ fun ScreenTitle(title: String, subtitle: String) {
     }
 }
 
+/** زر رئيسي بتدرّج الهوية — نص أبيض دائماً لأن طرفي التدرّج غامقان في الوضعين. */
 @Composable
 fun PrimaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
@@ -439,13 +425,13 @@ fun PrimaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Un
         onClick = onClick,
         modifier = modifier.pressScale(interaction).clip(CircleShape).background(hermesAccentBrush()),
         shape = CircleShape, color = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onPrimary, interactionSource = interaction
+        contentColor = Color.White, interactionSource = interaction
     ) {
-        Box(Modifier.defaultMinSize(minHeight = 52.dp)
-            .padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
-            contentAlignment = Alignment.Center) {
-            Text(text, style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimary, textAlign = TextAlign.Center)
+        Box(
+            Modifier.defaultMinSize(minHeight = 52.dp).padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, textAlign = TextAlign.Center)
         }
     }
 }
@@ -459,9 +445,10 @@ fun SecondaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> 
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = softBorder(), interactionSource = interaction
     ) {
-        Box(Modifier.defaultMinSize(minHeight = 52.dp)
-            .padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
-            contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.defaultMinSize(minHeight = 52.dp).padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
+            contentAlignment = Alignment.Center
+        ) {
             Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
         }
     }

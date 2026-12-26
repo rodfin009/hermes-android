@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -40,7 +41,18 @@ enum class RunState(val label: String) {
     STOPPED("متوقف"), STARTING("يقلع…"), RUNNING("يعمل"), ERROR("خطأ"), NOT_INSTALLED("غير مثبّت")
 }
 
-data class ChatMessage(val fromUser: Boolean, val text: String)
+/**
+ * كل رسالة تحمل خطوات تفكيرها وأدواتها بنفسها — لا قائمة نشاط عامة.
+ * هكذا يبقى تفكير كل رد محفوظاً بعد إرسال رسائل تالية.
+ */
+data class ChatMessage(
+    val id: Long,
+    val fromUser: Boolean,
+    val text: String,
+    val steps: List<ChatActivityStep> = emptyList(),
+    val thinkingMs: Long = 0L,
+    val done: Boolean = true
+)
 
 data class CronTask(
     val id: Int,
@@ -52,23 +64,14 @@ data class CronTask(
 )
 
 data class GuestProcess(val name: String, val detail: String, var running: Boolean)
-
-data class SkillItem(
-    val name: String, val description: String, var enabled: Boolean,
-    val dirPath: String = ""
-)
-
+data class SkillItem(val name: String, val description: String, var enabled: Boolean, val dirPath: String = "")
 data class GatewayPlatform(val name: String, val tag: String, var enabled: Boolean)
-
-/** بطاقة معاينة يعلنها الوكيل نفسه داخل المحادثة. */
 data class PreviewCard(val port: String, val title: String, val url: String)
 
 class HermesUiState(private val appContext: Context) : ViewModel() {
-
     companion object {
         private const val INSTALL_NOTIFICATION_ID = 3001
-        private val PREVIEW_REGEX =
-            Regex("(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):(\\d{2,5})")
+        private val PREVIEW_REGEX = Regex("(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):(\\d{2,5})")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -86,11 +89,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var installing by mutableStateOf(false)
     var installLog by mutableStateOf("")
     var banner by mutableStateOf<String?>(null)
-
     var chatBusy by mutableStateOf(false)
-    val chatActivity = mutableStateListOf<ChatActivityStep>()
     private var chatJob: Job? = null
     private var chatGeneration = 0
+    private var messageSeq = 0L
+    private fun nextMessageId(): Long = ++messageSeq
 
     fun stopChat() { chatJob?.cancel() }
 
@@ -99,13 +102,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         chatJob?.cancel()
         chatJob = null
         chatBusy = false
-        chatActivity.clear()
         messages.clear()
-    }
-
-    private fun setReply(generation: Int, index: Int, text: String) {
-        if (generation != chatGeneration) return
-        if (index in messages.indices) messages[index] = ChatMessage(false, text)
     }
 
     fun dispose() {
@@ -124,19 +121,16 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     val messages = mutableStateListOf(
         ChatMessage(
-            false,
-            "مرحباً رياض، أنا Hermes. أجهّز Ubuntu وHermes تلقائياً عند أول تشغيل — " +
-                "اختر نموذجاً من الزر أعلى الشاشة وكلمني من هنا."
+            nextMessageId(), false,
+            "مرحباً، أنا Hermes. أجهّز Ubuntu تلقائياً عند أول تشغيل — اختر نموذجاً من أعلى الشاشة وكلمني من هنا."
         )
     )
 
-    // ---------- التفكير وحد الوكلاء (توجيهات حقيقية تُرسل مع كل طلب) ----------
     var reasoningLevel by mutableStateOf("")
     var subagentLimit by mutableStateOf(UiPrefs.subagentLimit(appContext))
 
     fun providerId(): String =
-        HermesProviders.all.firstOrNull { it.displayName == provider || it.id == provider }?.id
-            ?: "custom"
+        HermesProviders.all.firstOrNull { it.displayName == provider || it.id == provider }?.id ?: "custom"
 
     fun reasoningSpec(): ReasoningSpec = ReasoningCatalog.specFor(modelName)
 
@@ -185,7 +179,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var terminalSession by mutableStateOf(1)
     val terminalLines get() = TerminalManager.session(terminalSession).lines
 
-    // ---------- المعاينة: الوكيل يعلنها، لا إدخال يدوي من المستخدم ----------
     var previewPort by mutableStateOf("3000")
     var previewOpen by mutableStateOf(false)
     var previewReloads by mutableStateOf(0)
@@ -199,7 +192,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun refreshPreview() { previewReloads++ }
 
-    /** يلتقط أي منفذ خادم يعلنه الوكيل في نشاطه (يستثني منفذ API نفسه). */
     private fun detectPreview(text: String) {
         val match = PREVIEW_REGEX.find(text) ?: return
         val port = match.groupValues[1]
@@ -220,13 +212,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         GuestProcess("next-server", "Next.js dev — localhost:3000", false),
         GuestProcess("bash (Terminal)", "جلسة داخل Ubuntu", false)
     )
-
     @Volatile private var nextProcess: Process? = null
-
     val skills = mutableStateListOf<SkillItem>()
     var memoryText by mutableStateOf("")
     var userText by mutableStateOf("")
-
     val gateways = mutableStateListOf(
         GatewayPlatform("Telegram", "بعيد", false),
         GatewayPlatform("Discord", "بعيد", false),
@@ -257,8 +246,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         get() = "الإصدار الحالي: ${updater.currentVersionName} (${updater.currentVersionCode})"
 
     init {
-        reasoningLevel = UiPrefs.reasoning(appContext, providerId(), modelName)
-            ?: reasoningSpec().default
+        reasoningLevel = UiPrefs.reasoning(appContext, providerId(), modelName) ?: reasoningSpec().default
         refreshStatus()
         loadHermesData()
         checkForUpdate(silent = true)
@@ -283,21 +271,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         scope.launch {
             while (true) {
                 if (installer.isInstalled) {
-                    val healthy = withContext(Dispatchers.IO) {
-                        runCatching { api.health() }.getOrDefault(false)
-                    }
+                    val healthy = withContext(Dispatchers.IO) { runCatching { api.health() }.getOrDefault(false) }
                     if (healthy && gatewayState != RunState.RUNNING) {
                         gatewayState = RunState.RUNNING
                         hermesState = RunState.RUNNING
-                    } else if (!healthy && gatewayState == RunState.RUNNING &&
-                        !ProcessSupervisor.isRunning
-                    ) {
+                    } else if (!healthy && gatewayState == RunState.RUNNING && !ProcessSupervisor.isRunning) {
                         gatewayState = RunState.STOPPED
                     }
-                    if (!healthy && Prefs.gatewayWanted(appContext) &&
-                        !ProcessSupervisor.isRunning &&
-                        (gatewayState == RunState.STOPPED ||
-                            gatewayState == RunState.NOT_INSTALLED)
+                    if (!healthy && Prefs.gatewayWanted(appContext) && !ProcessSupervisor.isRunning &&
+                        (gatewayState == RunState.STOPPED || gatewayState == RunState.NOT_INSTALLED)
                     ) {
                         startGateway()
                     }
@@ -319,19 +301,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         batteryExempt = pm.isIgnoringBatteryOptimizations(appContext.packageName)
         val nm = appContext.getSystemService(NotificationManager::class.java)
         notificationsGranted = nm.areNotificationsEnabled()
-        processes[2] = processes[2].copy(
-            running = TerminalManager.session(terminalSession).alive
-        )
+        processes[2] = processes[2].copy(running = TerminalManager.session(terminalSession).alive)
         processes[1] = processes[1].copy(running = nextProcess?.isAlive == true)
     }
 
-    // ---------- التثبيت ----------
     private fun notifyInstallProgress(text: String, percent: Int, done: Boolean = false) {
         try {
             val nm = appContext.getSystemService(NotificationManager::class.java)
-            val builder = androidx.core.app.NotificationCompat.Builder(
-                appContext, HermesForegroundService.CHANNEL_TASKS
-            )
+            val builder = androidx.core.app.NotificationCompat.Builder(appContext, HermesForegroundService.CHANNEL_TASKS)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle("تثبيت Ubuntu وHermes")
                 .setContentText(text)
@@ -370,8 +347,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             installProgress = 0.8f; installLog = "تثبيت Hermes Agent…"
                             notifyInstallProgress(installLog, 80)
                         }
-                        is RootfsInstaller.Progress.Log ->
-                            installLog = progress.line.take(160)
+                        is RootfsInstaller.Progress.Log -> installLog = progress.line.take(160)
                         RootfsInstaller.Progress.Done -> {
                             installProgress = 1f
                             installing = false
@@ -387,10 +363,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             notifyInstallProgress("فشل التثبيت: ${progress.reason}", 0, done = true)
                             CrashReporter.reportError(
                                 "install-failed",
-                                RuntimeException(
-                                    progress.reason + "\n--- install log tail ---\n" +
-                                        installLog.takeLast(6000)
-                                )
+                                RuntimeException(progress.reason + "\n--- install log tail ---\n" + installLog.takeLast(6000))
                             )
                         }
                     }
@@ -399,7 +372,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
-    // ---------- Gateway ----------
     private fun serviceIntent(action: String?) {
         val intent = Intent(appContext, HermesForegroundService::class.java)
         if (action != null) intent.action = action
@@ -426,74 +398,87 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         else startGateway()
     }
 
-    // ---------- المحادثة ----------
+    // ---------- المحادثة: خطوات التفكير والأدوات تعيش داخل رسالة الرد نفسها ----------
     fun sendChat(text: String) {
         if (text.isBlank() || chatBusy) return
-        messages.add(ChatMessage(true, text))
+        messages.add(ChatMessage(nextMessageId(), true, text))
         if (!installer.isInstalled) {
-            messages.add(ChatMessage(false, "التثبيت لم يكتمل بعد — تابع التقدم في «حالة النظام» ثم أعد الإرسال."))
+            messages.add(ChatMessage(nextMessageId(), false, "التثبيت لم يكتمل بعد — تابع التقدم في «حالة النظام» ثم أعد الإرسال."))
             return
         }
         chatBusy = true
-        chatActivity.clear()
         val generation = ++chatGeneration
-        val replyIndex = messages.size
-        messages.add(ChatMessage(false, "…"))
-        val history = sessionDirectives() + messages.dropLast(1).map {
+        val replyId = nextMessageId()
+        messages.add(ChatMessage(replyId, false, "", emptyList(), 0L, done = false))
+        val history = sessionDirectives() + messages.dropLast(1).filter { it.text.isNotBlank() }.map {
             HermesApiClient.ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
         }
         chatJob = scope.launch {
+            val steps = mutableListOf<ChatActivityStep>()
+            val sb = StringBuilder()
+            var firstActivityAt = 0L
+            var thoughtMs = 0L
+            fun updateReply(transform: (ChatMessage) -> ChatMessage) {
+                if (generation != chatGeneration) return
+                val i = messages.indexOfLast { it.id == replyId }
+                if (i >= 0) messages[i] = transform(messages[i])
+            }
             try {
-                val healthy = withContext(Dispatchers.IO) {
-                    runCatching { api.health() }.getOrDefault(false)
-                }
+                val healthy = withContext(Dispatchers.IO) { runCatching { api.health() }.getOrDefault(false) }
                 if (!healthy) {
                     startGateway()
-                    setReply(generation, replyIndex, "أُقلع Gateway الآن… أعد الإرسال بعد ثوانٍ.")
+                    updateReply { it.copy(text = "أُقلع Gateway الآن… أعد الإرسال بعد ثوانٍ.", done = true) }
                     return@launch
                 }
-                val sb = StringBuilder()
                 api.chat(
                     history, modelName,
-                    onActivity = {
+                    onActivity = { event ->
                         if (generation == chatGeneration) {
-                            when (it) {
-                                is ChatActivity.ToolResult -> detectPreview(it.preview)
-                                is ChatActivity.Event ->
-                                    detectPreview(it.name + " " + (it.detail ?: ""))
-                                is ChatActivity.Status -> detectPreview(it.text)
+                            if (firstActivityAt == 0L) firstActivityAt = SystemClock.elapsedRealtime()
+                            when (event) {
+                                is ChatActivity.ToolResult -> detectPreview(event.preview)
+                                is ChatActivity.Event -> detectPreview(event.name + " " + (event.detail ?: ""))
+                                is ChatActivity.Status -> detectPreview(event.text)
                                 else -> Unit
                             }
-                            chatActivity.applyChatActivity(it)
+                            steps.applyChatActivity(event)
+                            updateReply { it.copy(steps = steps.toList()) }
                         }
                     }
                 ) { delta ->
                     if (generation == chatGeneration) {
+                        if (thoughtMs == 0L && firstActivityAt > 0L) {
+                            thoughtMs = SystemClock.elapsedRealtime() - firstActivityAt
+                        }
                         sb.append(delta)
                         detectPreview(delta)
-                        setReply(generation, replyIndex, sb.toString())
+                        updateReply { it.copy(text = sb.toString(), thinkingMs = thoughtMs) }
                     }
                 }
                 if (sb.isEmpty()) {
-                    setReply(generation, replyIndex, "(رد فارغ من Hermes — تحقق من المزوّد والنموذج)")
+                    updateReply { it.copy(text = "(رد فارغ من Hermes — تحقق من المزوّد والنموذج)") }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                setReply(generation, replyIndex, "أُوقف الرد.")
+                updateReply { it.copy(text = sb.toString().ifBlank { "أُوقف الرد." }) }
             } catch (e: Exception) {
-                setReply(
-                    generation, replyIndex,
-                    "تعذر الاتصال بـHermes API: ${e.message}. تأكد أن Gateway يعمل وأن مزوّداً مفعّلاً."
-                )
+                updateReply {
+                    it.copy(text = sb.toString().ifBlank {
+                        "تعذر الاتصال بـHermes API: ${e.message}. تأكد أن Gateway يعمل وأن مزوّداً مفعّلاً."
+                    })
+                }
             } finally {
                 if (generation == chatGeneration) {
-                    chatActivity.finishChatActivity()
+                    steps.finishChatActivity()
+                    if (thoughtMs == 0L && firstActivityAt > 0L) {
+                        thoughtMs = SystemClock.elapsedRealtime() - firstActivityAt
+                    }
+                    updateReply { it.copy(steps = steps.toList(), thinkingMs = thoughtMs, done = true) }
                     chatBusy = false
                 }
             }
         }
     }
 
-    /** أزرار «اسأل الوكيل»: فعل حقيقي بدل لافتة إرشادية. */
     fun askAgent(prompt: String): Boolean {
         if (chatBusy) {
             banner = "الوكيل مشغول حالياً — أوقف الرد أو انتظر اكتماله."
@@ -506,18 +491,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun updateProvider(value: String) {
         provider = value
         Prefs.setProvider(appContext, value)
-        reasoningLevel = UiPrefs.reasoning(appContext, providerId(), modelName)
-            ?: reasoningSpec().default
+        reasoningLevel = UiPrefs.reasoning(appContext, providerId(), modelName) ?: reasoningSpec().default
     }
 
     fun updateModel(value: String) {
         modelName = value
         Prefs.setModel(appContext, value)
-        reasoningLevel = UiPrefs.reasoning(appContext, providerId(), value)
-            ?: ReasoningCatalog.specFor(value).default
+        reasoningLevel = UiPrefs.reasoning(appContext, providerId(), value) ?: ReasoningCatalog.specFor(value).default
     }
 
-    // ---------- إجراءات سريعة ----------
     fun startNextJs() {
         if (!installer.isInstalled) { banner = "التثبيت لم يكتمل بعد."; return }
         if (nextProcess?.isAlive == true) {
@@ -587,8 +569,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         banner = "جارٍ إنشاء نسخة احتياطية من ~/.hermes…"
         scope.launch(Dispatchers.IO) {
             try {
-                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
-                    .format(java.util.Date())
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
                 val name = "hermes-backup-$stamp.tgz"
                 val result = runner.runShellCapture(
                     "tar -czf /root/projects/$name -C /root .hermes && ls -lh /root/projects/$name"
@@ -603,7 +584,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
-    // ---------- Terminal ----------
     fun terminalEnsure() {
         TerminalManager.ensureStarted(appContext, terminalSession)
         refreshStatus()
@@ -618,7 +598,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun terminalKey(key: String) = TerminalManager.sendKey(appContext, terminalSession, key)
     fun terminalClear() = TerminalManager.session(terminalSession).lines.clear()
 
-    // ---------- بيانات Hermes ----------
     fun loadHermesData() {
         val gatewayNames = gateways.map { it.name }
         scope.launch(Dispatchers.IO) {
@@ -634,15 +613,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     if (usr.isNotEmpty()) userText = usr
                     if (skillList.isNotEmpty()) {
                         skills.clear()
-                        skills.addAll(skillList.map {
-                            SkillItem(it.name, it.description, it.enabled, it.dir.absolutePath)
-                        })
+                        skills.addAll(skillList.map { SkillItem(it.name, it.description, it.enabled, it.dir.absolutePath) })
                     }
                     if (cron.isNotEmpty()) {
                         cronTasks.clear()
-                        cronTasks.addAll(cron.mapIndexed { i, job ->
-                            CronTask(i + 1, job.name, job.schedule, job.enabled, job.lastRun, job.id)
-                        })
+                        cronTasks.addAll(cron.mapIndexed { i, job -> CronTask(i + 1, job.name, job.schedule, job.enabled, job.lastRun, job.id) })
                     }
                     gateways.forEachIndexed { i, platform ->
                         if (platform.name != "API Server :8642" && i < gatewayStates.size) {
@@ -652,9 +627,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     storageText = if (sizeMb > 0) "حجم Ubuntu وHermes: $sizeMb MB" else ""
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    banner = "تعذر تحميل بيانات Hermes: ${e.message}"
-                }
+                withContext(Dispatchers.Main) { banner = "تعذر تحميل بيانات Hermes: ${e.message}" }
             }
         }
     }
@@ -705,8 +678,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         scope.launch(Dispatchers.IO) {
             val result = try { runner.runShellCapture(cmd) } catch (e: Exception) { null }
             scope.launch {
-                banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() }
-                    ?: "نُفذ أمر Cron: $action"
+                banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() } ?: "نُفذ أمر Cron: $action"
                 loadHermesData()
             }
         }
@@ -716,13 +688,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         if (!installer.isInstalled) { banner = "التثبيت لم يكتمل بعد."; return }
         scope.launch(Dispatchers.IO) {
             val result = try {
-                runner.runShellCapture(
-                    "hermes cron create ${shq(schedule)} ${shq(name)} 2>&1 | tail -5"
-                )
+                runner.runShellCapture("hermes cron create ${shq(schedule)} ${shq(name)} 2>&1 | tail -5")
             } catch (e: Exception) { null }
             scope.launch {
-                banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() }
-                    ?: "أُرسل طلب إنشاء المهمة إلى Hermes Cron"
+                banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() } ?: "أُرسل طلب إنشاء المهمة إلى Hermes Cron"
                 loadHermesData()
             }
         }
@@ -737,7 +706,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         refreshStatus()
     }
 
-    // ---------- الإعدادات ----------
     fun updateBackgroundAlways(v: Boolean) {
         backgroundAlways = v
         Prefs.setBackgroundAlways(appContext, v)
@@ -774,8 +742,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         } catch (_: Exception) {
             try {
                 appContext.startActivity(
-                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             } catch (_: Exception) {
                 banner = "افتح إعدادات البطارية يدوياً واسمح لـHermes بالعمل بالخلفية."
@@ -784,7 +751,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         scope.launch { delay(1500); refreshStatus() }
     }
 
-    // ---------- التحديث ----------
     fun checkForUpdate(silent: Boolean = false) {
         if (updateBusy) return
         updateBusy = true
@@ -799,9 +765,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         "يوجد تحديث: ${info.versionName} (${info.versionCode})" +
                             if (info.notes.isNotBlank()) "\n${info.notes}" else ""
                     } else "التطبيق محدّث. $appVersionText"
-                    if (info != null) {
-                        banner = "يوجد تحديث للتطبيق: ${info.versionName} — يُنزَّل الآن تلقائياً."
-                    }
+                    if (info != null) banner = "يوجد تحديث للتطبيق: ${info.versionName} — يُنزَّل الآن تلقائياً."
                 }
                 if (silent && info != null) {
                     autoDownload = true
@@ -845,9 +809,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     updater.installApk(file)
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    updateStatus = "فشل تنزيل التحديث: ${e.message}"
-                }
+                withContext(Dispatchers.Main) { updateStatus = "فشل تنزيل التحديث: ${e.message}" }
             } finally {
                 withContext(Dispatchers.Main) { updateBusy = false }
             }
@@ -859,8 +821,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         updateBusy = true
         updateStatus = "جارٍ تحديث السكربتات من GitHub…"
         scope.launch(Dispatchers.IO) {
-            val report = try { updater.updateScripts() }
-            catch (e: Exception) { "فشل تحديث السكربتات: ${e.message}" }
+            val report = try { updater.updateScripts() } catch (e: Exception) { "فشل تحديث السكربتات: ${e.message}" }
             withContext(Dispatchers.Main) {
                 updateStatus = report
                 updateBusy = false

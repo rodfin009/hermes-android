@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -98,39 +99,50 @@ fun PreviewInlineCard(
     ) {
         Column {
             Box(Modifier.fillMaxWidth().height(3.dp).background(hermesAccentBrush()))
-            Row(Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically) {
-                HermesIconTile(HermesIcons.PreviewWindow, "معاينة", size = 40.dp, iconSize = 20.dp,
-                    gradient = true, glow = serverAlive)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HermesIconTile(HermesIcons.PreviewWindow, "معاينة", size = 40.dp, iconSize = 20.dp, gradient = true, glow = serverAlive)
                 Spacer(Modifier.width(HermesSpacing.md))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(card.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            card.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
                         Spacer(Modifier.width(HermesSpacing.sm))
                         Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                            Text(":${card.port}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            Text(
+                                ":${card.port}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         StatusDot(if (serverAlive) RunState.RUNNING else RunState.STOPPED)
                         Spacer(Modifier.width(HermesSpacing.xs))
-                        Text(if (serverAlive) "الخادم يعمل داخل Ubuntu — الوكيل جهّزه لك" else "الخادم متوقف حالياً",
+                        Text(
+                            if (serverAlive) "الخادم يعمل داخل Ubuntu" else "الخادم متوقف حالياً",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                HermesIconButton(if (expanded) HermesIcons.Collapse else HermesIcons.Expand,
+                HermesIconButton(
+                    if (expanded) HermesIcons.Collapse else HermesIcons.Expand,
                     if (expanded) "طي المعاينة" else "توسيع المعاينة داخل المحادثة",
-                    onClick = { expanded = !expanded }, containerColor = Color.Transparent)
+                    onClick = { expanded = !expanded }, containerColor = Color.Transparent
+                )
                 HermesIconButton(HermesIcons.Close, "إخفاء بطاقة المعاينة", onDismiss, containerColor = Color.Transparent)
             }
             AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column(Modifier.padding(start = HermesSpacing.md, end = HermesSpacing.md, bottom = HermesSpacing.md)) {
-                    Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(HermesRadius.md))
-                        .background(MaterialTheme.colorScheme.surface)) {
+                    Box(
+                        Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(HermesRadius.md))
+                            .background(MaterialTheme.colorScheme.surface)
+                    ) {
                         AndroidView(
                             factory = { ctx ->
                                 buildWebView(ctx, card.url, { miniError = null }, { }, { miniError = it }, { })
@@ -140,11 +152,12 @@ fun PreviewInlineCard(
                             modifier = Modifier.fillMaxSize()
                         )
                         if (miniError != null) {
-                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
-                                contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    HermesIcon(HermesIcons.Warning, "خطأ", modifier = Modifier.size(24.dp),
-                                        tint = MaterialTheme.semanticColors.warning)
+                                    HermesIcon(HermesIcons.Warning, "خطأ", modifier = Modifier.size(24.dp), tint = MaterialTheme.semanticColors.warning)
                                     Spacer(Modifier.height(HermesSpacing.sm))
                                     Text("الخادم لا يرد بعد", style = MaterialTheme.typography.bodyMedium)
                                     Spacer(Modifier.height(HermesSpacing.sm))
@@ -181,51 +194,64 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
         if (firstReadyCheck) firstReadyCheck = false
         else if (state.previewOpen) { errorMessage = null; webView?.loadUrl(url) }
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = HermesSpacing.lg, end = HermesSpacing.lg,
-            top = HermesSpacing.md, bottom = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(
+                start = HermesSpacing.lg, end = HermesSpacing.lg,
+                top = HermesSpacing.md, bottom = HermesSpacing.sm
+            ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             BackIconButton(onBack)
             Spacer(Modifier.width(HermesSpacing.md))
-            HermesIconTile(HermesIcons.Preview, "المعاينة", size = 40.dp, iconSize = 20.dp,
-                gradient = true, glow = state.previewOpen)
+            HermesIconTile(HermesIcons.Preview, "المعاينة", size = 40.dp, iconSize = 20.dp, gradient = true, glow = state.previewOpen)
             Spacer(Modifier.width(HermesSpacing.md))
             Column(Modifier.weight(1f)) {
                 Text("المعاينة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(state.previewCard?.title ?: "مشروع الوكيل", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    state.previewCard?.title ?: "مشروع الوكيل",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
             }
             Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                Text(":${state.previewPort}", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                Text(
+                    ":${state.previewPort}", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        Surface(
+            shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm)) {
+            modifier = Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm)
+        ) {
             Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                HermesIcon(HermesIcons.Globe, "عنوان المعاينة", modifier = Modifier.size(HermesIconSize.compact),
-                    brush = hermesIconBrush())
+                HermesIcon(HermesIcons.Globe, "عنوان المعاينة", modifier = Modifier.size(HermesIconSize.compact), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(HermesSpacing.sm))
-                Text(url, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace,
+                Text(
+                    url, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "عنوان المعاينة: $url" })
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "عنوان المعاينة: $url" }
+                )
                 StatusDot(if (state.previewOpen) RunState.RUNNING else RunState.STOPPED)
             }
         }
         if (isLoading && progress in 1..99) {
-            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().height(3.dp),
-                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant)
+            LinearProgressIndicator(
+                progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().height(3.dp),
+                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
         } else Spacer(Modifier.height(3.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
-            NavControlButton(HermesIcons.Expand, "رجوع", { webView?.let { if (it.canGoBack()) it.goBack() } },
-                enabled = canGoBack, rotation = if (isRtl) 270f else 90f)
-            NavControlButton(HermesIcons.Expand, "تقدم", { webView?.let { if (it.canGoForward()) it.goForward() } },
-                enabled = canGoForward, rotation = if (isRtl) 90f else 270f)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
+        ) {
+            NavControlButton(HermesIcons.Expand, "رجوع", { webView?.let { if (it.canGoBack()) it.goBack() } }, enabled = canGoBack, rotation = if (isRtl) 270f else 90f)
+            NavControlButton(HermesIcons.Expand, "تقدم", { webView?.let { if (it.canGoForward()) it.goForward() } }, enabled = canGoForward, rotation = if (isRtl) 90f else 270f)
             NavControlButton(HermesIcons.Loading, "تحديث", { errorMessage = null; webView?.reload() })
-            NavControlButton(HermesIcons.Globe, "فتح في المتصفح",
-                { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } })
+            NavControlButton(HermesIcons.Globe, "فتح في المتصفح", { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } })
             Spacer(Modifier.weight(1f))
             if (!state.previewOpen) SecondaryAction("شغّل خادماً") {
                 onAskAgent("شغّل مشروع Next.js على المنفذ 3000 واعرض المعاينة في المحادثة.")
@@ -234,25 +260,29 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
                 factory = { ctx ->
-                    buildWebView(ctx, url,
+                    buildWebView(
+                        ctx, url,
                         { isLoading = true; errorMessage = null },
                         { isLoading = false; webView?.let { canGoBack = it.canGoBack(); canGoForward = it.canGoForward() } },
                         { isLoading = false; errorMessage = it },
-                        { progress = it }).also { webView = it }
+                        { progress = it }
+                    ).also { webView = it }
                 },
                 modifier = Modifier.fillMaxSize()
             )
             if (errorMessage != null) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f)),
-                    contentAlignment = Alignment.Center) {
-                    Column(Modifier.padding(HermesSpacing.xxl), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
+                Box(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        Modifier.padding(HermesSpacing.xxl), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                    ) {
                         HermesIconTile(HermesIcons.Warning, "خطأ", size = 64.dp, iconSize = 32.dp, active = true)
                         Text("تعذّر فتح الصفحة", style = MaterialTheme.typography.titleMedium)
-                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         PrimaryAction("إعادة المحاولة") { errorMessage = null; webView?.loadUrl(url) }
                         SecondaryAction("اطلب من الوكيل إصلاحه") {
                             onAskAgent("المعاينة على $url لا تعمل. افحص الخادم وأصلحه ثم أعد تشغيله.")
@@ -278,8 +308,10 @@ private fun NavControlButton(
         modifier = Modifier.size(HermesIconSize.touchTarget).semantics { contentDescription = label; role = Role.Button }
     ) {
         Box(contentAlignment = Alignment.Center) {
-            HermesIcon(icon, label, modifier = Modifier.size(HermesIconSize.standard).rotate(rotation),
-                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f))
+            HermesIcon(
+                icon, label, modifier = Modifier.size(HermesIconSize.standard).rotate(rotation),
+                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
+            )
         }
     }
 }

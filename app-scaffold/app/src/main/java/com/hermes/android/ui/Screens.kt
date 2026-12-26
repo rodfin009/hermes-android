@@ -2,22 +2,27 @@ package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -76,7 +81,6 @@ internal fun ForwardChevron(modifier: Modifier = Modifier) {
     )
 }
 
-/** حاوية الأيقونة الموحّدة لكل صفوف التنقّل والتبديل. */
 @Composable
 internal fun RowIconBox(@DrawableRes icon: Int, iconDescription: String) {
     HermesIconTile(icon, iconDescription, size = 40.dp, iconSize = 20.dp)
@@ -124,8 +128,7 @@ internal fun IconToggleRow(
         RowIconBox(icon, iconDescription)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(
             checked = checked, onCheckedChange = null, enabled = enabled,
@@ -160,11 +163,13 @@ internal fun IconOutlinedButton(
 @Composable
 fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (String) -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
         ScreenTitle("حالة النظام", "Ubuntu معزول عبر PRoot، وHermes داخله، والخدمة تحرسهما.")
-        SectionCard("الحالة", "كل شيء حقيقي: تثبيت، Gateway، وخدمة خلفية.") {
+        SectionCard("الحالة", "التثبيت وGateway وخدمة الخلفية في لمحة.") {
             StatusLine("Ubuntu 24.04 ARM64", state.ubuntuState)
             StatusLine("Hermes Agent", state.hermesState)
             StatusLine("Gateway + Cron + API", state.gatewayState)
@@ -180,8 +185,9 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
                     androidx.compose.material3.LinearProgressIndicator(
                         progress = { state.installProgress }, modifier = Modifier.fillMaxWidth()
                     )
-                    if (state.installLog.isNotEmpty()) Text(state.installLog,
-                        style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                    if (state.installLog.isNotEmpty()) Text(
+                        state.installLog, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         PrimaryAction(if (state.installing) "جارٍ التثبيت…" else "بدء التثبيت", Modifier.weight(1f)) { state.startInstall() }
                         IconOutlinedButton(HermesIcons.Settings, "الأذونات") { go(Destination.SETTINGS) }
@@ -191,11 +197,15 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
         }
         Text("إجراءات سريعة", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-            QuickAction(HermesIcons.Power,
+            QuickAction(
+                HermesIcons.Power,
                 if (state.gatewayState == RunState.RUNNING) "إيقاف Gateway" else "تشغيل Gateway",
-                "مراسلة + Cron + API", Modifier.weight(1f)) { state.toggleGateway() }
-            QuickAction(HermesIcons.Code, "مشروع Next.js جديد",
-                "إنشاء وتشغيل — المعاينة تظهر في المحادثة", Modifier.weight(1f)) {
+                "مراسلة + Cron + API", Modifier.weight(1f)
+            ) { state.toggleGateway() }
+            QuickAction(
+                HermesIcons.Code, "مشروع Next.js جديد",
+                "إنشاء وتشغيل — المعاينة تظهر في المحادثة", Modifier.weight(1f)
+            ) {
                 state.startNextJs(); go(Destination.PREVIEW)
             }
         }
@@ -210,8 +220,7 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
 
 @Composable
 private fun StatusLine(name: String, runState: RunState) {
-    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = HermesIconSize.touchTarget),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = HermesIconSize.touchTarget), verticalAlignment = Alignment.CenterVertically) {
         StatusDot(runState)
         Spacer(Modifier.width(10.dp))
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -221,25 +230,31 @@ private fun StatusLine(name: String, runState: RunState) {
 
 @Composable
 private fun ProviderSummaryCard(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (String) -> Unit) {
-    SectionCard("المزوّد والنموذج والأدوات",
-        "الإعداد الكامل في شاشة المزوّدين، والتبديل الفوري من خيارات المحادثة (+).") {
+    SectionCard(
+        "المزوّد والنموذج والأدوات",
+        "الإعداد الكامل في شاشة المزوّدين، والتبديل الفوري من زر النموذج أعلى المحادثة."
+    ) {
         IconNavRow(
             icon = HermesIcons.Providers, iconDescription = "أيقونة المزوّدين والنماذج",
             title = state.provider.ifBlank { "لم يُختر مزوّد بعد" },
             subtitle = if (state.modelName.isBlank())
-                "لم يُختر نموذج بعد — اضغط لاختيار مزوّد (41 أصيلاً + Custom)"
+                "لم يُختر نموذج بعد — اضغط لاختيار مزوّد (${hermesProviders.size} متاحاً)"
             else "النموذج: ${state.modelName} · مفاتيح API واكتشاف نماذج"
         ) { go(Destination.PROVIDERS) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         Text("الأدوات المفعّلة", style = MaterialTheme.typography.labelLarge)
-        Text("عرض فقط: تفعيل الأدوات يُضبط في ~/.hermes/config.yaml أو بطلبك من الوكيل في المحادثة.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "عرض فقط: تفعيل الأدوات يُضبط في ~/.hermes/config.yaml أو بطلبك من الوكيل في المحادثة.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         state.toolToggles.forEach { (name, on) ->
             val (icon, description) = toolIcon(name)
             IconToggleRow(icon, description, name, null, on, enabled = false) { }
         }
-        Text("Docker وcomputer-use غير متاحين محلياً بدون Root؛ SSH/Modal/Daytona خيارات بعيدة.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Docker وcomputer-use غير متاحين محلياً بدون Root؛ SSH/Modal/Daytona خيارات بعيدة.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconOutlinedButton(HermesIcons.Info, "نموذج احتياطي", Modifier.weight(1f)) {
                 onAskAgent("اضبط نموذجاً احتياطياً (fallback) في إعدادات Hermes وأخبرني بما اخترت وسببه.")
@@ -265,12 +280,16 @@ fun TerminalScreen(state: HermesUiState) {
     var command by remember { mutableStateOf("") }
     LaunchedEffect(state.terminalSession) { state.terminalEnsure() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ScreenTitle("الطرفية", "bash وhermes داخل Ubuntu. الجلسة تعيش خارج الواجهة.")
-        ChipRow(listOf("جلسة 1", "جلسة 2", "Hermes TUI"),
-            if (state.terminalSession == 3) "Hermes TUI" else "جلسة ${state.terminalSession}") { label ->
+        ChipRow(
+            listOf("جلسة 1", "جلسة 2", "Hermes TUI"),
+            if (state.terminalSession == 3) "Hermes TUI" else "جلسة ${state.terminalSession}"
+        ) { label ->
             state.terminalSession = when (label) {
                 "Hermes TUI" -> 3
                 else -> label.filter { it.isDigit() }.toIntOrNull() ?: 1
@@ -290,12 +309,15 @@ fun TerminalScreen(state: HermesUiState) {
                     .padding(14.dp)
             ) {
                 Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (lines.isEmpty()) Text("جارٍ بدء bash داخل Ubuntu…",
-                        color = Color(0xFFD6E4FF), fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodyMedium)
+                    if (lines.isEmpty()) Text(
+                        "جارٍ بدء bash داخل Ubuntu…",
+                        color = Color(0xFFD6E4FF), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium
+                    )
                     lines.forEach { line ->
-                        Text(line.ifEmpty { " " }, color = Color(0xFFD6E4FF),
-                            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            line.ifEmpty { " " }, color = Color(0xFFD6E4FF),
+                            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium
+                        )
                     }
                 }
             }

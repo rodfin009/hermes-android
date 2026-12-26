@@ -1,0 +1,44 @@
+{
+  "nous-portal": {
+    "file": "nous-portal.png",
+    "source": "favicon nousresearch.com",
+    "url": "https://www.google.com/s2/favicons?domain=nousresearch.com&sz=128",
+    "bytes": 4416
+  },
+  "ramp-router": {
+    "file": "ramp-router.png",
+    "source": "favicon ramp.com (unverified brand match)",
+    "url": "https://www.google.com/s2/favicons?domain=ramp.com&sz=128",
+    "bytes": 2941
+  },
+  "gmi-cloud": {
+    "file": "gmi-cloud.png",
+    "source": "favicon gmicloud.ai",
+    "url": "https://www.google.com/s2/favicons?domain=gmicloud.ai&sz=128",
+    "bytes": 429
+  },
+  "actual-computer": {
+    "file": "actual-computer.jpg",
+    "source": "favicon actual.computer",
+    "url": "https://www.google.com/s2/favicons?domain=actual.computer&sz=128",
+    "bytes": 2330
+  },
+  "kilo-code": {
+    "file": "kilo-code.png",
+    "source": "favicon kilo.ai",
+    "url": "https://www.google.com/s2/favicons?domain=kilo.ai&sz=128",
+    "bytes": 1363
+  },
+  "commandcode": {
+    "file": "commandcode.png",
+    "source": "favicon commandcode.ai",
+    "url": "https://www.google.com/s2/favicons?domain=commandcode.ai&sz=128",
+    "bytes": 709
+  },
+  "custom": {
+    "file": "custom.svg",
+    "source": "generated letter fallback",
+    "url": "",
+    "bytes": 245
+  }
+}

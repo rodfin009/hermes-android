@@ -11,15 +11,16 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
@@ -76,6 +77,10 @@ private fun badgeFor(state: HermesUiState, route: HermesRoute): String? = when (
     else -> null
 }
 
+/**
+ * الدرج الجانبي: تنقّل فقط. لا اسم نموذج مثبّت بالأسفل —
+ * النموذج مكانه الترويسة وورقة الاختيار. كل صف بأيقونة ونص واضح.
+ */
 @Composable
 fun AppDrawerContent(
     state: HermesUiState,
@@ -85,8 +90,7 @@ fun AppDrawerContent(
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
-        state.themeMode = HermesThemeMode.entries
-            .firstOrNull { it.name == Prefs.themeModeName(context) } ?: HermesThemeMode.DARK
+        state.themeMode = HermesThemeMode.entries.firstOrNull { it.name == Prefs.themeModeName(context) } ?: HermesThemeMode.DARK
         state.rtl = Prefs.rtl(context)
         state.storageShared = Prefs.storageShared(context)
     }
@@ -99,22 +103,26 @@ fun AppDrawerContent(
         else list.filter { it.title.contains(query, true) || it.keywords.contains(query, true) }
     val filteredMain = filter(main)
     val filteredSetup = filter(setup)
-
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drawerShape = if (rtl) RoundedCornerShape(topEnd = HermesRadius.drawer, bottomEnd = HermesRadius.drawer)
     else RoundedCornerShape(topStart = HermesRadius.drawer, bottomStart = HermesRadius.drawer)
-
     ModalDrawerSheet(
         modifier = Modifier.fillMaxWidth(HermesLayout.DRAWER_WIDTH_FRACTION),
         drawerShape = drawerShape,
         drawerContainerColor = MaterialTheme.colorScheme.surface
     ) {
-        Column(Modifier.fillMaxHeight()) {
-            Column(Modifier.padding(start = HermesSpacing.xxl, end = HermesSpacing.xxl,
-                top = HermesSpacing.xxxl, bottom = HermesSpacing.sm)) {
+        Column(Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding()) {
+            Column(
+                Modifier.padding(
+                    start = HermesSpacing.xxl, end = HermesSpacing.xxl,
+                    top = HermesSpacing.xl, bottom = HermesSpacing.sm
+                )
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    HermesIconTile(HermesIcons.Bot, "Hermes", size = 48.dp, iconSize = 24.dp,
-                        gradient = true, glow = state.gatewayState == RunState.RUNNING)
+                    HermesIconTile(
+                        HermesIcons.Bot, "Hermes", size = 48.dp, iconSize = 24.dp,
+                        gradient = true, glow = state.gatewayState == RunState.RUNNING
+                    )
                     Spacer(Modifier.width(HermesSpacing.md))
                     Column(Modifier.weight(1f)) {
                         Text("Hermes", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -122,22 +130,30 @@ fun AppDrawerContent(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             StatusDot(state.gatewayState)
                             Spacer(Modifier.width(HermesSpacing.sm))
-                            Text("Gateway ${state.gatewayState.label} · ${state.provider.ifBlank { "بلا مزوّد" }}",
+                            Text(
+                                "Gateway ${state.gatewayState.label} · ${state.provider.ifBlank { "بلا مزوّد" }}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(state.appVersionText, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(
+                            state.appVersionText, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                        )
                     }
-                    HermesIconButton(HermesIcons.NewChat, "محادثة جديدة",
+                    HermesIconButton(
+                        HermesIcons.NewChat, "محادثة جديدة",
                         onClick = { query = ""; onNewChat() },
                         containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary)
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 }
                 Spacer(Modifier.height(HermesSpacing.sm))
-                Text("وكيلك داخل Ubuntu على هاتفك: محادثة ومشاريع ومهام مجدولة تستمر في الخلفية.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "محادثة ومشاريع ومهام مجدولة تعمل في الخلفية داخل Ubuntu.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg)
@@ -146,12 +162,10 @@ fun AppDrawerContent(
                     .padding(start = HermesSpacing.lg, end = HermesSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HermesIcon(HermesIcons.Search, "بحث", modifier = Modifier.size(HermesIconSize.compact),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                HermesIcon(HermesIcons.Search, "بحث", modifier = Modifier.size(HermesIconSize.compact), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(HermesSpacing.sm))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("بحث في الأقسام", style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (query.isEmpty()) Text("بحث في الأقسام", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BasicTextField(
                         value = query, onValueChange = { query = it }, singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -159,17 +173,18 @@ fun AppDrawerContent(
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "بحث في أقسام Hermes" }
                     )
                 }
-                if (query.isNotEmpty()) HermesIconButton(HermesIcons.Close, "مسح البحث",
-                    onClick = { query = "" }, containerColor = Color.Transparent)
+                if (query.isNotEmpty()) HermesIconButton(HermesIcons.Close, "مسح البحث", onClick = { query = "" }, containerColor = Color.Transparent)
             }
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = HermesSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
             ) {
                 if (filteredMain.isEmpty() && filteredSetup.isEmpty()) {
-                    Text("لا نتائج عن «$query»",
+                    Text(
+                        "لا نتائج عن «$query»",
                         modifier = Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 if (filteredMain.isNotEmpty()) {
                     DrawerSectionTitle(if (query.isBlank()) "الأقسام" else "نتائج البحث")
@@ -183,22 +198,7 @@ fun AppDrawerContent(
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { query = ""; onNavigate(entry.route) }
                     }
                 }
-                Spacer(Modifier.height(HermesSpacing.sm))
-            }
-            HorizontalDivider(Modifier.padding(horizontal = HermesSpacing.lg),
-                color = MaterialTheme.colorScheme.surfaceVariant)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-            ) {
-                HermesIcon(HermesIcons.Bot, null, modifier = Modifier.size(HermesIconSize.compact),
-                    brush = hermesIconBrush())
-                Text(state.modelName.ifBlank { "لم يُختر نموذج بعد" },
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(if (state.rtl) "RTL" else "LTR", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(HermesSpacing.md))
             }
         }
     }
@@ -206,9 +206,11 @@ fun AppDrawerContent(
 
 @Composable
 private fun DrawerSectionTitle(text: String) {
-    Text(text, modifier = Modifier.padding(start = HermesSpacing.md, top = HermesSpacing.md, bottom = HermesSpacing.xs),
+    Text(
+        text, modifier = Modifier.padding(start = HermesSpacing.md, top = HermesSpacing.md, bottom = HermesSpacing.xs),
         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable
@@ -224,17 +226,20 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
                 .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            HermesIconTile(entry.icon, entry.title, size = 36.dp, iconSize = 18.dp,
-                active = selected, gradient = selected, glow = selected)
+            HermesIconTile(entry.icon, entry.title, size = 36.dp, iconSize = 18.dp, active = selected)
             Spacer(Modifier.width(HermesSpacing.md))
-            Text(entry.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            Text(
+                entry.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
             if (badge != null) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text(badge, modifier = Modifier.padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.xs),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text(
+                        badge, modifier = Modifier.padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.xs),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 }
             }
         }

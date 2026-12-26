@@ -4,13 +4,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +67,9 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     var newName by remember { mutableStateOf("") }
     var newSchedule by remember { mutableStateOf("كل يوم 09:00") }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
         ScreenTitle("مهام وعمليات", "Cron يعمل ما دامت البوابة والخدمة حيتين، مع إشعار عند الاكتمال.")
@@ -109,16 +116,12 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             OutlinedTextField(
                 value = newName, onValueChange = { newName = it },
                 label = { Text("اسم مهمة جديدة") },
-                leadingIcon = {
-                    HermesIcon(HermesIcons.Add, "أيقونة إضافة مهمة", modifier = Modifier.size(22.dp))
-                },
+                leadingIcon = { HermesIcon(HermesIcons.Add, "أيقونة إضافة مهمة", modifier = Modifier.size(22.dp)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(HermesRadius.md),
                 singleLine = true
             )
-            ChipRow(listOf("كل يوم 09:00", "كل ساعة", "كل اثنين 10:00", "كل 30 دقيقة"), newSchedule) {
-                newSchedule = it
-            }
+            ChipRow(listOf("كل يوم 09:00", "كل ساعة", "كل اثنين 10:00", "كل 30 دقيقة"), newSchedule) { newSchedule = it }
             PrimaryAction("إضافة مهمة", Modifier.fillMaxWidth()) {
                 val cleanName = newName.filter { !it.isISOControl() }.trim()
                 if (cleanName.isNotBlank()) {
@@ -131,16 +134,12 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
         }
         SectionCard("عمليات Ubuntu", "المشرف يبقي عدد العمليات تحت حد قتل أندرويد للعمليات الفرعية.") {
             state.processes.forEachIndexed { index, proc ->
-                Row(
-                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusDot(if (proc.running) RunState.RUNNING else RunState.STOPPED)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(proc.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(proc.detail, style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(proc.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconOutlinedButton(
                         if (proc.running) HermesIcons.Stop else HermesIcons.Play,
@@ -155,8 +154,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
             ) {
                 RowIconBox(HermesIcons.Workflow, "أيقونة الوكلاء الفرعيين")
-                Text("الحد الأقصى المتزامن: ${state.subagentLimit.roundToInt()}",
-                    style = MaterialTheme.typography.bodyLarge)
+                Text("الحد الأقصى المتزامن: ${state.subagentLimit.roundToInt()}", style = MaterialTheme.typography.bodyLarge)
             }
             Slider(
                 value = state.subagentLimit,
@@ -164,8 +162,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 valueRange = 1f..6f,
                 steps = 4,
                 modifier = Modifier.heightIn(min = HermesIconSize.touchTarget).semantics {
-                    contentDescription =
-                        "الحد الأقصى للوكلاء الفرعيين المتزامنين: ${state.subagentLimit.roundToInt()}"
+                    contentDescription = "الحد الأقصى للوكلاء الفرعيين المتزامنين: ${state.subagentLimit.roundToInt()}"
                 }
             )
             IconOutlinedButton(HermesIcons.Bot, "مراقبة الوكلاء") {
@@ -183,13 +180,14 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
         query.isBlank() || it.name.contains(query, true) || it.description.contains(query)
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
         ScreenTitle("المهارات والذاكرة", "Hermes يتعلم مهارات من عمله ويتذكر تفضيلاتك عبر الجلسات.")
         SectionCard("المهارات", "كتالوج مدمج + Hub + إنشاء ذاتي مع Curator.") {
-            SearchField(value = query, onValueChange = { query = it },
-                label = "ابحث في المهارات", clearDescription = "مسح بحث المهارات")
+            SearchField(value = query, onValueChange = { query = it }, label = "ابحث في المهارات", clearDescription = "مسح بحث المهارات")
             if (filtered.isEmpty()) {
                 EmptyState(HermesIcons.Skills, "لا نتائج", "جرّب كلمة أخرى أو امسح البحث.", "مسح البحث") { query = "" }
             }
@@ -233,8 +231,7 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             PrimaryAction("حفظ الذاكرة", Modifier.fillMaxWidth()) { state.saveMemory() }
         }
         SectionCard("بحث الجلسات", "الوكيل يبحث FTS5 في جلساته السابقة ويعرض النتائج في المحادثة.") {
-            SearchField(value = sessionQuery, onValueChange = { sessionQuery = it },
-                label = "ابحث في جلسات سابقة", clearDescription = "مسح بحث الجلسات")
+            SearchField(value = sessionQuery, onValueChange = { sessionQuery = it }, label = "ابحث في جلسات سابقة", clearDescription = "مسح بحث الجلسات")
             PrimaryAction("اسأل Hermes عن الجلسات", Modifier.fillMaxWidth()) {
                 val q = sessionQuery.trim()
                 if (q.isNotEmpty()) {
@@ -277,15 +274,14 @@ internal fun SearchField(
 @Composable
 fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HermesSpacing.screen),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
         ScreenTitle("بوابات مراسلة", "عملية Gateway واحدة تخدم كل المنصات، والذاكرة واحدة أينما كلمته.")
         SectionCard("حالة Gateway", "يعمل داخل Ubuntu وتحرسه خدمة الخلفية؛ بدونه تتوقف Cron والمراسلة.") {
-            Row(
-                Modifier.fillMaxWidth().defaultMinSize(minHeight = HermesIconSize.touchTarget),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = HermesIconSize.touchTarget), verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(state.gatewayState)
                 Spacer(Modifier.width(10.dp))
                 Text("Gateway", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -299,8 +295,7 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
         SectionCard("المنصات", "«بعيد» يعني حساباً/خدمة خارجية، و«مشروط» يحتاج إعداداً إضافياً.") {
             Text(
                 "الحالة من تهيئة Gateway الحقيقية. لإعداد منصة اطلبها من الوكيل، ثم أعد تشغيل Gateway لتظهر مفعّلة.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             state.gateways.forEach { platform ->
                 Row(
@@ -318,16 +313,14 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(platform.name, style = MaterialTheme.typography.bodyLarge)
                         Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Text(platform.tag,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                platform.tag, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     Switch(
-                        checked = platform.enabled,
-                        onCheckedChange = null,
-                        enabled = false,
+                        checked = platform.enabled, onCheckedChange = null, enabled = false,
                         colors = SwitchDefaults.colors(
                             checkedTrackColor = MaterialTheme.colorScheme.primary,
                             checkedThumbColor = MaterialTheme.colorScheme.onPrimary,

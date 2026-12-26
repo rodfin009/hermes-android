@@ -15,8 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -25,11 +23,9 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as LucideR
 
 /**
- * أيقونات Hermes — مصدر واحد + معالجة بصرية موحّدة:
- * - تدرّج لوني حقيقي داخل الأيقونة عبر SrcIn (brush) بدل اللون المسطح.
- * - هالة ناعمة (glow) للحالات الحية.
- * - حاوية squircle متدرّجة (HermesIconTile) بحجم بصري ثابت عبر التطبيق.
- * كل الموارد Lucide drawable؛ R8 يحذف غير المستعمل.
+ * أيقونات Hermes — مصدر Lucide واحد، تلوين صلب فقط.
+ * لا BlendMode ولا SrcIn: كانت تصبغ كامل حدود الأيقونة فوق خلفية الحاوية
+ * فتظهر مربعات بنفسجية فارغة. الحاوية المتدرّجة (HermesIconTile) تحمل الهوية.
  */
 object HermesIcons {
     @DrawableRes val Menu: Int = LucideR.drawable.lucide_ic_menu
@@ -99,60 +95,20 @@ object HermesIcons {
     @DrawableRes val Error: Int = LucideR.drawable.lucide_ic_circle_alert
 }
 
-/** تدرّج الهوية للأيقونات النشطة: نيلي→بنفسجي (يتبع لون التمييز المختار). */
-@Composable
-fun hermesIconBrush(): Brush {
-    val c = MaterialTheme.colorScheme
-    return Brush.linearGradient(listOf(c.primary, c.tertiary))
-}
-
-/**
- * يرسم أيقونة Lucide بمعالجة Hermes:
- * [brush] يلوّن الأيقونة بتدرّج حقيقي عبر SrcIn، و[glow] هالة radial خلفها.
- * بدون معاملات جديدة = سلوك اللون الصلب السابق (توافق كامل).
- */
+/** أيقونة Lucide بلون صلب — بلا فرش ولا مزج. */
 @Composable
 fun HermesIcon(
     @DrawableRes icon: Int,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
-    brush: Brush? = null,
-    glow: Color? = null
+    tint: Color = LocalContentColor.current
 ) {
-    var m = modifier
-    if (glow != null) {
-        m = m.drawBehind {
-            val r = size.minDimension * 0.95f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(glow.copy(alpha = 0.38f), Color.Transparent),
-                    center = center, radius = r
-                ),
-                radius = r, center = center
-            )
-        }
-    }
-    if (brush != null) {
-        m = m.drawWithCache {
-            onDrawWithContent {
-                drawContent()
-                drawRect(brush = brush, blendMode = BlendMode.SrcIn)
-            }
-        }
-    }
-    Icon(
-        painter = painterResource(icon),
-        contentDescription = contentDescription,
-        modifier = m,
-        tint = if (brush != null) Color.White else tint
-    )
+    Icon(painter = painterResource(icon), contentDescription = contentDescription, modifier = modifier, tint = tint)
 }
 
 /**
- * حاوية الأيقونة الموحّدة: squircle متدرّج + حدود ناعمة + هالة عند النشاط.
- * gradient=true حاوية بهوية كاملة (أيقونة بيضاء)، وإلا حاوية هادئة
- * وأيقونة متدرّجة عند active أو صلبة بلون المحتوى.
+ * حاوية الأيقونة الموحّدة: squircle + حدود ناعمة + هالة داخلية عند النشاط.
+ * gradient=true حاوية هوية بأيقونة بيضاء، وإلا حاوية هادئة بأيقونة primary.
  */
 @Composable
 fun HermesIconTile(
@@ -175,12 +131,11 @@ fun HermesIconTile(
     }
     val border = BorderStroke(
         1.dp,
-        if (active || gradient) c.primary.copy(alpha = 0.45f)
-        else c.outlineVariant.copy(alpha = 0.6f)
+        if (active || gradient) c.primary.copy(alpha = 0.45f) else c.outlineVariant.copy(alpha = 0.6f)
     )
     val iconTint = when {
         gradient -> Color.White
-        active -> null
+        active -> c.primary
         else -> c.onSurfaceVariant
     }
     val glowColor = if (glow || active) c.primary else null
@@ -192,7 +147,7 @@ fun HermesIconTile(
                         val r = size.toPx() * 0.85f
                         drawCircle(
                             brush = Brush.radialGradient(
-                                listOf(glowColor.copy(alpha = 0.30f), Color.Transparent),
+                                listOf(glowColor.copy(alpha = 0.22f), Color.Transparent),
                                 center = center, radius = r
                             ),
                             radius = r, center = center
@@ -201,19 +156,11 @@ fun HermesIconTile(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            HermesIcon(
-                icon, contentDescription,
-                modifier = Modifier.size(iconSize),
-                tint = iconTint ?: c.primary,
-                brush = if (iconTint == null) hermesIconBrush() else null
-            )
+            HermesIcon(icon, contentDescription, modifier = Modifier.size(iconSize), tint = iconTint)
         }
     }
     if (onClick != null) {
-        Surface(
-            onClick = onClick, shape = shape, color = Color.Transparent,
-            border = border, modifier = modifier
-        ) { core() }
+        Surface(onClick = onClick, shape = shape, color = Color.Transparent, border = border, modifier = modifier) { core() }
     } else {
         Surface(shape = shape, color = Color.Transparent, border = border, modifier = modifier) { core() }
     }
