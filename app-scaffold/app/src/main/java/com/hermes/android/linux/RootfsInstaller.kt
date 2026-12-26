@@ -8,6 +8,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -36,7 +38,16 @@ class RootfsInstaller(private val context: Context) {
         data class Failed(val reason: String) : Progress
     }
 
-    suspend fun install(onProgress: (Progress) -> Unit) = withContext(Dispatchers.IO) {
+    // حارس على مستوى العملية: إعادة إنشاء الواجهة أثناء التثبيت تنشئ
+    // HermesUiState جديداً فيبدأ تثبيتاً ثانياً متزامناً يتصارع على قفل
+    // apt ("Unable to lock directory /var/lib/apt/lists/"). الـMutex يجعل
+    // الثاني ينتظر، ثم يرى isInstalled فينتهي بـDone دون عمل مكرر.
+    suspend fun install(onProgress: (Progress) -> Unit) = installMutex.withLock {
+        installLocked(onProgress)
+    }
+
+    private suspend fun installLocked(onProgress: (Progress) -> Unit) =
+        withContext(Dispatchers.IO) {
         val runner = ProotRunner(context)
         try {
             runner.ensureDirs()
@@ -193,6 +204,8 @@ class RootfsInstaller(private val context: Context) {
     }
 
     companion object {
+
+        private val installMutex = Mutex()
 
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")

@@ -12,6 +12,7 @@ export PATH="$HOME/.local/bin:$HOME/.hermes/bin:/usr/local/bin:$PATH"
 
 # Prerequisites: Node (Hermes PM) needs libatomic.so.1; installer needs
 # curl + CA certs + git. Install unconditionally (apt is a no-op if present).
+mkdir -p /var/lib/apt/lists/partial /var/cache/apt/archives/partial
 apt-get -o DPkg::Lock::Timeout=600 update
 apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends libatomic1 curl ca-certificates git
 

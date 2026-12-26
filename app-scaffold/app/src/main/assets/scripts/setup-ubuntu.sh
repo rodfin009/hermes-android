@@ -5,6 +5,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 export HOME="${HOME:-/root}"
 
+mkdir -p /var/lib/apt/lists/partial /var/cache/apt/archives/partial
 apt-get -o DPkg::Lock::Timeout=600 update
 apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends \
   ca-certificates curl wget git unzip xz-utils gnupg \
