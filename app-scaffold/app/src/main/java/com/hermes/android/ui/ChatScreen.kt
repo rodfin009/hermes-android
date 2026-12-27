@@ -268,7 +268,7 @@ fun ChatScreen(
 
 /**
  * تخطيط عمودي: القائمة تأخذ الوزن والمؤلِّف ملتصق أسفلها مباشرة.
- * شريحة التفكير الآن داخل صندوق المؤلِّف نفسه — لا صف يتيم فوقه.
+ * شريحة التفكير الآن أيقونة دائرية صغيرة داخل صندوق المؤلِّف — لا صف يتيم فوقه.
  */
 @Composable
 fun ChatPanel(
@@ -390,9 +390,9 @@ private fun suggestionIcon(s: String): Int = when {
 }
 
 /**
- * ترحيب مدمج على طريقة ChatGPT: شعار Hermes + سطر واحد + اقتراحات خفيفة.
- * لا جملة تمهيدية، لا سطر معلومات، لا بطاقات ضخمة. الكتلة متمركزة عمودياً
- * وأفقياً في المساحة المتاحة فعلياً (verticalScroll يضمن عدم القص مع الكيبورد).
+ * ترحيب مدمج على طريقة ChatGPT: شعار Hermes + سطر واحد + شبكة اقتراحات
+ * متساوية العرض (2×2) بارتفاع موحّد — لا بطاقات عشوائية العرض.
+ * الكتلة متمركزة عمودياً وأفقياً في المساحة المتاحة فعلياً.
  */
 @Composable
 private fun WelcomeEmpty(
@@ -427,36 +427,57 @@ private fun WelcomeEmpty(
                 Appear(140 + rowIndex * 60) {
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        row.forEachIndexed { colIndex, s ->
-                            val tint = accentTints[(rowIndex * 2 + colIndex) % accentTints.size]
-                            Surface(
-                                onClick = { onPick(s) },
-                                enabled = enabled,
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                                modifier = Modifier.heightIn(min = 36.dp)
-                                    .semantics { contentDescription = s; role = Role.Button }
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    HermesIcon(suggestionIcon(s), null, modifier = Modifier.size(14.dp), tint = tint)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        s, style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                        val first = row.getOrNull(0)
+                        val second = row.getOrNull(1)
+                        if (first != null) {
+                            SuggestionCell(
+                                first, accentTints[(rowIndex * 2) % accentTints.size],
+                                enabled, onPick, Modifier.weight(1f)
+                            )
+                        }
+                        if (second != null) {
+                            SuggestionCell(
+                                second, accentTints[(rowIndex * 2 + 1) % accentTints.size],
+                                enabled, onPick, Modifier.weight(1f)
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** خلية اقتراح موحّدة الارتفاع والعرض — المحتوى متمركز أفقياً داخلها. */
+@Composable
+private fun SuggestionCell(
+    s: String, tint: Color, enabled: Boolean,
+    onPick: (String) -> Unit, modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = { onPick(s) },
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = modifier.height(44.dp)
+            .semantics { contentDescription = s; role = Role.Button }
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+        ) {
+            HermesIcon(suggestionIcon(s), null, modifier = Modifier.size(14.dp), tint = tint)
+            Text(
+                s, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -486,8 +507,9 @@ private fun WelcomeLogo() {
 }
 
 /**
- * المؤلِّف المدمج: صندوق واحد بصف واحد — إرفاق (+)، شريحة التفكير (عند دعم
- * النموذج لها)، حقل نص ينمو حتى 5 أسطر، زر إرسال/إيقاف. لا صف منفصل فوق الصندوق.
+ * المؤلِّف المدمج والنحيف: صندوق واحد بصف واحد — إرفاق (+)، شريحة تفكير
+ * دائرية أيقونية فقط (بلا نص يزاحم الحقل)، حقل نص ينمو حتى 5 أسطر،
+ * زر إرسال دائري واضح عند وجود نص وخافت عند الفراغ. لا صف منفصل فوق الصندوق.
  */
 @Composable
 private fun ChatInputBar(
@@ -497,14 +519,14 @@ private fun ChatInputBar(
     var input by rememberSaveable { mutableStateOf("") }
     fun submit() { val t = input.trim(); if (t.isNotEmpty() && !busy) { onSend(t); input = "" } }
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         shadowElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp)
     ) {
         Row(
-            Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+            Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             HermesIconButton(
@@ -518,40 +540,30 @@ private fun ChatInputBar(
                 Surface(
                     onClick = onReasoningClick,
                     shape = CircleShape,
-                    color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     else MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(
                         1.dp,
-                        if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                     ),
-                    modifier = Modifier.align(Alignment.Bottom).padding(bottom = 4.dp, end = 2.dp)
-                        .heightIn(min = 32.dp)
+                    modifier = Modifier.align(Alignment.Bottom).padding(bottom = 5.dp, end = 2.dp)
+                        .size(30.dp)
                         .semantics {
                             contentDescription = "مستوى التفكير: $reasoningLabel — اضغط للتبديل"
                             role = Role.Button
                         }
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         HermesIcon(
-                            HermesIcons.Thinking, null, modifier = Modifier.size(13.dp),
+                            HermesIcons.Thinking, null, modifier = Modifier.size(15.dp),
                             tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            reasoningLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
                         )
                     }
                 }
             }
             Box(
-                Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+                Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (input.isEmpty()) Text(
@@ -614,8 +626,8 @@ private fun SendStopButton(busy: Boolean, canSend: Boolean, onSend: () -> Unit, 
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
                 )
             ) { HermesIcon(HermesIcons.SendUp, "إرسال", modifier = Modifier.size(18.dp)) }
         }

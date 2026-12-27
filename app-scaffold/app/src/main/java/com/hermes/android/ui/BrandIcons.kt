@@ -70,16 +70,12 @@ private val LogoTile = Color(0xFF14171F)
 private val NvidiaGreen = Color(0xFF76B900)
 
 /**
- * أصول ثبت فسادها — بديلها حرف بلون العلامة حتى يُستبدل الملف بأصل صحيح:
- *  - nous-portal: صورة شخص بدل شعار Nous.
- *  - anthropic: نص "AI" بدل شعار Claude.
- *  - zai / z-ai: بقعة لونية بدل شعار z.ai.
- *  - fireworks: أصل غير صالح.
- * الاستبدال: ضع الملف الصحيح في assets/provider-logos/ (المسار في logos.json)
- * ثم احذف المعرّف من هنا — الأصل يفوز تلقائياً بلا أي تعديل آخر.
- * "nvidia" أُزيل عمداً: أصله صحيح ويُعرض الآن.
+ * أصول ثبت فسادها — بديلها حرف/علامة بلون العلامة حتى يُستبدل الملف بأصل صحيح:
+ *  - nous-portal: صورة شخص بدل شعار Nous (حرف N مقصود، لا أيقونة عامة).
+ * أُزيل fireworks و zai/z-ai و anthropic من الحجر بعد فحص الملفات نفسها:
+ * أصولها صالحة (lobehub MIT و simple-icons) وتُعرض الآن بشعاراتها الأصلية.
  */
-private val BAD_ASSET_IDS = setOf("nous-portal", "anthropic", "zai", "z-ai", "fireworks")
+private val BAD_ASSET_IDS = setOf("nous-portal")
 
 fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
     val white = Color(0xFFEDEFF5)
@@ -302,8 +298,10 @@ private fun loadLogo(context: android.content.Context, providerId: String, displ
                     val d = svgAttr(tag, "d") ?: return@forEach
                     val styleFill = Regex("""fill\s*:\s*([^;"}']+)""").find(tag)?.groupValues?.get(1)
                     val fill = svgAttr(tag, "fill") ?: styleFill ?: svgFill
+                    val normalizedFill = fill?.trim()?.lowercase()
+                    if (normalizedFill == "none" || normalizedFill == "transparent") return@forEach
                     val path = PathParser().parsePathString(d).toPath()
-                    if (tag.contains("evenodd")) path.fillType = PathFillType.EvenOdd
+                    if (tag.contains("evenodd", ignoreCase = true)) path.fillType = PathFillType.EvenOdd
                     paths.add(LogoPath(path, parseSvgColor(fill)))
                 }
             if (paths.isEmpty()) return@runCatching null

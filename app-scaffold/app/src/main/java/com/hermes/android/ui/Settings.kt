@@ -176,11 +176,6 @@ fun SettingsScreen(
                         ) { applyTheme(3) }
                     }
                 }
-                Text(
-                    "الافتراضي «حبر الليل» الداكن. «حسب النظام» يتبدّل مع نظام الجهاز. يُحفظ اختيارك.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
                     Text(
                         "لون التمييز",
@@ -192,7 +187,7 @@ fun SettingsScreen(
             }
         }
 
-        PlainSection("Hermes") {
+        PlainSection("تطبيق Hermes") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
                 SettingsNavCard(
                     HermesIcons.Providers,
@@ -404,18 +399,12 @@ private fun OnboardingCard() {
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Spacer(Modifier.width(HermesSpacing.md))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "البدء السريع",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "ثلاث خطوات للتهيئة الأولى",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    "البدء السريع",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
                 HermesIcon(
                     HermesIcons.Expand,
                     null,

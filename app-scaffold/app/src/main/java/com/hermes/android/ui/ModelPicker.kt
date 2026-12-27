@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/ModelPicker.kt =====
 package com.hermes.android.ui
 
 import androidx.compose.foundation.BorderStroke
@@ -8,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -66,7 +66,7 @@ import com.hermes.android.data.ProviderConfigStore
  * ورقة النموذج: اكتشاف تلقائي فعلي لنماذج المزوّد المحدد بالمفتاح المحفوظ
  * (يُقرأ من .env للترويسة فقط ولا يظهر)، بحث عصري واحد بالأعلى يعمل أيضاً
  * كإدخال يدوي («استخدام …»)، هوية المزوّد مرة واحدة فقط، بلا زر «تم» يتيم،
- * وحالة فراغ مضغوطة لا تترك نصف الورقة أسود.
+ * وحالة فراغ مدمجة بسطر واحد — لا بطاقة ضخمة نصفها فارغ.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -85,7 +85,6 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     var hasKey by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
     val store = remember { ProviderConfigStore(context) }
-
     LaunchedEffect(provider.id, refreshTick) {
         hasKey = store.hasSavedKey(provider.envKey)
         models = UiPrefs.discovered(context, provider.id)
@@ -105,7 +104,6 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
             fetching = false
         }
     }
-
     val filteredModels = remember(models, query) {
         models.filter { query.isBlank() || it.contains(query, true) }
     }
@@ -126,7 +124,6 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
         provider.defaultBaseUrl == null -> "اكتب اسم النموذج في البحث بالأعلى ثم اضغط «استخدام»."
         else -> "لا نماذج محفوظة بعد — اكتب اسم النموذج بالأعلى أو حدّث القائمة."
     }
-
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -325,37 +322,40 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                         }
                     }
                     if (!fetching && filteredModels.isEmpty() && !offerManual) {
+                        // حالة فراغ مدمجة: سطر واحد أنيق — أيقونة + رسالة + إجراء،
+                        // بلا عنوان «لا نماذج بعد» المكرر ولا بطاقة نصفها فارغ.
                         item(key = "empty") {
                             Surface(
-                                shape = RoundedCornerShape(HermesRadius.lg),
+                                shape = RoundedCornerShape(HermesRadius.md),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(
-                                    Modifier.padding(HermesSpacing.md),
-                                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                                Row(
+                                    Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        HermesIcon(HermesIcons.Info, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                                        Spacer(Modifier.width(HermesSpacing.sm))
-                                        Text(
-                                            "لا نماذج بعد",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
+                                    HermesIcon(HermesIcons.Info, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(HermesSpacing.sm))
                                     Text(
                                         emptyMessage,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                                        if (needsKey) {
-                                            SecondaryAction("إضافة مفتاح API") { onOpenProviders() }
-                                        } else if (provider.defaultBaseUrl != null) {
-                                            SecondaryAction("إعادة المحاولة") { refreshTick++ }
-                                        }
+                                    if (needsKey) {
+                                        TextButton(
+                                            onClick = { onOpenProviders() },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier.heightIn(min = 36.dp)
+                                        ) { Text("إضافة مفتاح API", style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+                                    } else if (provider.defaultBaseUrl != null) {
+                                        TextButton(
+                                            onClick = { refreshTick++ },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier.heightIn(min = 36.dp)
+                                        ) { Text("إعادة المحاولة", style = MaterialTheme.typography.labelMedium, maxLines = 1) }
                                     }
                                 }
                             }
@@ -513,6 +513,45 @@ fun ChatOptionsSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.weight(1f), onOpenSkills)
                 OptionAction(HermesIcons.System, "حالة النظام", Modifier.weight(1f), onOpenSystem)
+            }
+            Spacer(Modifier.height(HermesSpacing.md))
+            // سطر Gateway المدمج: التحكم الوحيد به انتقل هنا من الدرج،
+            // بجانب «حالة النظام» — نقطة + تسمية + إجراء، بلا تكرار في الدرج.
+            Surface(
+                shape = RoundedCornerShape(HermesRadius.md),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.xs)
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusDot(state.gatewayState)
+                    Spacer(Modifier.width(HermesSpacing.sm))
+                    Text(
+                        "Gateway · ${state.gatewayState.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    val running = state.gatewayState == RunState.RUNNING || state.gatewayState == RunState.STARTING
+                    TextButton(
+                        onClick = { state.toggleGateway() },
+                        modifier = Modifier.heightIn(min = 36.dp).semantics {
+                            contentDescription = if (running) "إيقاف Gateway" else "تشغيل Gateway"
+                        }
+                    ) {
+                        Text(
+                            if (running) "إيقاف" else "تشغيل",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (running) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(HermesSpacing.xxl))
         }

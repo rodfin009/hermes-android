@@ -83,31 +83,9 @@ private fun HermesProvider.matchesCurrent(current: String): Boolean {
         (id.equals(prefix, ignoreCase = true) || displayName.equals(prefix, ignoreCase = true))
 }
 
-/**
- * المزوّدون الذين كانوا يسقطون إلى حرف لاتيني بلا لوغو حقيقي.
- * نعرض لهم أيقونة محايدة بدل N/F/Z.
- */
-private fun HermesProvider.needsNeutralMark(): Boolean {
-    val n = displayName.lowercase()
-    return n.contains("nous") ||
-        n.contains("fireworks") ||
-        n.contains("z.ai") ||
-        n.contains("glm")
-}
-
 @Composable
 private fun ProviderMark(provider: HermesProvider, selected: Boolean) {
-    if (provider.needsNeutralMark()) {
-        HermesIconTile(
-            HermesIcons.Providers,
-            null,
-            size = 40.dp,
-            iconSize = 20.dp,
-            active = selected
-        )
-    } else {
-        ProviderLogo(provider.id, provider.displayName, size = 40.dp)
-    }
+    ProviderLogo(provider.id, provider.displayName, size = 40.dp)
 }
 
 @Composable
@@ -184,6 +162,11 @@ private fun ProvidersList(
     onSelect: (HermesProvider) -> Unit,
     onBack: () -> Unit
 ) {
+    val ordered = remember(providers, currentProvider) {
+        providers.sortedWith(
+            compareByDescending<HermesProvider> { it.matchesCurrent(currentProvider) }
+        )
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -279,7 +262,7 @@ private fun ProvidersList(
                 ),
                 verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
             ) {
-                items(providers, key = { it.id }) { provider ->
+                items(ordered, key = { it.id }) { provider ->
                     ProviderListRow(
                         provider = provider,
                         selected = provider.matchesCurrent(currentProvider),
@@ -294,8 +277,7 @@ private fun ProvidersList(
 
 /**
  * صف نظيف: شعار/أيقونة + اسم + شارة مصادقة واحدة فقط.
- * لا وصف مقتطع، ولا تكرار «مفتاح API» شارة ووصفاً.
- * «الحالي» = حدود مميزة + ✓، و«محفوظ» = قفل صغير.
+ * «الحالي» = حدود مميزة + نص «الحالي»، و«محفوظ» = قفل صغير.
  */
 @Composable
 private fun ProviderListRow(
@@ -349,11 +331,12 @@ private fun ProviderListRow(
                 )
                 if (selected) {
                     Spacer(Modifier.width(HermesSpacing.xs))
-                    HermesIcon(
-                        HermesIcons.Check,
-                        "المزوّد الحالي",
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                    Text(
+                        "الحالي",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
                 if (hasSavedKey) {

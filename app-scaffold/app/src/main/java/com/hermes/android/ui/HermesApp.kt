@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -418,11 +420,12 @@ fun HermesApp() {
 }
 
 /**
- * ترويسة خفيفة بصف واحد:
- *  - المحادثة: زر القائمة + اسم النموذج القصير قابل للنقر في المنتصف،
- *    مع شعار المزوّد صغيراً بجانب الاسم ونقطة حالة فقط — بلا حبة عملاقة،
- *    بلا سطر "مزوّد · Gateway متوقف"، والنص الكامل متاح لقارئ الشاشة.
- *  - الشاشات الفرعية: زر القائمة + عنوان القسم فقط — لا أثر للنموذج إطلاقاً.
+ * ترويسة نحيفة بصف واحد (44dp) بمحاذاة طبيعية للبداية:
+ *  - المحادثة: زر القائمة ثم اسم النموذج القصير قابل للنقر بجانبه مباشرة —
+ *    بلا شعار مزوّد مشوّه، بلا نقطة حالة رمادية بلا معنى؛ أثناء الرد يظهر
+ *    مؤشر دوران صغير بدلاً من السهم (حالة ذات معنى). النص الكامل لقارئ الشاشة.
+ *  - الشاشات الفرعية: زر القائمة فقط — عنوان القسم يعيش في جسم الشاشة،
+ *    لا عنوان مكرر في الترويسة، ولا فراغ علوي زائد.
  */
 @Composable
 private fun HermesHeader(
@@ -439,17 +442,21 @@ private fun HermesHeader(
         state.gatewayState == RunState.NOT_INSTALLED -> "غير مثبّت بعد"
         else -> "Gateway متوقف"
     }
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .height(44.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         HermesIconButton(
             HermesIcons.Menu,
             "القائمة الجانبية",
             onMenu,
-            modifier = Modifier.align(Alignment.CenterStart)
+            modifier = Modifier.size(40.dp),
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (route == HermesRoute.CHAT) {
             val shortName = state.modelName.substringAfterLast('/').ifBlank { "اختر نموذجاً" }
@@ -458,9 +465,8 @@ private fun HermesHeader(
                 shape = CircleShape,
                 color = Color.Transparent,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .widthIn(max = 240.dp)
-                    .defaultMinSize(minHeight = 44.dp)
+                    .widthIn(max = 260.dp)
+                    .defaultMinSize(minHeight = 40.dp)
                     .semantics {
                         contentDescription =
                             "النموذج الحالي: ${state.modelName.ifBlank { "غير محدد" }} — $statusText — اضغط لاختيار نموذج"
@@ -468,15 +474,10 @@ private fun HermesHeader(
                     }
             ) {
                 Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ProviderLogo(
-                        providerId = state.providerId(),
-                        displayName = state.provider,
-                        size = 18.dp
-                    )
                     Text(
                         shortName,
                         style = MaterialTheme.typography.titleMedium,
@@ -485,27 +486,22 @@ private fun HermesHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    StatusDot(
-                        if (state.chatBusy) RunState.STARTING
-                        else state.gatewayState
-                    )
-                    HermesIcon(
-                        HermesIcons.Expand,
-                        null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (state.chatBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        HermesIcon(
+                            HermesIcons.Expand,
+                            null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-        } else {
-            Text(
-                route.labelAr(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp)
-            )
         }
     }
 }

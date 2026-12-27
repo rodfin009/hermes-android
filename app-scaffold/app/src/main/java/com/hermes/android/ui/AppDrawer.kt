@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -197,10 +196,10 @@ private fun messageCountLabel(n: Int): String = when {
 }
 
 /**
- * الدرج: هوية Hermes الخاصة (لا شعار مزوّد)، تنقّل، وجلسات أخيرة.
- * قسم الجلسات يظهر فقط عند وجود جلسات — لا جملة "لا جلسات محفوظة بعد".
- * أسفل الدرج سطر تحكم رفيع واحد بـ Gateway (نقطة + تسمية + إجراء) بدلاً من
- * البطاقة المكررة؛ الترويسة تعرض نقطة حالة صامتة فقط، وهذا السطر هو التحكم.
+ * الدرج النظيف: هوية Hermes فقط (بلا اسم مزوّد مكرر تحتها)، تنقّل،
+ * ثم الجلسات الأخيرة تملأ المساحة المتبقية (حتى 6 جلسات).
+ * لا سطر Gateway هنا — التحكم به انتقل إلى «خيارات المحادثة» حيث يعيش
+ * بجانب حالة النظام، فلا فراغ ميت أسفل الدرج ولا تكرار بصري.
  */
 @Composable
 fun AppDrawerContent(
@@ -231,15 +230,7 @@ fun AppDrawerContent(
             ) {
                 HermesMark(size = 40.dp)
                 Spacer(Modifier.width(HermesSpacing.md))
-                Column(Modifier.weight(1f)) {
-                    Text("Hermes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        state.provider.ifBlank { "بلا مزوّد بعد" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text("Hermes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             // زر مدمج محيطي: واضح أنه إجراء، بلا كتلة لونية تطغى على التنقل.
             Surface(
@@ -283,7 +274,7 @@ fun AppDrawerContent(
                 if (recentSessions.isNotEmpty()) {
                     Spacer(Modifier.height(HermesSpacing.sm))
                     DrawerSectionTitle("الجلسات الأخيرة")
-                    recentSessions.take(4).forEach { session ->
+                    recentSessions.take(6).forEach { session ->
                         RecentSessionRow(
                             session = session,
                             isCurrent = session.id == currentSessionId,
@@ -301,38 +292,6 @@ fun AppDrawerContent(
                 }
                 Spacer(Modifier.height(HermesSpacing.md))
             }
-            // سطر Gateway الرفيع: التحكم الوحيد المرئي — بلا بطاقة ولا تكرار بصري.
-            Row(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = HermesSpacing.xl)
-                    .defaultMinSize(minHeight = 40.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusDot(state.gatewayState)
-                Spacer(Modifier.width(HermesSpacing.sm))
-                Text(
-                    "Gateway · ${state.gatewayState.label}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                val running = state.gatewayState == RunState.RUNNING || state.gatewayState == RunState.STARTING
-                TextButton(
-                    onClick = { state.toggleGateway() },
-                    modifier = Modifier.defaultMinSize(minHeight = 36.dp).semantics {
-                        contentDescription = if (running) "إيقاف Gateway" else "تشغيل Gateway"
-                    }
-                ) {
-                    Text(
-                        if (running) "إيقاف" else "تشغيل",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (running) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(Modifier.height(HermesSpacing.sm))
         }
     }
 }
