@@ -2,6 +2,7 @@ package com.hermes.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,8 +41,34 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+@Composable
+private fun SimpleScreenTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
+/** قسم بسيط بلا بطاقة داخل بطاقة، وبلا شريط بنفسجي وبلا وصف شرحي افتراضي. */
+@Composable
+private fun PlainSection(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        content()
+    }
+}
 
 @Composable
 fun MoreScreen(
@@ -87,9 +114,9 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        ScreenTitle("المهام", "أعمال تعمل تلقائياً في الخلفية ويصلك إشعار عند اكتمالها.")
+        SimpleScreenTitle("المهام")
 
-        SectionCard("المهام المجدولة") {
+        PlainSection("المهام المجدولة") {
             if (state.cronTasks.isEmpty()) {
                 EmptyState(
                     HermesIcons.Cron,
@@ -136,7 +163,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             }
         }
 
-        SectionCard("مهمة جديدة") {
+        PlainSection("مهمة جديدة") {
             OutlinedTextField(
                 value = newName,
                 onValueChange = {
@@ -162,7 +189,6 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 )
             }
 
-            // شبكة 2×2 بدل LazyRow: كل خيارات الجدولة ظاهرة بلا قصّ أو تمرير أفقي.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 scheduleOptions.chunked(2).forEach { rowOptions ->
                     Row(
@@ -188,7 +214,6 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 }
             }
 
-            // زر مفعّل دائماً بصرياً؛ التحقق يظهر خطأً نصياً بدل زر باهت لا يُقرأ كزر.
             PrimaryAction("إضافة مهمة", Modifier.fillMaxWidth()) {
                 val cleanName = newName.filter { !it.isISOControl() }.trim()
                 if (cleanName.isBlank()) {
@@ -205,10 +230,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             }
         }
 
-        SectionCard(
-            "الوكلاء الفرعيون",
-            "كم عملاً متزامناً يستطيع الوكيل تشغيله دفعة واحدة."
-        ) {
+        PlainSection("الوكلاء الفرعيون") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
@@ -220,7 +242,6 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 )
             }
 
-            // اختيار صريح 1..6 كشرائح أفقية قابلة للتمرير.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items((1..6).toList()) { n ->
                     val selected = state.subagentLimit.roundToInt() == n
@@ -269,48 +290,74 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     var sessionQuery by remember { mutableStateOf("") }
     val filtered = state.skills.filter {
-        query.isBlank() || it.name.contains(query, true) || it.description.contains(query)
+        query.isBlank() ||
+            it.name.contains(query, true) ||
+            it.description.contains(query)
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        ScreenTitle("المهارات والذاكرة", "ما يتقنه الوكيل وما يتذكره عنك بين المحادثات.")
-        SectionCard("المهارات") {
-            SearchField(value = query, onValueChange = { query = it }, label = "ابحث في المهارات", clearDescription = "مسح بحث المهارات")
+        SimpleScreenTitle("المهارات والذاكرة")
+
+        PlainSection("المهارات") {
+            SearchField(
+                value = query,
+                onValueChange = { query = it },
+                label = "ابحث في المهارات",
+                clearDescription = "مسح بحث المهارات"
+            )
             when {
                 state.skills.isEmpty() -> EmptyState(
-                    HermesIcons.Skills, "لا مهارات بعد",
+                    HermesIcons.Skills,
+                    "لا مهارات بعد",
                     "يضيفها الوكيل تلقائياً أثناء عمله، أو ثبّتها من المتجر بالأسفل."
                 )
                 filtered.isEmpty() -> EmptyState(
-                    HermesIcons.Skills, "لا نتائج لـ«$query»",
-                    "جرّب كلمة أخرى أو امسح البحث.", "مسح البحث"
+                    HermesIcons.Skills,
+                    "لا نتائج لـ«$query»",
+                    "جرّب كلمة أخرى أو امسح البحث.",
+                    "مسح البحث"
                 ) { query = "" }
             }
             filtered.forEach { skill ->
                 IconToggleRow(
-                    HermesIcons.Plugin, "أيقونة مهارة",
-                    skill.name, skill.description, skill.enabled
+                    HermesIcons.Plugin,
+                    "أيقونة مهارة",
+                    skill.name,
+                    skill.description,
+                    skill.enabled
                 ) { checked ->
                     val index = state.skills.indexOfFirst {
-                        if (skill.dirPath.isNotEmpty()) it.dirPath == skill.dirPath else it.name == skill.name
+                        if (skill.dirPath.isNotEmpty()) it.dirPath == skill.dirPath
+                        else it.name == skill.name
                     }
                     if (index >= 0) state.toggleSkill(index, checked)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconOutlinedButton(HermesIcons.Download, "متجر المهارات", Modifier.weight(1f)) {
+                IconOutlinedButton(
+                    HermesIcons.Download,
+                    "متجر المهارات",
+                    Modifier.weight(1f)
+                ) {
                     onAskAgent("اعرض لي Skills Hub بأفضل المهارات المتاحة، وثبّت ما تقترحه بعد موافقتي.")
                 }
-                IconOutlinedButton(HermesIcons.Add, "مهارة جديدة", Modifier.weight(1f)) {
+                IconOutlinedButton(
+                    HermesIcons.Add,
+                    "مهارة جديدة",
+                    Modifier.weight(1f)
+                ) {
                     onAskAgent("أنشئ مهارة جديدة تلخص سير عملي المتكرر، واحفظها في ~/.hermes/skills.")
                 }
             }
         }
-        SectionCard("الذاكرة", "يتذكرها الوكيل في كل محادثة — عدّلها كما تحب.") {
+
+        PlainSection("الذاكرة") {
             MemoryField(
                 icon = HermesIcons.Memory,
                 label = "ملاحظات الوكيل",
@@ -331,8 +378,14 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 PrimaryAction("حفظ الذاكرة") { state.saveMemory() }
             }
         }
-        SectionCard("بحث الجلسات", "اسأل الوكيل عن محادثاتك السابقة.") {
-            SearchField(value = sessionQuery, onValueChange = { sessionQuery = it }, label = "ابحث في جلسات سابقة", clearDescription = "مسح بحث الجلسات")
+
+        PlainSection("بحث الجلسات") {
+            SearchField(
+                value = sessionQuery,
+                onValueChange = { sessionQuery = it },
+                label = "ابحث في جلسات سابقة",
+                clearDescription = "مسح بحث الجلسات"
+            )
             PrimaryAction("اسأل Hermes عن الجلسات", Modifier.fillMaxWidth()) {
                 val q = sessionQuery.trim()
                 if (q.isNotEmpty()) {
@@ -346,10 +399,6 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     }
 }
 
-/**
- * حقل ذاكرة مدمج: عنوان صغير بأيقونة دالة فوق الحقل، والحقل نفسه بسطر
- * واحد عند الفراغ ينمو مع المحتوى (لا صناديق عملاقة فارغة، ولا روبوت).
- */
 @Composable
 private fun MemoryField(
     icon: Int,
@@ -360,8 +409,16 @@ private fun MemoryField(
     onValueChange: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HermesIcon(icon, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HermesIcon(
+                icon,
+                null,
+                modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text(
                 "$label · $file",
                 style = MaterialTheme.typography.labelSmall,
@@ -369,12 +426,14 @@ private fun MemoryField(
             )
         }
         OutlinedTextField(
-            value = value, onValueChange = onValueChange,
+            value = value,
+            onValueChange = onValueChange,
             placeholder = { Text(hint, style = MaterialTheme.typography.bodyMedium) },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(HermesRadius.md),
             textStyle = MaterialTheme.typography.bodyMedium,
-            minLines = 1, maxLines = 6
+            minLines = 1,
+            maxLines = 6
         )
     }
 }
@@ -388,14 +447,19 @@ internal fun SearchField(
     modifier: Modifier = Modifier
 ) {
     OutlinedTextField(
-        value = value, onValueChange = onValueChange,
+        value = value,
+        onValueChange = onValueChange,
         label = { Text(label) },
-        leadingIcon = { HermesIcon(HermesIcons.Search, null, modifier = Modifier.size(22.dp)) },
+        leadingIcon = {
+            HermesIcon(HermesIcons.Search, null, modifier = Modifier.size(22.dp))
+        },
         trailingIcon = {
             if (value.isNotEmpty()) {
                 HermesIconButton(
-                    icon = HermesIcons.Close, contentDescription = clearDescription,
-                    onClick = { onValueChange("") }, containerColor = Color.Transparent
+                    icon = HermesIcons.Close,
+                    contentDescription = clearDescription,
+                    onClick = { onValueChange("") },
+                    containerColor = Color.Transparent
                 )
             }
         },
@@ -415,12 +479,9 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        ScreenTitle(
-            "بوابات مراسلة",
-            "كلّم Hermes من Telegram أو Discord وغيرها — والذاكرة واحدة أينما كلمته."
-        )
+        SimpleScreenTitle("بوابات مراسلة")
 
-        SectionCard("حالة Gateway", "بدونه تتوقف المراسلة والمهام المجدولة.") {
+        PlainSection("حالة Gateway") {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -439,10 +500,7 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             ) { state.toggleGateway() }
         }
 
-        SectionCard(
-            "المنصات",
-            "«بعيد» يعني حساباً خارجياً، و«مشروط» يحتاج إعداداً إضافياً."
-        ) {
+        PlainSection("المنصات") {
             Text(
                 "لإعداد منصة اطلبها من الوكيل، ثم أعد تشغيل Gateway لتظهر مفعّلة.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -507,12 +565,20 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             }
         }
 
-        SectionCard("أدوات إضافية (MCP)", "خوادم أدوات محلية أو بعيدة بموافقتك.") {
+        PlainSection("أدوات إضافية (MCP)") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconOutlinedButton(HermesIcons.Webhook, "إضافة MCP", Modifier.weight(1f)) {
+                IconOutlinedButton(
+                    HermesIcons.Webhook,
+                    "إضافة MCP",
+                    Modifier.weight(1f)
+                ) {
                     onAskAgent("أضف خادم MCP مناسباً لأعمالي (ملفات وويب)، واطلب موافقتي قبل أي اتصال.")
                 }
-                IconOutlinedButton(HermesIcons.HealthCheck, "اختبار MCP", Modifier.weight(1f)) {
+                IconOutlinedButton(
+                    HermesIcons.HealthCheck,
+                    "اختبار MCP",
+                    Modifier.weight(1f)
+                ) {
                     onAskAgent("اختبر خوادم MCP المسجلة وأبلغني بالنتيجة وأصلح أي خادم فاشل.")
                 }
             }

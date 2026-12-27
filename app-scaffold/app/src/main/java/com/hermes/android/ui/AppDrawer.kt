@@ -197,11 +197,10 @@ private fun messageCountLabel(n: Int): String = when {
 }
 
 /**
- * الدرج: تنقّل + الجلسات الأخيرة — بلا بحث لثمانية أقسام، بلا روبوت.
- * «محادثة جديدة» زر محيطي مدمج (لا شريط بنفسجي عملاق)، والقسم النشط
- * بحاوية محايدة مع مؤشر رفيع بلون الهوية (لا شريط بنفسجي ثانٍ).
- * منتصف الدرج ممتلئ بالجلسات الأخيرة القابلة للاستعادة، وأسفله بطاقة
- * Gateway الوحيدة للتحكم — بلا سطر إصدار (مكانه الإعدادات/حول).
+ * الدرج: هوية Hermes الخاصة (لا شعار مزوّد)، تنقّل، وجلسات أخيرة.
+ * قسم الجلسات يظهر فقط عند وجود جلسات — لا جملة "لا جلسات محفوظة بعد".
+ * أسفل الدرج سطر تحكم رفيع واحد بـ Gateway (نقطة + تسمية + إجراء) بدلاً من
+ * البطاقة المكررة؛ الترويسة تعرض نقطة حالة صامتة فقط، وهذا السطر هو التحكم.
  */
 @Composable
 fun AppDrawerContent(
@@ -230,7 +229,7 @@ fun AppDrawerContent(
                 ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ProviderLogo(state.providerId(), state.provider, size = 40.dp)
+                HermesMark(size = 40.dp)
                 Spacer(Modifier.width(HermesSpacing.md))
                 Column(Modifier.weight(1f)) {
                     Text("Hermes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -281,22 +280,9 @@ fun AppDrawerContent(
                 TOOL_ENTRIES.map(::spec).forEach { entry ->
                     DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                 }
-                Spacer(Modifier.height(HermesSpacing.sm))
-                DrawerSectionTitle("الجلسات الأخيرة")
-                if (recentSessions.isEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-                    ) {
-                        HermesIcon(HermesIcons.History, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            "لا جلسات محفوظة بعد — ستظهر محادثاتك هنا تلقائياً.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
+                if (recentSessions.isNotEmpty()) {
+                    Spacer(Modifier.height(HermesSpacing.sm))
+                    DrawerSectionTitle("الجلسات الأخيرة")
                     recentSessions.take(4).forEach { session ->
                         RecentSessionRow(
                             session = session,
@@ -315,41 +301,38 @@ fun AppDrawerContent(
                 }
                 Spacer(Modifier.height(HermesSpacing.md))
             }
-            Surface(
-                shape = RoundedCornerShape(HermesRadius.lg),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg)
+            // سطر Gateway الرفيع: التحكم الوحيد المرئي — بلا بطاقة ولا تكرار بصري.
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = HermesSpacing.xl)
+                    .defaultMinSize(minHeight = 40.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
+                StatusDot(state.gatewayState)
+                Spacer(Modifier.width(HermesSpacing.sm))
+                Text(
+                    "Gateway · ${state.gatewayState.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                val running = state.gatewayState == RunState.RUNNING || state.gatewayState == RunState.STARTING
+                TextButton(
+                    onClick = { state.toggleGateway() },
+                    modifier = Modifier.defaultMinSize(minHeight = 36.dp).semantics {
+                        contentDescription = if (running) "إيقاف Gateway" else "تشغيل Gateway"
+                    }
                 ) {
-                    StatusDot(state.gatewayState)
-                    Spacer(Modifier.width(HermesSpacing.sm))
-                    Column(Modifier.weight(1f)) {
-                        Text("Gateway", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            state.gatewayState.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    val running = state.gatewayState == RunState.RUNNING || state.gatewayState == RunState.STARTING
-                    TextButton(
-                        onClick = { state.toggleGateway() },
-                        modifier = Modifier.defaultMinSize(minHeight = 44.dp).semantics {
-                            contentDescription = if (running) "إيقاف Gateway" else "تشغيل Gateway"
-                        }
-                    ) {
-                        Text(
-                            if (running) "إيقاف" else "تشغيل",
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (running) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    Text(
+                        if (running) "إيقاف" else "تشغيل",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (running) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
                 }
             }
-            Spacer(Modifier.height(HermesSpacing.md))
+            Spacer(Modifier.height(HermesSpacing.sm))
         }
     }
 }

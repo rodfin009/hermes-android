@@ -1,4 +1,3 @@
-// ===== app-scaffold/app/src/main/java/com/hermes/android/ui/HermesApp.kt =====
 package com.hermes.android.ui
 
 import android.content.Context
@@ -12,7 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,8 +23,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -192,9 +191,8 @@ fun HermesApp() {
     fun askAndGo(p: String) {
         if (state.askAgent(p)) navigate(HermesRoute.CHAT)
     }
-
     // لقطة حيّة للجلسة الحالية: تُحفظ عند تغيّر عدد الرسائل أو اكتمال رد،
-    // فتظهر في «الجلسات الأخيرة» بالدرجويمكنك استعادتها لاحقاً.
+    // فتظهر في «الجلسات الأخيرة» بالدرج ويمكن استعادتها لاحقاً.
     val sessionSize = state.messages.size
     val sessionLastDone = state.messages.lastOrNull()?.done
     LaunchedEffect(sessionSize, sessionLastDone) {
@@ -203,7 +201,6 @@ fun HermesApp() {
             withContext(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot) }
         }
     }
-
     BackHandler(enabled = drawerState.isOpen) {
         scope.launch { drawerState.close() }
     }
@@ -251,9 +248,8 @@ fun HermesApp() {
                                 topBar = {
                                     HermesHeader(
                                         state = state,
-                                        onMenu = {
-                                            scope.launch { drawerState.open() }
-                                        },
+                                        route = route,
+                                        onMenu = { scope.launch { drawerState.open() } },
                                         onModel = { modelSheetOpen = true }
                                     )
                                 }
@@ -376,44 +372,44 @@ fun HermesApp() {
                             }
                         }
                     }
-                }
-                CompositionLocalProvider(LocalLayoutDirection provides contentDirection) {
-                    if (chatOptionsOpen) {
-                        ChatOptionsSheet(
-                            state = state,
-                            onDismiss = { chatOptionsOpen = false },
-                            onOpenModelPicker = {
-                                chatOptionsOpen = false
-                                modelSheetOpen = true
-                            },
-                            onNewChat = {
-                                chatOptionsOpen = false
-                                newChat()
-                            },
-                            onOpenPreview = {
-                                chatOptionsOpen = false
-                                push(HermesRoute.PREVIEW)
-                            },
-                            onOpenSkills = {
-                                chatOptionsOpen = false
-                                navigate(HermesRoute.SKILLS)
-                            },
-                            onOpenSystem = {
-                                chatOptionsOpen = false
-                                navigate(HermesRoute.MORE)
-                            }
-                        )
-                    }
-                    if (modelSheetOpen) {
-                        ModelPickerSheet(
-                            state = state,
-                            onDismiss = { modelSheetOpen = false },
-                            onOpenProviders = {
-                                modelSheetOpen = false
-                                providerAutoEdit = true
-                                push(HermesRoute.PROVIDERS)
-                            }
-                        )
+                    CompositionLocalProvider(LocalLayoutDirection provides contentDirection) {
+                        if (chatOptionsOpen) {
+                            ChatOptionsSheet(
+                                state = state,
+                                onDismiss = { chatOptionsOpen = false },
+                                onOpenModelPicker = {
+                                    chatOptionsOpen = false
+                                    modelSheetOpen = true
+                                },
+                                onNewChat = {
+                                    chatOptionsOpen = false
+                                    newChat()
+                                },
+                                onOpenPreview = {
+                                    chatOptionsOpen = false
+                                    push(HermesRoute.PREVIEW)
+                                },
+                                onOpenSkills = {
+                                    chatOptionsOpen = false
+                                    navigate(HermesRoute.SKILLS)
+                                },
+                                onOpenSystem = {
+                                    chatOptionsOpen = false
+                                    navigate(HermesRoute.MORE)
+                                }
+                            )
+                        }
+                        if (modelSheetOpen) {
+                            ModelPickerSheet(
+                                state = state,
+                                onDismiss = { modelSheetOpen = false },
+                                onOpenProviders = {
+                                    modelSheetOpen = false
+                                    providerAutoEdit = true
+                                    push(HermesRoute.PROVIDERS)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -422,20 +418,16 @@ fun HermesApp() {
 }
 
 /**
- * ترويسة بصف واحد نظيف.
- *
- * لم تعد تحتوي:
- *  - روبوتاً؛
- *  - مسار هوية/تنقّل ثانياً؛
- *  - زر النقطة الرمادية المجهول (حُذف نهائياً — حالة Gateway تظهر داخل
- *    شارة النموذج نفسها، والتحكم بها من الدرج أو حالة النظام).
- *
- * شارة المزوّد/النموذج هي هدف اللمس الرئيسي الوحيد، ومع حذف الزر المجهول
- * تأخذ عرضاً أريح ولا تتزاحم على الشاشات الضيقة.
+ * ترويسة خفيفة بصف واحد:
+ *  - المحادثة: زر القائمة + اسم النموذج القصير قابل للنقر في المنتصف،
+ *    مع شعار المزوّد صغيراً بجانب الاسم ونقطة حالة فقط — بلا حبة عملاقة،
+ *    بلا سطر "مزوّد · Gateway متوقف"، والنص الكامل متاح لقارئ الشاشة.
+ *  - الشاشات الفرعية: زر القائمة + عنوان القسم فقط — لا أثر للنموذج إطلاقاً.
  */
 @Composable
 private fun HermesHeader(
     state: HermesUiState,
+    route: HermesRoute,
     onMenu: () -> Unit,
     onModel: () -> Unit
 ) {
@@ -447,76 +439,73 @@ private fun HermesHeader(
         state.gatewayState == RunState.NOT_INSTALLED -> "غير مثبّت بعد"
         else -> "Gateway متوقف"
     }
-    Row(
+    Box(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         HermesIconButton(
             HermesIcons.Menu,
             "القائمة الجانبية",
-            onMenu
+            onMenu,
+            modifier = Modifier.align(Alignment.CenterStart)
         )
-        Spacer(Modifier.width(HermesSpacing.sm))
-        Surface(
-            onClick = onModel,
-            shape = RoundedCornerShape(HermesRadius.xl),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .defaultMinSize(minHeight = HermesIconSize.touchTarget)
-                .semantics {
-                    contentDescription =
-                        "النموذج الحالي: ${state.modelName.ifBlank { "غير محدد" }} — $statusText — اضغط لاختيار نموذج"
-                    role = Role.Button
-                }
-        ) {
-            Row(
-                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+        if (route == HermesRoute.CHAT) {
+            val shortName = state.modelName.substringAfterLast('/').ifBlank { "اختر نموذجاً" }
+            Surface(
+                onClick = onModel,
+                shape = CircleShape,
+                color = Color.Transparent,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 240.dp)
+                    .defaultMinSize(minHeight = 44.dp)
+                    .semantics {
+                        contentDescription =
+                            "النموذج الحالي: ${state.modelName.ifBlank { "غير محدد" }} — $statusText — اضغط لاختيار نموذج"
+                        role = Role.Button
+                    }
             ) {
-                ProviderLogo(
-                    providerId = state.providerId(),
-                    displayName = state.provider,
-                    size = 32.dp
-                )
-                Spacer(Modifier.width(9.dp))
-                Column(Modifier.weight(1f)) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ProviderLogo(
+                        providerId = state.providerId(),
+                        displayName = state.provider,
+                        size = 18.dp
+                    )
                     Text(
-                        state.modelName.ifBlank { "اختر نموذجاً" },
-                        style = MaterialTheme.typography.labelLarge,
+                        shortName,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        StatusDot(
-                            if (state.chatBusy) RunState.STARTING
-                            else state.gatewayState
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            "${state.provider.ifBlank { "بلا مزوّد" }} · $statusText",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    StatusDot(
+                        if (state.chatBusy) RunState.STARTING
+                        else state.gatewayState
+                    )
+                    HermesIcon(
+                        HermesIcons.Expand,
+                        null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                HermesIcon(
-                    HermesIcons.Expand,
-                    null,
-                    modifier = Modifier.size(15.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
+        } else {
+            Text(
+                route.labelAr(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp)
+            )
         }
     }
 }

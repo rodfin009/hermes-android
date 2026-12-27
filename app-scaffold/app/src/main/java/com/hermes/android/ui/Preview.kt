@@ -22,6 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +39,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -136,7 +137,6 @@ private fun buildWebView(
         ) {
             if (request?.isForMainFrame == true) {
                 onMainError(arabicWebError(error?.description?.toString()))
-                // أوقف تحميل صفحة الخطأ الخام؛ واجهة Compose تغطي WebView تماماً.
                 view?.stopLoading()
             }
         }
@@ -177,30 +177,47 @@ private fun PortBadge(port: String) {
     }
 }
 
+/** زر معاينة موحّد: أيقونة + نص، كبسولة واحدة، بلا خلط بين نصي وكبسولة. */
 @Composable
-private fun LabeledNavButton(
+private fun PreviewPillButton(
     icon: Int,
     label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+    primary: Boolean = false,
+    compact: Boolean = false
 ) {
-    val effectiveColor = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
+    val bg = when {
+        primary && enabled -> MaterialTheme.colorScheme.primary
+        primary -> MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val fg = when {
+        primary && enabled -> MaterialTheme.colorScheme.onPrimary
+        primary -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+        enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    }
+
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = effectiveColor,
-        modifier = Modifier
-            .heightIn(min = 40.dp)
+        color = bg,
+        contentColor = fg,
+        modifier = modifier
+            .heightIn(min = if (compact) 32.dp else 40.dp)
             .semantics {
                 contentDescription = label
                 role = Role.Button
             }
     ) {
         Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.padding(
+                horizontal = if (compact) 8.dp else 10.dp,
+                vertical = if (compact) 4.dp else 6.dp
+            ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -208,12 +225,13 @@ private fun LabeledNavButton(
                 icon = icon,
                 contentDescription = null,
                 modifier = Modifier.size(HermesIconSize.compact),
-                tint = effectiveColor
+                tint = fg
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = effectiveColor
+                color = fg,
+                maxLines = 1
             )
         }
     }
@@ -376,10 +394,14 @@ fun PreviewInlineCard(
                                     Spacer(Modifier.height(HermesSpacing.sm))
                                     Text(miniError ?: "", style = MaterialTheme.typography.bodyMedium)
                                     Spacer(Modifier.height(HermesSpacing.sm))
-                                    SecondaryAction("إعادة المحاولة") {
-                                        miniError = null
-                                        onRefresh()
-                                    }
+                                    PreviewPillButton(
+                                        icon = HermesIcons.Refresh,
+                                        label = "إعادة المحاولة",
+                                        onClick = {
+                                            miniError = null
+                                            onRefresh()
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -391,13 +413,23 @@ fun PreviewInlineCard(
                         horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SecondaryAction("تحديث", Modifier.weight(1f)) { onRefresh() }
-                        PrimaryAction("ملء الشاشة", Modifier.weight(1f), onClick = onExpandFull)
-                        HermesIconButton(
-                            HermesIcons.ExternalLink,
-                            "فتح في المتصفح",
-                            onClick = { openExternal(context, card.url) },
-                            containerColor = Color.Transparent
+                        PreviewPillButton(
+                            icon = HermesIcons.Refresh,
+                            label = "تحديث",
+                            onClick = { onRefresh() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PreviewPillButton(
+                            icon = HermesIcons.Expand,
+                            label = "ملء الشاشة",
+                            onClick = onExpandFull,
+                            modifier = Modifier.weight(1f),
+                            primary = true
+                        )
+                        PreviewPillButton(
+                            icon = HermesIcons.ExternalLink,
+                            label = "المتصفح",
+                            onClick = { openExternal(context, card.url) }
                         )
                     }
                 }
@@ -406,7 +438,8 @@ fun PreviewInlineCard(
     }
 }
 
-/** شاشة المعاينة: ترويسة واحدة مدمجة، شريط عنوان بلا شارة منفذ مكررة، وأزرار موسومة نصياً. */
+/** شاشة المعاينة: ترويسة واحدة، أزرار موحّدة، ولا تكرار للرابط في بطاقة الخطأ. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String) -> Unit) {
     val context = LocalContext.current
@@ -450,7 +483,6 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             .fillMaxSize()
             .navigationBarsPadding()
     ) {
-        // ترويسة واحدة فقط: رجوع + شريط عنوان كامل العرض. أزلنا شارة المنفذ المكررة.
         Row(
             Modifier
                 .fillMaxWidth()
@@ -463,7 +495,12 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
         ) {
-            BackIconButton(onBack)
+            PreviewPillButton(
+                icon = if (isRtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
+                label = "رجوع",
+                onClick = onBack,
+                compact = true
+            )
 
             Surface(
                 shape = RoundedCornerShape(999.dp),
@@ -506,29 +543,19 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
-                    TextButton(
+                    PreviewPillButton(
+                        icon = if (copiedUrl) HermesIcons.Check else HermesIcons.Copy,
+                        label = if (copiedUrl) "نُسخ" else "نسخ",
                         onClick = {
                             context.getSystemService(ClipboardManager::class.java)
                                 ?.setPrimaryClip(ClipData.newPlainText("preview-url", url))
                             copiedUrl = true
                         },
+                        compact = true,
                         modifier = Modifier.semantics {
                             contentDescription = if (copiedUrl) "نُسخ العنوان" else "نسخ العنوان"
                         }
-                    ) {
-                        HermesIcon(
-                            if (copiedUrl) HermesIcons.Check else HermesIcons.Copy,
-                            null,
-                            modifier = Modifier.size(16.dp),
-                            tint = copyColor
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (copiedUrl) "نُسخ" else "نسخ",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = copyColor
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -546,68 +573,47 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             Spacer(Modifier.height(3.dp))
         }
 
-        // أزرار تنقل/تحديث موسومة نصياً بدل أيقونات صامتة.
-        Row(
+        FlowRow(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
         ) {
-            LabeledNavButton(
+            PreviewPillButton(
                 icon = if (isRtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
                 label = "السابق",
                 onClick = { webView?.let { if (it.canGoBack()) it.goBack() } },
                 enabled = canGoBack
             )
-            LabeledNavButton(
+            PreviewPillButton(
                 icon = if (isRtl) HermesIcons.ChevronLeft else HermesIcons.ChevronRight,
                 label = "التالي",
                 onClick = { webView?.let { if (it.canGoForward()) it.goForward() } },
                 enabled = canGoForward
             )
-            LabeledNavButton(
+            PreviewPillButton(
                 icon = HermesIcons.Refresh,
                 label = "تحديث",
                 onClick = {
                     errorMessage = null
                     webView?.reload()
-                },
-                contentColor = if (isLoading) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
                 }
             )
-
-            TextButton(
-                onClick = { openExternal(context, url) },
-                modifier = Modifier.semantics { contentDescription = "فتح في المتصفح" }
-            ) {
-                HermesIcon(
-                    HermesIcons.ExternalLink,
-                    null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("المتصفح", style = MaterialTheme.typography.labelMedium)
-            }
-
-            Spacer(Modifier.weight(1f))
-
+            PreviewPillButton(
+                icon = HermesIcons.ExternalLink,
+                label = "المتصفح",
+                onClick = { openExternal(context, url) }
+            )
             if (!state.previewOpen) {
-                TextButton(
+                PreviewPillButton(
+                    icon = HermesIcons.Play,
+                    label = "شغّل خادماً",
                     onClick = {
                         onAskAgent("شغّل مشروع Next.js على المنفذ 3000 واعرض المعاينة في المحادثة.")
-                    }
-                ) {
-                    Text(
-                        "شغّل خادماً",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                    },
+                    primary = true
+                )
             }
         }
 
@@ -666,21 +672,22 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Text(
-                                url,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        PrimaryAction("إعادة المحاولة") {
-                            errorMessage = null
-                            webView?.loadUrl(url)
-                        }
-                        SecondaryAction("اطلب من الوكيل إصلاحه") {
-                            onAskAgent("المعاينة على $url لا تعمل. افحص الخادم وأصلحه ثم أعد تشغيله.")
-                        }
+                        PreviewPillButton(
+                            icon = HermesIcons.Refresh,
+                            label = "إعادة المحاولة",
+                            onClick = {
+                                errorMessage = null
+                                webView?.loadUrl(url)
+                            },
+                            primary = true
+                        )
+                        PreviewPillButton(
+                            icon = HermesIcons.Bot,
+                            label = "اطلب من الوكيل إصلاحه",
+                            onClick = {
+                                onAskAgent("المعاينة على $url لا تعمل. افحص الخادم وأصلحه ثم أعد تشغيله.")
+                            }
+                        )
                     }
                 }
             }
