@@ -402,13 +402,14 @@ private fun WelcomeEmpty(
         MaterialTheme.colorScheme.primary
     )
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val emptyHeight = maxHeight
         Column(
             Modifier.fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(maxHeight * 0.16f))
+            Spacer(Modifier.height(emptyHeight * 0.16f))
             Appear { WelcomeLogo() }
             Spacer(Modifier.height(16.dp))
             Appear(60) {
@@ -445,7 +446,7 @@ private fun WelcomeEmpty(
                     }
                 }
             }
-            Spacer(Modifier.height(maxHeight * 0.18f))
+            Spacer(Modifier.height(emptyHeight * 0.18f))
         }
     }
 }
