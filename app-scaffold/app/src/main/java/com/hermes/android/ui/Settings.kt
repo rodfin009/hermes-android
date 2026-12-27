@@ -115,22 +115,15 @@ fun SettingsScreen(
         state.themeMode = mode
     }
 
-    val pageGradient = Brush.verticalGradient(
-        0f to MaterialTheme.colorScheme.surface,
-        0.45f to MaterialTheme.colorScheme.surfaceContainerLow,
-        1f to MaterialTheme.colorScheme.surface
-    )
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(pageGradient)
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.md),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.lg)
     ) {
-        SimpleScreenTitle("الإعدادات")
         OnboardingCard()
 
         PlainSection("المظهر") {
