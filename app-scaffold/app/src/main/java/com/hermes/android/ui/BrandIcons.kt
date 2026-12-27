@@ -1,4 +1,3 @@
-// ===== app-scaffold/app/src/main/java/com/hermes/android/ui/BrandIcons.kt =====
 package com.hermes.android.ui
 
 import android.graphics.BitmapFactory
@@ -7,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,140 +37,97 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONObject
-import kotlin.math.absoluteValue
 import kotlin.math.cos
 import kotlin.math.sin
+import org.json.JSONObject
 
 /**
- * Provider brand system.
- *
- * Rules:
- *  - Official/recognised brand colour is used as a base; the tile is never
- *    tinted by MaterialTheme or by the current accent.
- *  - NVIDIA uses the official two-colour mark: green #76B900 on rich black.
- *  - Assets may be multicolour; explicit SVG fills are preserved.
- *  - When no asset exists, a drawn mark or a brand-coloured letter is used.
+ * شعارات المزوّدين بألوان العلامات الرسمية — لا تلوين عشوائي أبداً.
+ * بلاطة موحّدة داكنة لكل الشعارات (اتساق بصري)، واللون الرسمي في الرمز نفسه.
+ * NVIDIA أخضر #76B900 دائماً. أصول SVG تُرسم بمساراتها وألوانها الأصلية
+ * (متعددة المسارات، viewBox كامل، تحجيم Fit بلا قص)، والصور النقطية Fit.
+ * أصول رديئة معروفة (صورة شخص/Nous، نص AI/Anthropic، بقعة/z.ai) تُتجاهل
+ * لصالح علامة مرسومة أو حرف بلون العلامة.
  */
-enum class ProviderMark {
-    OPENAI, CLAUDE, GEMINI, XAI, MISTRAL, META, MOONSHOT, NVIDIA, LETTER
-}
+enum class ProviderMark { OPENAI, CLAUDE, GEMINI, XAI, MISTRAL, META, MOONSHOT, LETTER }
 
 @Immutable
 data class ProviderBrand(
     val name: String,
-    val bg: Color,
     val fg: Color,
     val mark: ProviderMark,
     val letter: String = ""
 )
 
+/** بلاطة موحّدة لكل الشعارات في الثيمين — خلفية الشعار لا تتغيّر بتغيّر المزوّد. */
+private val LogoTile = Color(0xFF14171F)
 private val NvidiaGreen = Color(0xFF76B900)
-private val NvidiaBlack = Color(0xFF111111)
+
+private val BAD_ASSET_IDS = setOf("nous-portal", "anthropic", "zai", "z-ai")
 
 fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
-    val k = (id + " " + displayName).lowercase()
-    fun has(vararg s: String) = s.any { k.contains(it) }
-
-    return when {
-        // ---------- explicitly corrected brands ----------
-        has("nvidia") -> ProviderBrand("NVIDIA", NvidiaBlack, NvidiaGreen, ProviderMark.NVIDIA, "NVIDIA")
-
-        has("azure") -> ProviderBrand("Azure AI", Color(0xFF0078D4), Color.White, ProviderMark.LETTER, "AZ")
-        has("openai", "codex") -> ProviderBrand("OpenAI", Color(0xFF10A37F), Color.White, ProviderMark.OPENAI)
-        has("anthropic", "claude") -> ProviderBrand("Anthropic", Color(0xFFD97757), Color(0xFFF8F4EC), ProviderMark.CLAUDE)
-        has("google", "gemini", "vertex") -> ProviderBrand("Gemini", Color(0xFF1A1A1A), Color(0xFF4285F4), ProviderMark.GEMINI)
-        has("xai", "grok") -> ProviderBrand("xAI", Color(0xFF000000), Color.White, ProviderMark.XAI)
-        has("mistral", "codestral", "magistral") -> ProviderBrand("Mistral", Color(0xFF141414), Color(0xFFFF8205), ProviderMark.MISTRAL)
-        has("meta", "llama") && !has("ollama", "lm-studio", "llama.cpp") ->
-            ProviderBrand("Meta", Color(0xFF0064E0), Color.White, ProviderMark.META)
-        has("moonshot", "kimi") -> ProviderBrand("Moonshot", Color(0xFF000000), Color.White, ProviderMark.MOONSHOT)
-
-        // ---------- official-ish brand colours for the remaining catalogue ----------
-        has("deepseek") -> ProviderBrand("DeepSeek", Color(0xFF4D6BFE), Color.White, ProviderMark.LETTER, "DS")
-        has("qwen", "alibaba", "dashscope", "modelstudio") ->
-            ProviderBrand("Qwen", Color(0xFF615CED), Color.White, ProviderMark.LETTER, "Q")
-        has("zhipu", "glm", "zai", "bigmodel") -> ProviderBrand("Zhipu", Color(0xFF3859FF), Color.White, ProviderMark.LETTER, "Z")
-        has("groq") -> ProviderBrand("Groq", Color(0xFFF55036), Color.White, ProviderMark.LETTER, "G")
-        has("perplexity", "sonar") -> ProviderBrand("Perplexity", Color(0xFF20808D), Color.White, ProviderMark.LETTER, "P")
-        has("cohere") -> ProviderBrand("Cohere", Color(0xFF39594D), Color.White, ProviderMark.LETTER, "C")
-        has("ollama") -> ProviderBrand("Ollama", Color(0xFFF7F7F7), Color(0xFF111827), ProviderMark.LETTER, "O")
-        has("openrouter") -> ProviderBrand("OpenRouter", Color(0xFF6467F2), Color.White, ProviderMark.LETTER, "R")
-        has("together") -> ProviderBrand("Together", Color(0xFF0F6FFF), Color.White, ProviderMark.LETTER, "T")
-        has("fireworks") -> ProviderBrand("Fireworks", Color(0xFF6720FF), Color.White, ProviderMark.LETTER, "F")
-        has("novita") -> ProviderBrand("Novita", Color(0xFFFF5C00), Color.White, ProviderMark.LETTER, "N")
-        has("kilo") -> ProviderBrand("Kilo", Color(0xFFFF6D00), Color.White, ProviderMark.LETTER, "K")
-        has("xiaomi", "mimo") -> ProviderBrand("Xiaomi", Color(0xFFFF6900), Color.White, ProviderMark.LETTER, "MI")
-        has("tencent") -> ProviderBrand("Tencent", Color(0xFF0052D9), Color.White, ProviderMark.LETTER, "T")
-        has("minimax") -> ProviderBrand("MiniMax", Color(0xFFE2167E), Color.White, ProviderMark.LETTER, "MM")
-        has("stepfun") -> ProviderBrand("StepFun", Color(0xFF00A3FF), Color.White, ProviderMark.LETTER, "S")
-        has("nebius") -> ProviderBrand("Nebius", Color(0xFF0066FF), Color.White, ProviderMark.LETTER, "N")
-        has("arcee") -> ProviderBrand("Arcee", Color(0xFF7C3AED), Color.White, ProviderMark.LETTER, "A")
-        has("gmi") -> ProviderBrand("GMI", Color(0xFF00B3A4), Color.White, ProviderMark.LETTER, "G")
-        has("ramp") -> ProviderBrand("Ramp", Color(0xFF111111), Color(0xFFE4FF1A), ProviderMark.LETTER, "R")
-        has("huggingface", "hf") -> ProviderBrand("Hugging Face", Color(0xFFFFD21E), Color(0xFF111111), ProviderMark.LETTER, "HF")
-        has("aws", "bedrock") -> ProviderBrand("AWS Bedrock", Color(0xFF232F3E), Color(0xFFFF9900), ProviderMark.LETTER, "AWS")
-        has("lmstudio", "lm studio") -> ProviderBrand("LM Studio", Color(0xFF4338CA), Color.White, ProviderMark.LETTER, "LM")
-        has("llamacpp", "llama.cpp", "local") -> ProviderBrand("محلي", Color(0xFF1F2937), Color(0xFFA7F3D0), ProviderMark.LETTER, ">_")
-        has("custom") -> ProviderBrand("Custom", Color(0xFF3A4157), Color.White, ProviderMark.LETTER, "+")
-        has("nous") -> ProviderBrand("Nous Portal", Color(0xFF111111), Color.White, ProviderMark.LETTER, "N")
-        has("ai-gateway", "ai gateway") -> ProviderBrand("AI Gateway", Color(0xFF111111), Color.White, ProviderMark.LETTER, "AI")
-        has("opencode") -> ProviderBrand("OpenCode", Color(0xFF111111), Color.White, ProviderMark.LETTER, "OC")
-        has("commandcode") -> ProviderBrand("CommandCode", Color(0xFF111111), Color.White, ProviderMark.LETTER, "CC")
-        has("actual") -> ProviderBrand("Actual", Color(0xFF111111), Color.White, ProviderMark.LETTER, "A")
-
+    val white = Color(0xFFEDEFF5)
+    return when (id) {
+        "nous-portal" -> ProviderBrand("Nous", white, ProviderMark.LETTER, "N")
+        "openai", "openai-codex", "azure-ai-foundry" ->
+            ProviderBrand("OpenAI", white, ProviderMark.OPENAI)
+        "anthropic" -> ProviderBrand("Anthropic", Color(0xFFD97757), ProviderMark.CLAUDE)
+        "openrouter" -> ProviderBrand("OpenRouter", white, ProviderMark.LETTER, "R")
+        "ramp-router" -> ProviderBrand("Ramp", Color(0xFFFFE95C), ProviderMark.LETTER, "R")
+        "fireworks" -> ProviderBrand("Fireworks", Color(0xFFB794F6), ProviderMark.LETTER, "F")
+        "novita" -> ProviderBrand("Novita", Color(0xFF38BDF8), ProviderMark.LETTER, "N")
+        "ai-gateway" -> ProviderBrand("AI Gateway", white, ProviderMark.LETTER, "▲")
+        "zai" -> ProviderBrand("z.ai", Color(0xFF6D8DFF), ProviderMark.LETTER, "Z")
+        "kimi", "kimi-china" -> ProviderBrand("Moonshot", white, ProviderMark.MOONSHOT)
+        "arcee" -> ProviderBrand("Arcee", Color(0xFFA78BFA), ProviderMark.LETTER, "A")
+        "gmi-cloud" -> ProviderBrand("GMI", Color(0xFF22D3EE), ProviderMark.LETTER, "G")
+        "nebius" -> ProviderBrand("Nebius", white, ProviderMark.LETTER, "N")
+        "actual-computer" -> ProviderBrand("Actual", white, ProviderMark.LETTER, "A")
+        "minimax", "minimax-china", "minimax-oauth" ->
+            ProviderBrand("MiniMax", Color(0xFFFF6A3D), ProviderMark.LETTER, "M")
+        "xai", "xai-oauth" -> ProviderBrand("xAI", white, ProviderMark.XAI)
+        "qwen-cloud", "alibaba-coding-plan", "alibaba-token-plan" ->
+            ProviderBrand("Qwen", Color(0xFF8B87FF), ProviderMark.LETTER, "Q")
+        "kilo-code" -> ProviderBrand("Kilo", Color(0xFFFBBF24), ProviderMark.LETTER, "K")
+        "xiaomi-mimo" -> ProviderBrand("Xiaomi", Color(0xFFFF6900), ProviderMark.LETTER, "Mi")
+        "tencent-tokenhub", "tencent-tokenplan" ->
+            ProviderBrand("Tencent", Color(0xFF4C8DFF), ProviderMark.LETTER, "T")
+        "opencode-zen", "opencode-go" -> ProviderBrand("OpenCode", white, ProviderMark.LETTER, "O")
+        "commandcode" -> ProviderBrand("CommandCode", white, ProviderMark.LETTER, "C")
+        "deepseek" -> ProviderBrand("DeepSeek", Color(0xFF4D6BFE), ProviderMark.LETTER, "D")
+        "huggingface" -> ProviderBrand("Hugging Face", Color(0xFFFFD21E), ProviderMark.LETTER, "HF")
+        "gemini", "vertex-ai" -> ProviderBrand("Gemini", Color(0xFF4285F4), ProviderMark.GEMINI)
+        "aws-bedrock" -> ProviderBrand("AWS", Color(0xFFFF9900), ProviderMark.LETTER, "aws")
+        "nvidia" -> ProviderBrand("NVIDIA", NvidiaGreen, ProviderMark.LETTER, "N")
+        "ollama-cloud" -> ProviderBrand("Ollama", white, ProviderMark.LETTER, "O")
+        "stepfun" -> ProviderBrand("StepFun", Color(0xFF60A5FA), ProviderMark.LETTER, "S")
+        "lm-studio" -> ProviderBrand("LM Studio", Color(0xFFA5B4FC), ProviderMark.LETTER, "LM")
+        "custom" -> ProviderBrand("Custom", white, ProviderMark.LETTER, "+")
         else -> {
-            val palette = listOf(
-                Color(0xFF4F46E5), Color(0xFF0891B2), Color(0xFF7C3AED),
-                Color(0xFF059669), Color(0xFFD97706), Color(0xFFE11D48),
-                Color(0xFFEA580C), Color(0xFF0284C7)
-            )
-            val name = displayName.ifBlank { id }
-            ProviderBrand(
-                name,
-                palette[(id.ifBlank { name }).hashCode().absoluteValue % palette.size],
-                Color.White,
-                ProviderMark.LETTER,
-                name.firstOrNull()?.uppercase() ?: "?"
-            )
+            val k = (id + " " + displayName).lowercase()
+            when {
+                k.contains("openai") || k.contains("azure") -> ProviderBrand("OpenAI", white, ProviderMark.OPENAI)
+                k.contains("anthropic") || k.contains("claude") -> ProviderBrand("Anthropic", Color(0xFFD97757), ProviderMark.CLAUDE)
+                k.contains("gemini") || k.contains("google") -> ProviderBrand("Gemini", Color(0xFF4285F4), ProviderMark.GEMINI)
+                k.contains("nvidia") -> ProviderBrand("NVIDIA", NvidiaGreen, ProviderMark.LETTER, "N")
+                k.contains("xai") || k.contains("grok") -> ProviderBrand("xAI", white, ProviderMark.XAI)
+                k.contains("moonshot") || k.contains("kimi") -> ProviderBrand("Moonshot", white, ProviderMark.MOONSHOT)
+                k.contains("mistral") -> ProviderBrand("Mistral", Color(0xFFFF8205), ProviderMark.MISTRAL)
+                k.contains("meta") || k.contains("llama") -> ProviderBrand("Meta", Color(0xFF0082FB), ProviderMark.META)
+                else -> ProviderBrand(
+                    displayName.ifBlank { id }, white, ProviderMark.LETTER,
+                    (displayName.ifBlank { id }).firstOrNull()?.uppercase() ?: "?"
+                )
+            }
         }
     }
-}
-
-private fun DrawScope.drawNvidiaMark(green: Color) {
-    val r = size.minDimension / 2f
-    val c = center
-    // Official NVIDIA eye, simplified but never recoloured.
-    val eye = Path().apply {
-        moveTo(c.x - r * 0.92f, c.y + r * 0.12f)
-        cubicTo(
-            c.x - r * 0.62f, c.y - r * 0.62f,
-            c.x + r * 0.18f, c.y - r * 0.72f,
-            c.x + r * 0.88f, c.y - r * 0.18f
-        )
-        cubicTo(
-            c.x + r * 0.58f, c.y + r * 0.58f,
-            c.x - r * 0.18f, c.y + r * 0.64f,
-            c.x - r * 0.92f, c.y + r * 0.12f
-        )
-        close()
-    }
-    drawPath(eye, green)
-    drawCircle(NvidiaBlack, radius = r * 0.30f, center = Offset(c.x - r * 0.10f, c.y + r * 0.02f))
-    drawCircle(green, radius = r * 0.14f, center = Offset(c.x - r * 0.10f, c.y + r * 0.02f))
 }
 
 private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
     val r = size.minDimension / 2f
     val c = center
-    fun dir(deg: Double) = Offset(
-        cos(Math.toRadians(deg)).toFloat(),
-        sin(Math.toRadians(deg)).toFloat()
-    )
-
+    fun dir(deg: Double) = Offset(cos(Math.toRadians(deg)).toFloat(), sin(Math.toRadians(deg)).toFloat())
     when (brand.mark) {
-        ProviderMark.NVIDIA -> drawNvidiaMark(brand.fg)
-
         ProviderMark.OPENAI -> {
             val path = Path()
             for (i in 0 until 6) {
@@ -185,26 +140,15 @@ private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
                 path.lineTo(pOut.x, pOut.y)
                 path.lineTo(pNext.x, pNext.y)
             }
-            drawPath(
-                path, brand.fg,
-                style = Stroke(width = r * 0.20f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+            drawPath(path, brand.fg, style = Stroke(width = r * 0.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-
         ProviderMark.CLAUDE -> {
             for (i in 0 until 12) {
                 val d = dir((i * 30).toDouble())
                 val len = if (i % 2 == 0) 0.95f else 0.68f
-                drawLine(
-                    brand.fg,
-                    c + d * (r * 0.22f),
-                    c + d * (r * len),
-                    strokeWidth = r * 0.17f,
-                    cap = StrokeCap.Round
-                )
+                drawLine(brand.fg, c + d * (r * 0.22f), c + d * (r * len), strokeWidth = r * 0.17f, cap = StrokeCap.Round)
             }
         }
-
         ProviderMark.GEMINI -> {
             val path = Path().apply {
                 moveTo(c.x, c.y - r)
@@ -217,49 +161,24 @@ private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
             drawPath(
                 path,
                 Brush.sweepGradient(
-                    listOf(
-                        Color(0xFF4285F4), Color(0xFF9B72CB),
-                        Color(0xFFD96570), Color(0xFF4285F4)
-                    ),
+                    listOf(Color(0xFF4285F4), Color(0xFF9B72CB), Color(0xFFD96570), Color(0xFF4285F4)),
                     center = c
                 )
             )
         }
-
         ProviderMark.XAI -> {
-            drawLine(
-                brand.fg,
-                c + Offset(-r * 0.72f, -r * 0.78f),
-                c + Offset(r * 0.72f, r * 0.78f),
-                strokeWidth = r * 0.34f,
-                cap = StrokeCap.Butt
-            )
-            drawLine(
-                brand.fg,
-                c + Offset(r * 0.72f, -r * 0.78f),
-                c + Offset(-r * 0.72f, r * 0.78f),
-                strokeWidth = r * 0.16f,
-                cap = StrokeCap.Butt
-            )
+            drawLine(brand.fg, c + Offset(-r * 0.72f, -r * 0.78f), c + Offset(r * 0.72f, r * 0.78f), strokeWidth = r * 0.34f, cap = StrokeCap.Butt)
+            drawLine(brand.fg, c + Offset(r * 0.72f, -r * 0.78f), c + Offset(-r * 0.72f, r * 0.78f), strokeWidth = r * 0.16f, cap = StrokeCap.Butt)
         }
-
         ProviderMark.MISTRAL -> {
-            val colors = listOf(
-                Color(0xFFFFD800), Color(0xFFFFAF00), Color(0xFFFF8205),
-                Color(0xFFFA500F), Color(0xFFE10500)
-            )
+            val colors = listOf(Color(0xFFFFD800), Color(0xFFFFAF00), Color(0xFFFF8205), Color(0xFFFA500F), Color(0xFFE10500))
             val heights = listOf(0.45f, 0.7f, 1f, 0.7f, 0.45f)
             val w = size.width / 5f
             for (i in 0 until 5) {
                 val h = size.height * heights[i]
-                drawRect(
-                    colors[i],
-                    topLeft = Offset(i * w + w * 0.06f, size.height - h),
-                    size = androidx.compose.ui.geometry.Size(w * 0.88f, h)
-                )
+                drawRect(colors[i], topLeft = Offset(i * w + w * 0.06f, size.height - h), size = androidx.compose.ui.geometry.Size(w * 0.88f, h))
             }
         }
-
         ProviderMark.META -> {
             val path = Path().apply {
                 moveTo(c.x - r, c.y)
@@ -269,136 +188,115 @@ private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
                 cubicTo(c.x - r * 0.1f, c.y + r * 0.95f, c.x - r, c.y + r * 0.95f, c.x - r, c.y)
                 close()
             }
-            drawPath(
-                path, brand.fg,
-                style = Stroke(width = r * 0.22f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+            drawPath(path, brand.fg, style = Stroke(width = r * 0.22f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-
         ProviderMark.MOONSHOT -> {
             drawCircle(brand.fg, radius = r * 0.92f, center = c)
-            drawCircle(brand.bg, radius = r * 0.78f, center = c + Offset(r * 0.48f, -r * 0.18f))
+            drawCircle(LogoTile, radius = r * 0.78f, center = c + Offset(r * 0.48f, -r * 0.18f))
         }
-
         ProviderMark.LETTER -> Unit
     }
 }
 
-private data class SvgPaint(val path: Path, val color: Color?)
+private data class LogoPath(val path: Path, val color: Color?)
 
 private data class LogoAsset(
-    val viewBox: Float,
-    val paths: List<SvgPaint> = emptyList(),
-    val bitmap: ImageBitmap? = null
+    val paths: List<LogoPath>,
+    val vbX: Float, val vbY: Float, val vbW: Float, val vbH: Float,
+    val bitmap: ImageBitmap?
 )
 
 private val logoCache = mutableMapOf<String, LogoAsset?>()
 private var logoIndex: Map<String, String>? = null
 
-private fun loadLogo(
-    context: android.content.Context,
-    providerId: String,
-    displayName: String
-): LogoAsset? {
-    val key = providerId.lowercase()
-    if (logoCache.containsKey(key)) return logoCache[key]
+private fun svgAttr(tag: String, name: String): String? =
+    Regex("""\b$name\s*=\s*"([^"]*)"""").find(tag)?.groupValues?.get(1)
+        ?: Regex("""\b$name\s*=\s*'([^']*)'""").find(tag)?.groupValues?.get(1)
 
-    val result = runCatching {
-        val index = logoIndex ?: run {
-            val json = context.assets.open("provider-logos/logos.json")
-                .bufferedReader().readText()
-            val obj = JSONObject(json)
-            val map = mutableMapOf<String, String>()
-            obj.keys().forEach { k ->
-                map[k] = obj.getJSONObject(k).getString("file")
-            }
-            logoIndex = map
-            map
-        }
-
-        val slug = displayName.lowercase()
-            .replace(Regex("[^a-z0-9]+"), "-")
-            .trim('-')
-        val file = index[key]
-            ?: index[slug]
-            ?: index.entries.firstOrNull { key.contains(it.key) || it.key.contains(key) }?.value
-            ?: return@runCatching null
-
-        val bytes = context.assets.open("provider-logos/$file").readBytes()
-        if (file.endsWith(".svg", ignoreCase = true)) {
-            val text = bytes.decodeToString()
-            val viewBox = Regex("""viewBox="([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)"""")
-                .find(text)?.groupValues?.get(3)?.toFloatOrNull() ?: 24f
-
-            val pathTag = Regex("""<path\b[^>]*>""", RegexOption.DOT_MATCHES_ALL)
-            val dAttr = Regex("""\bd\s*=\s*"([^"]+)"""")
-            val fillAttr = Regex("""\bfill\s*=\s*"([^"]+)"""")
-            val styleFill = Regex("""fill\s*:\s*([^;"\s]+)""")
-
-            val paths = pathTag.findAll(text).mapNotNull { match ->
-                val tag = match.value
-                val d = dAttr.find(tag)?.groupValues?.get(1) ?: return@mapNotNull null
-                val rawFill = fillAttr.find(tag)?.groupValues?.get(1)
-                    ?: styleFill.find(tag)?.groupValues?.get(1)
-                if (rawFill.equals("none", ignoreCase = true)) return@mapNotNull null
-
-                val path = PathParser().parsePathString(d).toPath()
-                if (tag.contains("evenodd", ignoreCase = true)) {
-                    path.fillType = PathFillType.EvenOdd
-                }
-                SvgPaint(path, svgColor(rawFill))
-            }.toList()
-
-            if (paths.isEmpty()) return@runCatching null
-            LogoAsset(viewBox, paths, null)
-        } else {
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                ?: return@runCatching null
-            LogoAsset(24f, emptyList(), bmp.asImageBitmap())
-        }
-    }.getOrNull()
-
-    logoCache[key] = result
-    return result
-}
-
-private fun svgColor(raw: String?): Color? {
-    if (raw.isNullOrBlank()) return null
-    val v = raw.trim()
-    if (v.equals("currentColor", true) || v.equals("inherit", true)) return null
-    if (v.equals("none", true)) return null
-
+private fun parseSvgColor(raw: String?): Color? {
+    val v = raw?.trim()?.lowercase() ?: return null
+    if (v.isEmpty() || v == "none" || v == "transparent" || v == "currentcolor") return null
     if (v.startsWith("#")) {
         val hex = v.removePrefix("#")
         return when (hex.length) {
-            3 -> {
-                val r = hex[0].digitToIntOrNull(16) ?: return null
-                val g = hex[1].digitToIntOrNull(16) ?: return null
-                val b = hex[2].digitToIntOrNull(16) ?: return null
-                Color(0xFF000000L or (r * 17L shl 16) or (g * 17L shl 8) or (b * 17L))
-            }
-            6 -> Color(0xFF000000 or (hex.toLongOrNull(16) ?: return null))
-            8 -> Color(hex.toLongOrNull(16) ?: return null)
+            3 -> runCatching {
+                Color(
+                    Integer.parseInt(hex[0].toString().repeat(2), 16),
+                    Integer.parseInt(hex[1].toString().repeat(2), 16),
+                    Integer.parseInt(hex[2].toString().repeat(2), 16)
+                )
+            }.getOrNull()
+            6, 8 -> runCatching {
+                Color(
+                    Integer.parseInt(hex.substring(0, 2), 16),
+                    Integer.parseInt(hex.substring(2, 4), 16),
+                    Integer.parseInt(hex.substring(4, 6), 16)
+                )
+            }.getOrNull()
             else -> null
         }
     }
-
-    return when (v.lowercase()) {
+    if (v.startsWith("rgb")) {
+        val nums = Regex("""[\d.]+""").findAll(v).mapNotNull { it.value.toFloatOrNull() }.toList()
+        if (nums.size >= 3) return Color(nums[0].toInt(), nums[1].toInt(), nums[2].toInt())
+    }
+    return when (v) {
         "white" -> Color.White
         "black" -> Color.Black
         else -> null
     }
 }
 
-/**
- * Provider logo tile.
- *
- * IMPORTANT:
- *  - NVIDIA is never rendered from the monochrome SVG fallback; it uses the
- *    official green/black mark.
- *  - Bitmaps are not tinted.
- *  - Explicit SVG fills are preserved; `currentColor` falls back to brand.fg.
- */
+private fun loadLogo(context: android.content.Context, providerId: String, displayName: String): LogoAsset? {
+    val key = providerId.lowercase()
+    if (key in BAD_ASSET_IDS) return null
+    if (logoCache.containsKey(key)) return logoCache[key]
+    val result = runCatching {
+        val index = logoIndex ?: run {
+            val json = context.assets.open("provider-logos/logos.json").bufferedReader().readText()
+            val obj = JSONObject(json)
+            val map = mutableMapOf<String, String>()
+            obj.keys().forEach { k -> map[k] = obj.getJSONObject(k).getString("file") }
+            logoIndex = map
+            map
+        }
+        val slug = displayName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        val file = index[key] ?: index[slug] ?: return@runCatching null
+        val bytes = context.assets.open("provider-logos/$file").readBytes()
+        if (file.endsWith(".svg")) {
+            val text = bytes.decodeToString()
+            val vb = Regex("""viewBox\s*=\s*["']\s*([\d.\-]+)[\s,]+([\d.\-]+)[\s,]+([\d.\-]+)[\s,]+([\d.\-]+)""")
+                .find(text)?.groupValues
+            val vbX = vb?.get(1)?.toFloatOrNull() ?: 0f
+            val vbY = vb?.get(2)?.toFloatOrNull() ?: 0f
+            val vbW = vb?.get(3)?.toFloatOrNull()?.takeIf { it > 0 } ?: 24f
+            val vbH = vb?.get(4)?.toFloatOrNull()?.takeIf { it > 0 } ?: vbW
+            val svgFill = svgAttr(
+                Regex("""<svg\b[^>]*>""", RegexOption.IGNORE_CASE).find(text)?.value ?: "", "fill"
+            )
+            val paths = mutableListOf<LogoPath>()
+            Regex("""<path\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .findAll(text).forEach { m ->
+                    val tag = m.value
+                    val d = svgAttr(tag, "d") ?: return@forEach
+                    val styleFill = Regex("""fill\s*:\s*([^;"}']+)""").find(tag)?.groupValues?.get(1)
+                    val fill = svgAttr(tag, "fill") ?: styleFill ?: svgFill
+                    val path = PathParser().parsePathString(d).toPath()
+                    if (tag.contains("evenodd")) path.fillType = PathFillType.EvenOdd
+                    paths.add(LogoPath(path, parseSvgColor(fill)))
+                }
+            if (paths.isEmpty()) return@runCatching null
+            LogoAsset(paths, vbX, vbY, vbW, vbH, null)
+        } else {
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+            LogoAsset(emptyList(), 0f, 0f, 24f, 24f, bmp.asImageBitmap())
+        }
+    }.getOrNull()
+    logoCache[key] = result
+    return result
+}
+
+/** بلاطة شعار المزوّد: الأصل من assets بألوانه الحقيقية، وبديله علامة/حرف بلون العلامة الرسمي. */
 @Composable
 fun ProviderLogo(
     providerId: String,
@@ -406,86 +304,49 @@ fun ProviderLogo(
     size: Dp = 32.dp,
     modifier: Modifier = Modifier
 ) {
-    val brand = remember(providerId, displayName) {
-        providerBrand(providerId, displayName)
-    }
+    val brand = remember(providerId, displayName) { providerBrand(providerId, displayName) }
     val context = LocalContext.current
-    val logo = remember(providerId, displayName) {
-        if (brand.mark == ProviderMark.NVIDIA) null
-        else loadLogo(context, providerId, displayName)
-    }
-
-    val shape = RoundedCornerShape(size * 0.28f)
-
+    val logo = remember(providerId, displayName) { loadLogo(context, providerId, displayName) }
+    // NVIDIA: اللون الرسمي إلزامي حتى لو كان الأصل أحادي اللون.
+    val forceColor: Color? = if (providerId.equals("nvidia", true)) NvidiaGreen else null
+    val shape = RoundedCornerShape(size * 0.26f)
     Box(
-        modifier = modifier
-            .size(size)
-            .clip(shape)
-            .background(brand.bg)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                shape
-            ),
+        modifier.size(size).clip(shape).background(LogoTile)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
         when {
-            brand.mark == ProviderMark.NVIDIA -> {
-                Canvas(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(size * 0.14f)
-                ) {
-                    drawNvidiaMark(brand.fg)
-                }
-            }
-
-            logo?.bitmap != null -> {
-                Image(
-                    bitmap = logo.bitmap,
-                    contentDescription = displayName.ifBlank { providerId },
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            }
-
-            logo != null && logo.paths.isNotEmpty() -> {
-                Canvas(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(size * 0.16f)
-                ) {
-                    val scale = this.size.minDimension / logo.viewBox
-                    withTransform({
-                        scale(scale, scale, Offset.Zero)
-                    }) {
-                        logo.paths.forEach { paint ->
-                            drawPath(paint.path, paint.color ?: brand.fg)
-                        }
+            logo?.bitmap != null -> Image(
+                logo.bitmap,
+                contentDescription = displayName.ifBlank { providerId },
+                modifier = Modifier.matchParentSize().padding(size * 0.12f),
+                contentScale = ContentScale.Fit
+            )
+            logo != null && logo.paths.isNotEmpty() -> Canvas(
+                Modifier.matchParentSize().padding(size * 0.16f)
+            ) {
+                val s = minOf(this.size.width / logo.vbW, this.size.height / logo.vbH)
+                val tx = (this.size.width - logo.vbW * s) / 2f - logo.vbX * s
+                val ty = (this.size.height - logo.vbH * s) / 2f - logo.vbY * s
+                withTransform({ scale(s, s, Offset.Zero); translate(tx, ty) }) {
+                    logo.paths.forEach { p ->
+                        drawPath(p.path, forceColor ?: p.color ?: brand.fg)
                     }
                 }
             }
-
-            brand.mark == ProviderMark.LETTER -> {
-                Text(
-                    text = brand.letter,
-                    color = brand.fg,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (size.value * if (brand.letter.length > 1) 0.30f else 0.44f).sp,
-                    fontFamily = if (brand.letter == ">_") FontFamily.Monospace else FontFamily.Default,
-                    maxLines = 1
-                )
-            }
-
-            else -> {
-                Canvas(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(size * 0.20f)
-                ) {
-                    drawBrandMark(brand)
-                }
-            }
+            brand.mark == ProviderMark.LETTER -> Text(
+                brand.letter,
+                color = brand.fg,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * when {
+                    brand.letter.length > 2 -> 0.26f
+                    brand.letter.length > 1 -> 0.32f
+                    else -> 0.44f
+                }).sp,
+                fontFamily = if (brand.letter == ">_") FontFamily.Monospace else FontFamily.Default,
+                maxLines = 1
+            )
+            else -> Canvas(Modifier.matchParentSize().padding(size * 0.2f)) { drawBrandMark(brand) }
         }
     }
 }
