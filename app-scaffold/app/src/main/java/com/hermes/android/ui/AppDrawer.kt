@@ -210,7 +210,7 @@ private data class DrawerEntrySpec(
 
 private val MAIN_ENTRIES = listOf(HermesRoute.CHAT, HermesRoute.TASKS, HermesRoute.SKILLS, HermesRoute.PREVIEW)
 private val TOOL_ENTRIES = listOf(
-    HermesRoute.PROVIDERS, HermesRoute.GATEWAYS, HermesRoute.TERMINAL,
+    HermesRoute.PROVIDERS, HermesRoute.GATEWAYS, HermesRoute.LINKS, HermesRoute.TERMINAL,
     HermesRoute.MORE, HermesRoute.SETTINGS
 )
 
@@ -218,6 +218,7 @@ private fun badgeFor(state: HermesUiState, route: HermesRoute): String? = when (
     HermesRoute.PREVIEW -> if (state.previewOpen) ":${state.previewPort}" else null
     HermesRoute.TASKS -> state.cronTasks.count { it.enabled }.takeIf { it > 0 }?.toString()
     HermesRoute.SKILLS -> state.skills.size.takeIf { it > 0 }?.toString()
+    HermesRoute.LINKS -> state.connectedLinksCount().takeIf { it > 0 }?.toString()
     else -> null
 }
 

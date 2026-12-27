@@ -1,0 +1,52 @@
+{
+  "github": {
+    "file": "github.svg",
+    "source": "simple-icons/icons/github.svg",
+    "sha": "538ec5bf2a9a5724899daf728577cd0b8beaae90"
+  },
+  "gitlab": {
+    "file": "gitlab.svg",
+    "source": "simple-icons/icons/gitlab.svg",
+    "sha": "e4a29630f90143d1ea8f97d3d7c9cd708ec18d90"
+  },
+  "notion": {
+    "file": "notion.svg",
+    "source": "simple-icons/icons/notion.svg",
+    "sha": "2917f42eebd0293e5df2c5ef934a4386042bd6ef"
+  },
+  "linear": {
+    "file": "linear.svg",
+    "source": "simple-icons/icons/linear.svg",
+    "sha": "f3770d654ec51d400b3fe42e16c14a1b2a9b15b5"
+  },
+  "drive": {
+    "file": "drive.svg",
+    "source": "simple-icons/icons/googledrive.svg",
+    "sha": "9f44a507575153da2758a1c9b36f4c42a53fe22a"
+  },
+  "telegram": {
+    "file": "telegram.svg",
+    "source": "simple-icons/icons/telegram.svg",
+    "sha": "c46b0ed7098557205510d115000c08cb83af9106"
+  },
+  "discord": {
+    "file": "discord.svg",
+    "source": "simple-icons/icons/discord.svg",
+    "sha": "9d7796b8a3068f33744f39640c84b40138c81cf0"
+  },
+  "whatsapp": {
+    "file": "whatsapp.svg",
+    "source": "simple-icons/icons/whatsapp.svg",
+    "sha": "2a6c69fdfcbd75a9ee458964de48eb0cefe600c1"
+  },
+  "matrix": {
+    "file": "matrix.svg",
+    "source": "simple-icons/icons/matrix.svg",
+    "sha": "bb182177893a0a02cf1ae4c8cd3e8b56c39f4ab9"
+  },
+  "signal": {
+    "file": "signal.svg",
+    "source": "simple-icons/icons/signal.svg",
+    "sha": "c8ee507f2adb4df2a16f7dabdb53a37f953f1f35"
+  }
+}

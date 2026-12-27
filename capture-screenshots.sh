@@ -5,6 +5,14 @@ set +e
 mkdir -p shots
 PKG=com.hermes.android
 
+FAIL=0
+FAIL_REASONS=()
+fail() {
+  FAIL=1
+  FAIL_REASONS+=("$1")
+  echo "FAIL: $1"
+}
+
 cat > /tmp/tap.py <<'PY'
 import re, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -42,7 +50,7 @@ def find(needle, mode):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 needle, mode = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "exact"
-for _ in range(6):
+for _ in range(3):
     pos = find(needle, mode)
     if pos:
         subprocess.run(["adb", "shell", "input", "tap", str(pos[0]), str(pos[1])])
@@ -51,17 +59,51 @@ for _ in range(6):
         sys.exit(0)
     time.sleep(1)
 print(f"NOT FOUND {needle!r} mode={mode}")
-# keep the last hierarchy for debugging
 open("shots/last-ui.xml", "w", encoding="utf-8").write(dump())
 sys.exit(1)
 PY
 
 tap() { python3 /tmp/tap.py "$1" "${2:-exact}"; }
-shot() { dismiss_anr; ensure_app; dismiss_anr; sleep 2; dump_ui "$1"; adb exec-out screencap -p > "shots/$1.png"; echo "SHOT $1 $(stat -c%s "shots/$1.png" 2>/dev/null)"; }
+
+dump_ui() {
+  local name="$1"
+  local ok=0
+  for _ in 1 2 3; do
+    if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; then
+      adb exec-out cat /sdcard/ui.xml > "shots/$name.xml" 2>/dev/null
+      if [ -s "shots/$name.xml" ]; then ok=1; break; fi
+    fi
+    sleep 1
+  done
+  if [ "$ok" != "1" ]; then
+    echo "WARN: UI dump failed for $name"
+    : > "shots/$name.xml"
+  fi
+}
+
+shot() {
+  local name="$1"
+  ensure_app
+  sleep 1
+  dump_ui "$name"
+  adb exec-out screencap -p > "shots/$name.png" 2>/dev/null
+  local size=0
+  if [ -f "shots/$name.png" ]; then
+    size=$(stat -c%s "shots/$name.png" 2>/dev/null || echo 0)
+  fi
+  if [ "$size" -lt 1000 ]; then
+    fail "screenshot $name missing/empty (size=$size)"
+  else
+    echo "SHOT $name $size"
+  fi
+  if [ ! -s "shots/$name.xml" ]; then
+    fail "UI dump $name missing/empty"
+  fi
+}
+
 back() { adb shell input keyevent 4; sleep 2; }
+
 dismiss_anr() {
-  # Pixel Launcher ANR dialog blocks every tap; "Wait" re-shows it, so tap
-  # "Close app" (bounds [70,1170][1010,1296] on Pixel 6) to kill the launcher.
   for _ in 1 2 3; do
     if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -q "isn't responding"; then
       echo "DISMISSING ANR DIALOG (Close app)"
@@ -71,21 +113,60 @@ dismiss_anr() {
     fi
   done
 }
+
 ensure_app() {
-  if ! adb shell dumpsys window windows 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
-    echo "APP NOT FOCUSED, relaunching"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if adb shell dumpsys window windows 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
+      return 0
+    fi
+    echo "APP NOT FOCUSED, waiting/relaunching"
+    dismiss_anr
     adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
+  done
+}
+
+assert_xml_grep() {
+  local file="$1"
+  local needle="$2"
+  if ! grep -q -- "$needle" "shots/$file"; then
+    fail "$file missing: $needle"
   fi
 }
-dump_ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "shots/$1.xml" 2>/dev/null; }
+
+assert_xml_not_grep() {
+  local file="$1"
+  local needle="$2"
+  if grep -q -- "$needle" "shots/$file"; then
+    fail "$file unexpectedly contains: $needle"
+  fi
+}
+
+verify_shots() {
+  local s
+  for s in "$@"; do
+    if [ ! -s "shots/$s.png" ]; then
+      fail "missing screenshot shots/$s.png"
+    fi
+    if [ ! -s "shots/$s.xml" ]; then
+      fail "missing UI dump shots/$s.xml"
+    fi
+  done
+}
+
+PART1_SHOTS=(
+  01-chat 02-keyboard 03-model-sheet 10-plus-options 04-drawer
+  05-tasks 06-skills 07-preview 08-providers 09-settings
+  11-seeded-thinking 12-model-sheet-filled 13-light-chat 14-seeded-streaming
+)
+PART2_SHOTS=(
+  15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
+  19-drawer-links 19-links 20-long-bottom 21-long-scrolled-up 22-long-back-down
+)
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
-# Pixel Launcher ANRs on this emulator and its dialog covers every screen.
 adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher 2>/dev/null
 adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
-# Seed a representative installed state so first launch does not start the
-# multi-GB Ubuntu install and distort the UI screenshots.
 adb shell run-as $PKG mkdir -p files/ubuntu-rootfs shared_prefs
 adb shell run-as $PKG touch files/ubuntu-rootfs/.hermes-installed
 cat > /tmp/hermes_prefs.xml <<'XML'
@@ -104,35 +185,32 @@ dismiss_anr
 adb shell am start -n $PKG/.MainActivity
 sleep 10
 dismiss_anr
-adb shell pidof $PKG || { echo "APP DIED"; adb logcat -d | tail -200; }
+adb shell pidof $PKG || { echo "APP DIED"; fail "APP DIED"; adb logcat -d | tail -200; }
 
+PART="${HERMES_SHOT_PART:-all}"
+if [ "$PART" != "2" ]; then
 shot 01-chat
 
-# Keyboard open over the composer (coordinate tap: placeholder is not in hierarchy)
-adb shell input tap 700 2255; sleep 3
+tap "رسالة إلى Hermes" contains || adb shell input tap 700 2160; sleep 3
 adb shell dumpsys input_method | grep -E "mInputShown|mShowRequested" | head -3
 shot 02-keyboard
 adb shell input keyevent 111; sleep 2
 ensure_app
 
-# Model picker sheet from the header chip
 tap "النموذج الحالي" desc
 sleep 2
 shot 03-model-sheet
 back
 
-# Plus options sheet: thinking toggle + level live here
 tap "خيارات المحادثة" desc
 sleep 2
 shot 10-plus-options
 back
 
-# Drawer
 tap "القائمة الجانبية" desc
 sleep 2
 shot 04-drawer
 
-# Drawer destinations: label -> file
 for pair in "المهام:05-tasks" "المهارات:06-skills" "المعاينة:07-preview" "المزوّدون والنماذج:08-providers" "الإعدادات:09-settings"; do
   label="${pair%%:*}"; file="${pair##*:}"
   tap "القائمة الجانبية" desc || true
@@ -143,7 +221,6 @@ for pair in "المهام:05-tasks" "المهارات:06-skills" "المعاين
   shot "$file"
 done
 
-# Seeded thinking + reasoning composer line verification (round10).
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity --ez seedDebugThinking true
 sleep 8
@@ -154,16 +231,17 @@ shot 11-seeded-thinking
 SEEDED_OK=1
 grep -q "تفكير الرسالة السابقة بقي ظاهراً" shots/11-seeded-thinking.xml || SEEDED_OK=0
 grep -q "التفكير" shots/11-seeded-thinking.xml || SEEDED_OK=0
-grep -q "متوسط" shots/11-seeded-thinking.xml || SEEDED_OK=0
+if grep -q "متوسط" shots/11-seeded-thinking.xml; then
+  echo "FAIL: composer reasoning chip text متوسط reappeared in 11-seeded-thinking.xml"
+  SEEDED_OK=0
+fi
 if [ "$SEEDED_OK" != "1" ]; then
-  echo "ERROR: seeded thinking/reasoning screen absent in 11-seeded-thinking.xml"
+  fail "seeded thinking/reasoning screen absent in 11-seeded-thinking.xml"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
-  exit 1
 fi
 echo "SEEDED THINKING VERIFIED"
 
-# ---- 12: seeded model sheet (debug intent extra; in-memory seed, no API key) ----
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity --ez seedDebugModels true
 sleep 8
@@ -175,7 +253,6 @@ sleep 2
 shot 12-model-sheet-filled
 back
 
-# ---- 13: light theme chat (existing shared_prefs themeMode seed) ----
 cat > /tmp/hermes_prefs_light.xml <<'XML'
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
@@ -196,10 +273,8 @@ ensure_app
 adb shell input keyevent 111; sleep 2
 shot 13-light-chat
 
-# restore the original dark prefs used by earlier shots
 adb shell run-as $PKG cp /data/local/tmp/hermes_prefs.xml shared_prefs/hermes_prefs.xml
 
-# ---- 14: seeded streaming/in-progress assistant turn (debug intent extra) ----
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity --ez seedDebugStreaming true
 sleep 8
@@ -211,15 +286,43 @@ STREAM_OK=1
 grep -q "هذه استجابة تجريبية قيد البث" shots/14-seeded-streaming.xml || STREAM_OK=0
 grep -q "التفكير" shots/14-seeded-streaming.xml || STREAM_OK=0
 grep -q "يفكّر" shots/14-seeded-streaming.xml || STREAM_OK=0
+grep -q "قراءة ملف" shots/14-seeded-streaming.xml || STREAM_OK=0
+grep -q "اكتملت" shots/14-seeded-streaming.xml || STREAM_OK=0
+if grep -q "قيد التنفيذ" shots/14-seeded-streaming.xml; then
+  echo "FAIL: completed tool still spinning in 14-seeded-streaming.xml"
+  STREAM_OK=0
+fi
 if [ "$STREAM_OK" != "1" ]; then
-  echo "ERROR: seeded streaming/in-progress turn absent in 14-seeded-streaming.xml"
+  fail "seeded streaming/in-progress turn absent in 14-seeded-streaming.xml"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
-  exit 1
 fi
 echo "SEEDED STREAMING VERIFIED"
 
-# ---- 15: seeded memory-saved feedback (real disk write + read-back markers) ----
+fi
+
+if [ "$PART" = "1" ]; then
+  assert_xml_grep 10-plus-options.xml "تفعيل التفكير"
+  assert_xml_grep 10-plus-options.xml "التفكير"
+  if ! grep -qE "مفعّل|متوقف" shots/10-plus-options.xml; then
+    fail "10-plus-options missing visible thinking toggle state"
+  fi
+  assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
+  assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
+  assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
+  assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بقي ظاهراً"
+  assert_xml_grep 01-chat.xml "مفتاح API مطلوب"
+  verify_shots "${PART1_SHOTS[@]}"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  if [ "$FAIL" -ne 0 ]; then
+    echo "PART1 FAILED: ${FAIL_REASONS[*]}"
+    exit 1
+  fi
+  echo "PART1 DONE"
+  exit 0
+fi
+
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity --ez seedDebugMemorySaved true
 sleep 8
@@ -235,10 +338,9 @@ fi
 sleep 2
 shot 15-memory-saved
 if ! grep -q "تم حفظ الذاكرة" shots/15-memory-saved.xml; then
-  echo "ERROR: seeded memory-saved feedback absent in 15-memory-saved.xml"
+  fail "seeded memory-saved feedback absent in 15-memory-saved.xml"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
-  exit 1
 fi
 echo "SEEDED MEMORY SAVED VERIFIED"
 adb logcat -d -s HermesMemoryVerify > shots/memory-verify-logcat.txt || true
@@ -247,14 +349,12 @@ MEM_OK=1
 grep -q "MEMORY_VERIFY_WRITE_OK" shots/memory-verify-logcat.txt || MEM_OK=0
 grep -q "MEMORY_VERIFY_READBACK_OK" shots/memory-verify-logcat.txt || MEM_OK=0
 if [ "$MEM_OK" != "1" ]; then
-  echo "ERROR: memory persistence markers absent (MEMORY_VERIFY_WRITE_OK / MEMORY_VERIFY_READBACK_OK)"
+  fail "memory persistence markers absent (MEMORY_VERIFY_WRITE_OK / MEMORY_VERIFY_READBACK_OK)"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
-  exit 1
 fi
 echo "MEMORY PERSISTENCE VERIFIED (write + read-back)"
 
-# ---- 16: session archive/restore with thinking+steps (markers must exist) ----
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity --ez seedDebugSessionArchiveRestore true
 sleep 8
@@ -271,32 +371,137 @@ grep -q "SESSION_VERIFY_WRITE_OK" shots/session-verify-logcat.txt || SES_OK=0
 grep -q "SESSION_VERIFY_READBACK_OK" shots/session-verify-logcat.txt || SES_OK=0
 grep -q "رد مستعاد مع تفكير" shots/16-session-restored.xml || SES_OK=0
 if [ "$SES_OK" != "1" ]; then
-  echo "ERROR: session archive/restore markers absent (SESSION_VERIFY_WRITE_OK / SESSION_VERIFY_READBACK_OK)"
+  fail "session archive/restore markers absent (SESSION_VERIFY_WRITE_OK / SESSION_VERIFY_READBACK_OK)"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
-  exit 1
 fi
 echo "SESSION ARCHIVE/RESTORE VERIFIED (write + read-back)"
 
-FAIL=0
-assert_xml_grep() {
-  if ! grep -q -- "$2" "shots/$1"; then
-    echo "ASSERTION FAILED: shots/$1 missing: $2"
-    FAIL=1
-  fi
-}
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugTools true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "عرض التفكير والخطوات" desc || true
+sleep 2
+shot 17-seeded-tools
+TOOLS_OK=1
+for title in "قراءة ملف" "إنشاء ملف" "تعديل ملف" "أمر طرفية" "بحث في الويب" "عملية Git" "جدولة مهمة"; do
+  grep -q "$title" shots/17-seeded-tools.xml || { fail "MISSING TOOL TITLE in 17: $title"; TOOLS_OK=0; }
+done
+if grep -q "قيد التنفيذ" shots/17-seeded-tools.xml; then
+  fail "17-seeded-tools has a still-running/spinning tool"
+fi
+grep -q "اكتملت" shots/17-seeded-tools.xml || fail "17-seeded-tools has no completed-tool check"
+if [ "$TOOLS_OK" != "1" ]; then
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+fi
+echo "SEEDED TOOLS VERIFIED (7 categories, all completed)"
+
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true
+sleep 2
+if ! tap "البوابات" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "البوابات" exact || tap "البوابات" contains
+fi
+sleep 2
+shot 18-gateways
+if ! grep -q "بوابات المراسلة" shots/18-gateways.xml; then
+  fail "gateways heading absent in 18-gateways.xml"
+fi
+if grep -qE "/(data|root|usr)/|rootfs|proot" shots/18-gateways.xml; then
+  fail "raw proot/rootfs/path leaked into 18-gateways.xml"
+fi
+echo "GATEWAYS SCREEN VERIFIED"
+
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugLinks true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true
+sleep 2
+shot 19-drawer-links
+if ! tap "الروابط" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "الروابط" exact || tap "الروابط" contains
+fi
+sleep 2
+shot 19-links
+LINKS_OK=1
+for needle in "الخدمات المرتبطة" "GitHub" "demo-user" "غير متصل" "الأدوات جاهزة" "الأدوات متوقفة"; do
+  grep -q "$needle" shots/19-links.xml || { fail "MISSING LINKS TEXT in 19: $needle"; LINKS_OK=0; }
+done
+grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
+if [ "$LINKS_OK" != "1" ]; then
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+fi
+echo "SEEDED LINKS VERIFIED"
+
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugLongConversation true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+# Tail thinking is open by default while streaming; do not tap an older panel.
+shot 20-long-bottom
+for i in 1 2 3; do adb shell input swipe 540 700 540 1800 350; sleep 1; done
+shot 21-long-scrolled-up
+for i in 1 2 3; do adb shell input swipe 540 1800 540 700 350; sleep 1; done
+sleep 2
+shot 22-long-back-down
+LONG_OK=1
+for needle in "ذيل المحادثة الطويلة" "سؤال الدور 20" "رد الدور 20"; do
+  grep -q "$needle" shots/22-long-back-down.xml || { fail "MISSING LONG-CHAT TEXT AFTER SCROLL BACK: $needle"; LONG_OK=0; }
+done
+for needle in "بحث في الويب" "اكتملت" "قيد التنفيذ"; do
+  grep -q "$needle" shots/22-long-back-down.xml || { fail "MISSING LONG-CHAT TOOL STATE AFTER SCROLL BACK: $needle"; LONG_OK=0; }
+done
+if ! grep -q "طي التفكير والخطوات" shots/22-long-back-down.xml; then
+  fail "thinking panel collapsed after scroll up/down (22)"
+  LONG_OK=0
+fi
+if [ "$LONG_OK" != "1" ]; then
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+fi
+echo "SEEDED LONG CONVERSATION SCROLL VERIFIED (open thinking preserved)"
+
+if [ "$PART" != "2" ]; then
+assert_xml_grep 10-plus-options.xml "تفعيل التفكير"
+if ! grep -qE "مفعّل|متوقف" shots/10-plus-options.xml; then
+  fail "10-plus-options missing visible thinking toggle state"
+fi
 assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
 assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
 assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
 assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بقي ظاهراً"
 assert_xml_grep 01-chat.xml "مفتاح API مطلوب"
-if [ "$FAIL" -ne 0 ]; then
-  echo "ERROR: seeded model / light-theme assertions failed"
-  adb logcat -d > shots/logcat.txt || true
-  ls -lh shots/
-  exit 1
-fi
 echo "SEEDED MODEL SHEET + LIGHT CHAT VERIFIED"
+fi
+
+if [ "$PART" = "2" ]; then
+  verify_shots "${PART2_SHOTS[@]}"
+fi
+if [ "$PART" = "all" ]; then
+  verify_shots "${PART1_SHOTS[@]}" "${PART2_SHOTS[@]}"
+fi
 
 adb logcat -d > shots/logcat.txt || true
 ls -lh shots/
+if [ "$FAIL" -ne 0 ]; then
+  echo "SCREENSHOT RUN FAILED: ${FAIL_REASONS[*]}"
+  exit 1
+fi
+echo "SCREENSHOT RUN OK"

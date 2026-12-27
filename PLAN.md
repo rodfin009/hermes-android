@@ -27,55 +27,65 @@
 - Hermes نفسه يدعم Termux رسمياً في مثبّته، وهذا يثبت أن تشغيله على
   أندرويد بدون Root ممكن، لكن داخل Ubuntu/PRoot سنثبّته كتثبيت لينكس عادي.
 
-## المعمارية المقترحة
+## المعمارية الفعلية (كما هي في كود الواجهة الحالي)
 ```
-Android App (Kotlin, minSdk 26+, targetSdk حديث)
-├─ UI: Jetpack Compose + WebView داخلي
-│   ├─ شاشة Hermes (واجهة ويب محلية تتصل بـ Hermes Gateway/API)
-│   ├─ Terminal (xterm.js في WebView أو مكوّن Terminal أصلي)
-│   ├─ معاينة localhost (WebView + مبدّل منافذ 3000/5173/8080...)
-│   ├─ مدير عمليات/مهام/إشعارات/سجلات
-│   └─ إعدادات: نموذج، مفاتيح API (Keystore)، أذونات، بطارية
-├─ Foreground Service (نوع خاص/مزامنة بيانات) + WakeLock + BootReceiver
-├─ طبقة Linux:
-│   ├─ PRoot binary (ARM64) + Ubuntu rootfs (تنزيل أول تشغيل، تحقق SHA256)
-│   ├─ bind mounts: /sdcard اختياري، مجلد مشاريع، /tmp مشترك
-│   ├─ مشرف عمليات خفيف بدل systemd (supervisord أو سكربت + restart)
-│   └─ داخل Ubuntu: apt, git, python, node LTS, ripgrep, ffmpeg
-├─ Hermes Agent (تثبيت رسمي داخل Ubuntu، تثبيت إصدار محدد + تحديث اختياري)
-│   ├─ hermes gateway (مراسلة + Cron + API محلي)
-│   ├─ hermes TUI داخل Terminal
-│   └─ بيانات في ~/.hermes داخل rootfs (نسخ احتياطي/تصدير)
-└─ جسر أندرويد ↔ Linux: إشعارات، فتح روابط، مشاركة ملفات، حافظة
+Android App (Kotlin + Jetpack Compose, com.hermes.android)
+├─ واجهة Compose (10 مسارات في HermesRoute عبر ModalNavigationDrawer — لا شريط تنقل سفلي)
+│   ├─ المحادثة (CHAT) — ChatScreen + ThinkingPanel + ورقة خيارات «+» (ChatOptionsSheet)
+│   ├─ المعاينة (PREVIEW) — PreviewScreen (منافذ 3000/5173/8080/8000/8642 + يدوي + WebView)
+│   ├─ المهام (TASKS) — TasksScreen (Cron + حد الوكلاء الفرعيين delegation.max_concurrent_children)
+│   ├─ المهارات والذاكرة (SKILLS) — SkillsScreen (بحث/تفعيل/MEMORY.md/USER.md/بحث جلسات)
+│   ├─ المزوّدون والنماذج (PROVIDERS) — ProvidersScreen + ModelPickerSheet (41+1 + اكتشاف نماذج)
+│   ├─ البوابات وMCP (GATEWAYS) — GatewaysScreen (8 منصات مراسلة + API :8642 + CRUD/Test لخوادم MCP)
+│   ├─ الروابط (LINKS) — LinksScreen (GitHub/GitLab/Notion/Slack/Linear + Google Drive غير متاح بعد)
+│   ├─ الطرفية (TERMINAL) — TerminalScreen (ضمن قسم «متقدم» داخل الإعدادات والدرج)
+│   ├─ حالة النظام (MORE) — MoreScreen (يوجه إلى HermesScreen)
+│   └─ الإعدادات (SETTINGS) — SettingsScreen (سمات، لون تمييز، خلفية، أذونات، تحديثات، إيقاف طارئ)
+├─ طبقة الحالة والتكامل (UiState.kt — ليست stub)
+│   ├─ تستدعي RootfsInstaller وProotRunner وHermesApiClient وProviderConfigStore
+│   ├─ تستدعي TerminalManager وHermesForegroundService وUpdateManager وHermesData
+│   ├─ تعدّل ~/.hermes/.env (صلاحية 600) و~/.hermes/config.yaml عبر سكربتات Python
+│   └─ تحفظ الجلسات الأخيرة في SharedPreferences عبر ChatSessions (hermes_ui)
+├─ طبقة التحقق التجريبي (DebugVerification.kt — مزروعة بالذاكرة فقط via Intent extras)
+│   └─ seedDebugThinking / Streaming / Tools / Models / MemorySaved / SessionArchiveRestore / Links / LongConversation
+└─ طبقة Linux/Hermes (خارج هذه الحزمة — يستهلكها UiState عبر الاستيرادات أعلاه)
+    └─ PRoot + Ubuntu rootfs + Hermes Agent + ~/.hermes داخل rootfs
 ```
 
-## مراحل التنفيذ
-1. بحث وتحقق: جرد ميزات Hermes من مصدره الرسمي، طريقة التثبيت، واجهاته
-   (CLI/TUI/Gateway/API/Dashboard)، وتراخيص PRoot/Ubuntu/Termux components.
-2. إثبات مفهوم Linux: Ubuntu/PRoot + Node + Next.js hello على localhost
-   + Python + apt install، قياس أداء وذاكرة.
-3. إثبات Hermes: تثبيت كامل، إعداد نموذج، محادثة، أداة Terminal،
-   Cron، Skill، ذاكرة، Gateway واحد على الأقل.
-4. هيكل التطبيق: Compose UI، WebView، Terminal، Foreground Service،
-   أذونات (إشعارات، بطارية، تخزين اختياري)، BootReceiver.
-5. مثبت أول تشغيل: تنزيل rootfs، فك، إعداد Ubuntu، تثبيت Hermes،
-   مع شريط تقدم واستئناف عند الفشل وتحقق بصمات.
-6. تكامل الميزات واحدة واحدة مقابل قائمة جرد Hermes (لا ميزة منسية)،
-   مع وسم ما يعمل محلياً وما يحتاج خدمة بعيدة (Docker/Modal/Daytona).
-7. اختبارات: وحدة، تكامل، على جهاز حقيقي، قتل الخلفية، إعادة إقلاع،
-   Next.js dev/build، Hermes cron/notification، تحديث، نسخ احتياطي.
-8. توقيع APK/AAB، سياسة خصوصية، ملاحظات Play (قيود تنفيذ كود منزّل
-   قد تمنع النشر على Play؛ التوزيع المباشر APK/F-Droid أرجح).
+## مراحل التنفيذ وحالتها الفعلية (حتى الجولة 22 — 1.0.104 داخلي)
+| المرحلة | الحالة الفعلية | التفاصيل / المتبقي |
+|---|---|---|
+| 1. بحث وتحقق | منجزة (موثقة) | جرد ميزات Hermes وواجهاته (CLI/TUI/Gateway/API) والتراخيص. |
+| 2. إثبات مفهوم Linux | قيد التحقق الحي | طبقة `RootfsInstaller`/`ProotRunner`/`TerminalManager` مستوردة ومستدعاة من `UiState.kt`، لكن لا يوجد إثبات حي في هذه الحزمة لأداء Next.js/PRoot على REDMI Note 15. |
+| 3. إثبات Hermes | جزئية — غير مختبرة حياً بالكامل | استدعاءات `hermes config` و`hermes cron` و`hermes mcp test` موجودة بالكود، لكن لم يُثبت حياً بعد أن `github-mcp-server` يعمل على ARM64 ويعيد أدوات فعلية. |
+| 4. هيكل التطبيق | منجزة بالكود | 10 شاشات Compose + درج جانبي + ثيمات وألوان تمييز + ربط `HermesForegroundService` و`UpdateManager` و`Settings`. المتبقي: إصلاح عيوب الجولة 22 البصرية والوظيفية. |
+| 5. مثبت أول تشغيل | موصول بالكود (غير مدقق في هذه الحزمة) | `RootfsInstaller` مستدعى من `UiState.kt`؛ في `capture-screenshots.sh` يُزرع `.hermes-installed` لتجاوز التنزيل. |
+| 6. تكامل الميزات | متقدمة بالكود / تحتاج تحققاً حياً | المزوّدون (41+1)، البوابات (8 منصات + API :8642)، MCP CRUD/Test، الروابط (GitHub/GitLab/Notion/Slack/Linear)، المهام، المهارات والذاكرة مربوطة بـ`UiState.kt`. المتبقي: `Google Drive` OAuth غير متاح، البحث في الجلسات لا يزال عبر `onAskAgent`، وإصلاح حالات الفشل الآمن في `Links`/`MCP`. |
+| 7. اختبارات | جزئية (محاكي + مزروع فقط) | `capture-screenshots.sh` يغطي 22 لقطة محاكي فقط وغالباً بحالات مزروعة (`DebugVerification`)؛ تأكيدان قديمان عطّلا الجولة 21 (`"متوسط"` و`"MCP مفعّل"`). ينقص: اختبار حي على REDMI Note 15، قتل الخلفية/إعادة إقلاع، Next.js dev/build، `hermes mcp test github` فعلي على ARM64، تحديث، ونسخ احتياطي فعلي. |
+| 8. توقيع APK/AAB والتوزيع | لم يُنشر بعد | الإصدار الحالي `1.0.104` داخلي على المحاكي فقط. مراجعة التراخيص وسياسة Play ما زالت مطلوبة. |
+
+## ما هو مزروع/تجريبي فقط (لا يُعدّ إثباتاً حياً)
+- صور الجولة 11–14، 17، 19–22 تستخدم `DebugVerification` عبر `Intent` extras داخل المحاكي فقط.
+- شارة «الأدوات جاهزة» في صورة 19 (GitHub) مزروعة عبر `DebugVerification.seedLinks()`.
+- تحقق الذاكرة (15) واستعادة الجلسة (16) يسجلان كتابة/قراءة حقيقية محلياً عبر `Log.i` لكنهما مفعّلان بمسارات debug.
+- لم تُوثَّق هذه الجولة لقطات 12–14 و20–22 بسبب توقف `capture-screenshots.sh` مبكراً عند تأكيدات قديمة.
 
 ## مخاطر رئيسية
 - حجم التطبيق/rootfs (مئات MB إلى GBs) ووقت أول تثبيت.
 - أداء PRoot في البناءات الكبيرة، وحدود ذاكرة الهاتف وحرارته.
 - قتل OEM للخلفية، وقيود أندرويد 12+ على العمليات الفرعية (phantom).
 - ثنائيات ARM64 مفقودة لبعض حزم npm/Python.
-- مفاتيح API والبوابات: تخزين آمن وعدم تسريبها لسجلات/إشعارات.
+- مفاتيح API والبوابات والروابط: تخزين آمن في `~/.hermes/.env` (600) وعدم تسريبها لسجلات/إشعارات أو أخطاء proot خام.
+- `hermes mcp test` قد يعيد `exitCode == 0` حتى عند فشل الاتصال أو HTTP 401؛ الاعتماد على رمز الخروج وحده يعطي جاهزية كاذبة.
 - تراخيص: Hermes MIT، PRoot GPL، Ubuntu علامات/حزم — مراجعة قبل توزيع.
 
-## ما يُسلَّم في هذه الجولة
-خطة + تقارير وكلاء متوازين + هيكل مشروع واختبارات تحقق، مع تحديد
-صريح لما تم اختباره فعلاً وما ينتظر جهازاً حقيقياً. لا ادعاء APK جاهز
-قبل بنائه وتجربته على هاتف.
+## الحالة الحالية والمتبقي قبل أي ادعاء جاهزية
+- **موجود بالكود:** كل شاشات الواجهة الـ10 وتكاملات `UiState.kt` مع `~/.hermes/.env` و`config.yaml` وأدوات Hermes.
+- **مطلوب إصلاحه الآن (الجولة 22):**
+  1. تحديث تأكيدات `capture-screenshots.sh` ومنع التوقف الصامت الذي يُسقط صور 12–14 و20–22.
+  2. إضافة مفتاح تشغيل/إيقاف ظاهر للتفكير في ورقة «+» مع جلب دقيق لكل نموذج.
+  3. إصلاح تباعد صفوف الأدوات وسطر التفكير وخط الزمن العمودي في `ChatScreen.kt`.
+  4. تعريب/تقليم أخطاء `proot` الخام واتجاهها في البوابات، وتخصيص أيقونة لكل منصة مراسلة.
+  5. تمييز أيقونة «الروابط» في الإعدادات والدرج عن أيقونة المزوّدين، وتحديث أيقونات الخدمات في `LinksScreen.kt`.
+  6. تشديد الفشل الآمن في الروابط وMCP (فحص checksum إجباري، عدم اعتبار stderr نجاحاً لـ`npx`، عدم ادعاء `READY` بدون `enabled: true` + نتيجة `hermes mcp test` إيجابية، انتظار حذف MCP عند الفصل).
+- **ينتظر جهازاً حقيقياً (ARM64 — REDMI Note 15):** تثبيت `github-mcp-server` الحقيقي، فحص `hermes mcp test github` بعودة أدوات فعلية، استدعاء أداة GitHub حية من المحادثة، اختبار استمرار الخلفية بعد قتل OEM وإعادة الإقلاع، واختبار Next.js على localhost.

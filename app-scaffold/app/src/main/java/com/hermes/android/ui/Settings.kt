@@ -84,22 +84,6 @@ private fun SimpleScreenTitle(title: String) {
     )
 }
 
-/** قسم بسيط بلا بطاقة داخل بطاقة، وبلا شريط بنفسجي وبلا وصف شرحي افتراضي. */
-@Composable
-private fun PlainSection(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        content()
-    }
-}
-
 @Composable
 fun SettingsScreen(
     state: HermesUiState,
@@ -208,8 +192,13 @@ fun SettingsScreen(
                 SettingsNavCard(
                     HermesIcons.Gateways,
                     "بوابات المراسلة",
-                    "Telegram · Discord · MCP"
+                    "Telegram · Discord · أدوات إضافية"
                 ) { go(HermesRoute.GATEWAYS) }
+                SettingsNavCard(
+                    HermesIcons.ExternalLink,
+                    "الروابط",
+                    "ربط الحسابات والأدوات الخارجية"
+                ) { go(HermesRoute.LINKS) }
             }
         }
 

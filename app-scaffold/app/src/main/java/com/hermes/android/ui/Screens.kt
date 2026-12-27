@@ -256,38 +256,40 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
                 else "النموذج: ${state.modelName}"
             ) { go(Destination.PROVIDERS) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            Text("الأدوات المفعّلة (عرض فقط — تُضبط بطلبك من الوكيل)", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
-            ) {
-                state.toolToggles.forEach { (name, on) ->
-                    Surface(
-                        shape = CircleShape,
-                        color = if (on) MaterialTheme.semanticColors.success.copy(alpha = 0.10f)
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (on) MaterialTheme.semanticColors.success.copy(alpha = 0.35f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            Text("الأدوات المفعّلة", style = MaterialTheme.typography.labelLarge)
+            Text(
+                state.toolConfigSource,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            state.toolToggles.forEach { (name, on) ->
+                Row(
+                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HermesIcon(
+                        if (on) HermesIcons.Check else HermesIcons.Close, null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (on) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        name, style = MaterialTheme.typography.bodyLarge,
+                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = on,
+                        onCheckedChange = { checked -> state.setToolEnabled(name, checked) },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedBorderColor = Color.Transparent,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant
                         )
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = HermesSpacing.md, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            HermesIcon(
-                                if (on) HermesIcons.Check else HermesIcons.Close, null,
-                                modifier = Modifier.size(12.dp),
-                                tint = if (on) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                name, style = MaterialTheme.typography.labelSmall,
-                                color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    )
                 }
             }
             Text(

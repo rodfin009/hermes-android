@@ -495,3 +495,69 @@ fun ProviderLogo(
         }
     }
 }
+private val serviceIconColors = mapOf(
+    "github" to Color(0xFFEDEFF5),
+    "gitlab" to Color(0xFFFC6D26),
+    "notion" to Color(0xFFEDEFF5),
+    "linear" to Color(0xFF5E6AD2),
+    "drive" to Color(0xFF4285F4),
+    "telegram" to Color(0xFF26A5E4),
+    "discord" to Color(0xFF5865F2),
+    "whatsapp" to Color(0xFF25D366),
+    "matrix" to Color(0xFFEDEFF5),
+    "signal" to Color(0xFF3A76F0)
+)
+
+fun hasServiceIcon(id: String): Boolean = id.lowercase() in serviceIconColors
+
+/** أيقونة خدمة أصلية من assets/service-icons/ بألوانها، داخل بلاطة موحّدة. */
+@Composable
+fun ServiceIcon(
+    id: String,
+    displayName: String,
+    size: Dp = 40.dp,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val key = id.lowercase()
+    val paths = remember(key) {
+        runCatching {
+            val text = context.assets.open("service-icons/$key.svg").bufferedReader().readText()
+            Regex("""<path\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .findAll(text).mapNotNull { m ->
+                    svgAttr(m.value, "d")?.let { d ->
+                        val path = PathParser().parsePathString(d).toPath()
+                        if (m.value.contains("evenodd", ignoreCase = true)) {
+                            path.fillType = PathFillType.EvenOdd
+                        }
+                        path
+                    }
+                }.toList()
+        }.getOrDefault(emptyList())
+    }
+    val shape = RoundedCornerShape(size * 0.32f)
+    Box(
+        modifier
+            .size(size)
+            .clip(shape)
+            .background(LogoTile)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (paths.isNotEmpty()) {
+            Canvas(Modifier.matchParentSize().padding(size * 0.22f)) {
+                val s = minOf(this.size.width / 24f, this.size.height / 24f)
+                withTransform({ scale(s, s, Offset.Zero) }) {
+                    paths.forEach { drawPath(it, serviceIconColors[key] ?: Color(0xFFEDEFF5)) }
+                }
+            }
+        } else {
+            Text(
+                displayName.take(1).uppercase(),
+                color = Color(0xFFEDEFF5),
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.42f).sp
+            )
+        }
+    }
+}

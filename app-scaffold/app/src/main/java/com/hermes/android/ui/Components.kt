@@ -491,7 +491,7 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                 shape = RoundedCornerShape(HermesRadius.lg),
                 colors = CardDefaults.cardColors(containerColor = container),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
+                border = softBorder()
             ) {
                 Row(
                     Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.xs, top = HermesSpacing.xs, bottom = HermesSpacing.xs),
@@ -621,4 +621,22 @@ fun ConfirmDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel) } }
     )
+}
+/** قرص نجاح أخضر واحد بلغة لونية واحدة (semantic success) — أدوات مكتملة وروابط متصلة. */
+@Composable
+fun SuccessCheck(contentDescription: String, modifier: Modifier = Modifier) {
+    val success = MaterialTheme.semanticColors.success
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(success)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        HermesIcon(
+            HermesIcons.Check, null,
+            modifier = Modifier.size(11.dp),
+            tint = if (success.luminance() > 0.5f) Color(0xFF052E16) else Color.White
+        )
+    }
 }

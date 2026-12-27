@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class HermesRoute {
-    CHAT, PREVIEW, TASKS, SKILLS, MORE, SETTINGS, PROVIDERS, GATEWAYS, TERMINAL
+    CHAT, PREVIEW, TASKS, SKILLS, MORE, SETTINGS, PROVIDERS, GATEWAYS, LINKS, TERMINAL
 }
 
 fun HermesRoute.iconRes(): Int = when (this) {
@@ -77,6 +77,7 @@ fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.SETTINGS -> HermesIcons.Settings
     HermesRoute.PROVIDERS -> HermesIcons.Layers
     HermesRoute.GATEWAYS -> HermesIcons.Gateways
+    HermesRoute.LINKS -> HermesIcons.ExternalLink
     HermesRoute.TERMINAL -> HermesIcons.Terminal
 }
 
@@ -89,6 +90,7 @@ fun HermesRoute.labelAr(): String = when (this) {
     HermesRoute.SETTINGS -> "الإعدادات"
     HermesRoute.PROVIDERS -> "المزوّدون والنماذج"
     HermesRoute.GATEWAYS -> "البوابات"
+    HermesRoute.LINKS -> "الروابط"
     HermesRoute.TERMINAL -> "الطرفية"
 }
 
@@ -143,10 +145,26 @@ fun HermesApp() {
             state.seedDebugStreaming()
             state.seedDebugReasoning("medium")
         }
+        if (intent?.getBooleanExtra("hermes_seed_tools", false) == true ||
+            intent?.getBooleanExtra("seedDebugTools", false) == true
+        ) {
+            state.seedDebugTools()
+        }
         if (intent?.getBooleanExtra("hermes_seed_memory_saved", false) == true ||
             intent?.getBooleanExtra("seedDebugMemorySaved", false) == true
         ) {
             state.seedDebugMemorySaved()
+        }
+        if (intent?.getBooleanExtra("seedDebugLinks", false) == true ||
+            intent?.getBooleanExtra("hermes_seed_links", false) == true
+        ) {
+            state.seedDebugLinks()
+        }
+        if (intent?.getBooleanExtra("seedDebugLongConversation", false) == true ||
+            intent?.getBooleanExtra("hermes_seed_long_conversation", false) == true
+        ) {
+            state.seedDebugLongConversation()
+            state.seedDebugReasoning("medium")
         }
         if (intent?.getBooleanExtra("hermes_seed_session_restore", false) == true ||
             intent?.getBooleanExtra("seedDebugSessionArchiveRestore", false) == true
@@ -371,6 +389,8 @@ fun HermesApp() {
                                             )
                                             HermesRoute.GATEWAYS ->
                                                 GatewaysScreen(state, ::askAndGo)
+                                            HermesRoute.LINKS ->
+                                                LinksScreen(state)
                                             HermesRoute.TERMINAL ->
                                                 TerminalScreen(state)
                                         }
