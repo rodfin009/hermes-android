@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/Providers.kt =====
 package com.hermes.android.ui
 
 import android.content.ClipboardManager
@@ -72,6 +71,18 @@ val ProviderAuth.labelAr: String
 
 val hermesProviders: List<HermesProvider> = HermesProviders.all
 
+/**
+ * يطابق المزوّد الحالي سواء مُرّر بالـ id أو الاسم أو كنموذج بصيغة provider/model.
+ */
+private fun HermesProvider.matchesCurrent(current: String): Boolean {
+    val value = current.trim()
+    if (value.isEmpty()) return false
+    if (id.equals(value, ignoreCase = true) || displayName.equals(value, ignoreCase = true)) return true
+    val prefix = value.substringBefore('/')
+    return prefix.isNotEmpty() &&
+        (id.equals(prefix, ignoreCase = true) || displayName.equals(prefix, ignoreCase = true))
+}
+
 @Composable
 fun ProvidersScreen(
     initialProvider: String,
@@ -85,7 +96,7 @@ fun ProvidersScreen(
     var query by remember { mutableStateOf("") }
     var editing by remember {
         mutableStateOf(
-            if (autoEdit) hermesProviders.firstOrNull { it.displayName == initialProvider || it.id == initialProvider }
+            if (autoEdit) hermesProviders.firstOrNull { it.matchesCurrent(initialProvider) }
             else null
         )
     }
@@ -113,7 +124,7 @@ fun ProvidersScreen(
         } else {
             ProviderEditor(
                 provider = ed,
-                initialModel = if (ed.displayName == initialProvider || ed.id == initialProvider) initialModel else "",
+                initialModel = if (ed.matchesCurrent(initialProvider)) initialModel else "",
                 onBack = { editing = null },
                 onSave = { provider, model ->
                     onSaved(provider.displayName, model)
@@ -186,7 +197,7 @@ private fun ProvidersList(
                 items(providers, key = { it.id }) { provider ->
                     ProviderListRow(
                         provider = provider,
-                        selected = provider.displayName == currentProvider || provider.id == currentProvider,
+                        selected = provider.matchesCurrent(currentProvider),
                         hasSavedKey = provider.id in savedKeyIds,
                         onClick = { onSelect(provider) }
                     )
@@ -196,7 +207,10 @@ private fun ProvidersList(
     }
 }
 
-/** صف نظيف: شعار موحّد + اسم + وصف كامل بلا قصّ + شارات صريحة للحالي والمفتاح المحفوظ. */
+/**
+ * صف موحّد الارتفاع: شعار + اسم + وصف بسطر واحد، وشارتا «الحالي» و«محفوظ»
+ * داخل صف العنوان بدل تكديسهما عمودياً حتى لا تتضخم بطاقات OAuth/Ramp.
+ */
 @Composable
 private fun ProviderListRow(provider: HermesProvider, selected: Boolean, hasSavedKey: Boolean, onClick: () -> Unit) {
     Surface(
@@ -210,26 +224,36 @@ private fun ProviderListRow(provider: HermesProvider, selected: Boolean, hasSave
             if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         ),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).semantics(mergeDescendants = true) {
-            contentDescription = buildString {
-                append(provider.displayName); append(" — "); append(provider.auth.labelAr)
-                if (hasSavedKey) append("، مفتاح محفوظ")
-                if (selected) append("، المزوّد الحالي")
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = buildString {
+                    append(provider.displayName); append(" — "); append(provider.auth.labelAr)
+                    if (hasSavedKey) append("، مفتاح محفوظ")
+                    if (selected) append("، المزوّد الحالي")
+                }
+                role = Role.Button
             }
-            role = Role.Button
-        }
     ) {
-        Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             ProviderLogo(provider.id, provider.displayName, size = 40.dp)
             Spacer(Modifier.width(HermesSpacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        provider.displayName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                        provider.displayName,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (selected) {
-                        Spacer(Modifier.width(HermesSpacing.sm))
+                        Spacer(Modifier.width(HermesSpacing.xs))
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -244,34 +268,44 @@ private fun ProviderListRow(provider: HermesProvider, selected: Boolean, hasSave
                             )
                         }
                     }
-                }
-                if (provider.noteAr != null) {
-                    Text(
-                        provider.noteAr, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.width(HermesSpacing.sm))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AuthBadge(provider.auth)
-                if (hasSavedKey) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.semanticColors.success.copy(alpha = 0.13f),
-                        border = BorderStroke(1.dp, MaterialTheme.semanticColors.success.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = HermesSpacing.sm, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    if (hasSavedKey) {
+                        Spacer(Modifier.width(HermesSpacing.xs))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.semanticColors.success.copy(alpha = 0.13f),
+                            border = BorderStroke(1.dp, MaterialTheme.semanticColors.success.copy(alpha = 0.35f))
                         ) {
-                            HermesIcon(HermesIcons.Lock, null, modifier = Modifier.size(11.dp), tint = MaterialTheme.semanticColors.success)
-                            Text("محفوظ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.semanticColors.success, maxLines = 1)
+                            Row(
+                                Modifier.padding(horizontal = HermesSpacing.sm, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                HermesIcon(
+                                    HermesIcons.Lock,
+                                    null,
+                                    modifier = Modifier.size(10.dp),
+                                    tint = MaterialTheme.semanticColors.success
+                                )
+                                Text(
+                                    "محفوظ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.semanticColors.success,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
+                Text(
+                    provider.noteAr ?: "مزوّد ${provider.auth.labelAr}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+            Spacer(Modifier.width(HermesSpacing.sm))
+            AuthBadge(provider.auth)
         }
     }
 }

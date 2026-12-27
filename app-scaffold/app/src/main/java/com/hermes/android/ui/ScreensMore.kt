@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/ScreensMore.kt =====
 package com.hermes.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
@@ -163,21 +162,29 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 )
             }
 
-            // LazyRow يمنع الشريحة اليتيمة «كل 30 دقيقة» بدل التفاف ChipRow.
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(scheduleOptions) { option ->
-                    val selected = newSchedule == option
-                    FilterChip(
-                        selected = selected,
-                        onClick = { newSchedule = option },
-                        label = { Text(option) },
-                        modifier = Modifier
-                            .heightIn(min = HermesIconSize.touchTarget)
-                            .semantics {
-                                contentDescription = "جدولة: $option"
-                                stateDescription = if (selected) "محدد" else "غير محدد"
-                            }
-                    )
+            // شبكة 2×2 بدل LazyRow: كل خيارات الجدولة ظاهرة بلا قصّ أو تمرير أفقي.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                scheduleOptions.chunked(2).forEach { rowOptions ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowOptions.forEach { option ->
+                            val selected = newSchedule == option
+                            FilterChip(
+                                selected = selected,
+                                onClick = { newSchedule = option },
+                                label = { Text(option) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = HermesIconSize.touchTarget)
+                                    .semantics {
+                                        contentDescription = "جدولة: $option"
+                                        stateDescription = if (selected) "محدد" else "غير محدد"
+                                    }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -213,7 +220,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 )
             }
 
-            // بدل Slider المكسور: اختيار صريح 1..6 كشرائح أفقية قابلة للتمرير.
+            // اختيار صريح 1..6 كشرائح أفقية قابلة للتمرير.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items((1..6).toList()) { n ->
                     val selected = state.subagentLimit.roundToInt() == n

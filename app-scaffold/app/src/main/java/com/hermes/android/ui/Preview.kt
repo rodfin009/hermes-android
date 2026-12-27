@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/Preview.kt =====
 package com.hermes.android.ui
 
 import android.content.ClipData
@@ -51,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -136,8 +136,8 @@ private fun buildWebView(
         ) {
             if (request?.isForMainFrame == true) {
                 onMainError(arabicWebError(error?.description?.toString()))
-                // لا نحمّل about:blank هنا: كان onPageStarted يمسح الخطأ فوراً
-                // فتظهر شاشة بيضاء صامتة بدل بطاقة الخطأ العربية.
+                // أوقف تحميل صفحة الخطأ الخام؛ واجهة Compose تغطي WebView تماماً.
+                view?.stopLoading()
             }
         }
     }
@@ -351,14 +351,16 @@ fun PreviewInlineCard(
                                     w.loadUrl(card.url)
                                 }
                             },
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(if (miniError == null) 1f else 0f)
                         )
 
                         if (miniError != null) {
                             Box(
                                 Modifier
                                     .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
+                                    .background(MaterialTheme.colorScheme.surface),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(
@@ -404,7 +406,7 @@ fun PreviewInlineCard(
     }
 }
 
-/** شاشة المعاينة: ترويسة واحدة مدمجة، شارة منفذ عربية، وأزرار موسومة نصياً. */
+/** شاشة المعاينة: ترويسة واحدة مدمجة، شريط عنوان بلا شارة منفذ مكررة، وأزرار موسومة نصياً. */
 @Composable
 fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String) -> Unit) {
     val context = LocalContext.current
@@ -448,7 +450,7 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             .fillMaxSize()
             .navigationBarsPadding()
     ) {
-        // ترويسة واحدة فقط: رجوع + شريط العنوان + شارة المنفذ.
+        // ترويسة واحدة فقط: رجوع + شريط عنوان كامل العرض. أزلنا شارة المنفذ المكررة.
         Row(
             Modifier
                 .fillMaxWidth()
@@ -529,8 +531,6 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                     }
                 }
             }
-
-            PortBadge(state.previewPort)
         }
 
         if (isLoading && progress in 1..99) {
@@ -637,14 +637,16 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                         }
                     ).also { webView = it }
                 },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(if (errorMessage == null) 1f else 0f)
             )
 
             if (errorMessage != null) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f)),
+                        .background(MaterialTheme.colorScheme.background),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(

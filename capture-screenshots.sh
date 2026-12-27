@@ -109,7 +109,7 @@ adb shell pidof $PKG || { echo "APP DIED"; adb logcat -d | tail -200; }
 shot 01-chat
 
 # Keyboard open over the composer (coordinate tap: placeholder is not in hierarchy)
-adb shell input tap 600 2260; sleep 3
+adb shell input tap 600 2120; sleep 3
 adb shell dumpsys input_method | grep -E "mInputShown|mShowRequested" | head -3
 shot 02-keyboard
 adb shell input keyevent 111; sleep 2
