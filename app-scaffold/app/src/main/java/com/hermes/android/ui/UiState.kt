@@ -1195,17 +1195,25 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         "PY=$(command -v python3); [ -x /root/.hermes/venv/bin/python ] && PY=/root/.hermes/venv/bin/python; \"\$PY\""
 
     private fun runPythonJson(script: String, payload: JSONObject): Result<String> {
-        val b64 = encodePayload(payload)
-        val cmd = "${hermesPythonBin()} -c ${shq(script)} ${shq(b64)}"
-        val result = runner.runShellCapture(cmd)
-        return if (result.exitCode == 0) {
-            Result.success(result.output.trim())
-        } else {
-            Result.failure(IllegalStateException(result.output.ifBlank { "تعذر تنفيذ الأمر داخل Ubuntu" }.take(300)))
+        // Never crash the app from a background data load: report as failure.
+        return try {
+            val b64 = encodePayload(payload)
+            val cmd = "${hermesPythonBin()} -c ${shq(script)} ${shq(b64)}"
+            val result = runner.runShellCapture(cmd)
+            if (result.exitCode == 0) {
+                Result.success(result.output.trim())
+            } else {
+                Result.failure(IllegalStateException(result.output.ifBlank { "تعذر تنفيذ الأمر داخل Ubuntu" }.take(300)))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
-    private val envReadScript = """
+    // Custom getters (no backing field): init{} launches IO loads before
+    // property initializers below it would run, so a plain val could be
+    // read as null by a fast IO thread and crash in shq().
+    private val envReadScript get() = """
         import base64, json, os, sys
         p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
@@ -1224,7 +1232,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         print(json.dumps({'values': values}))
     """.trimIndent()
 
-    private val envUpsertScript = """
+    private val envUpsertScript get() = """
         import base64, json, os, sys, tempfile
         p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
@@ -1266,7 +1274,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         print(json.dumps({'ok': True}))
     """.trimIndent()
 
-    private val configScript = """
+    private val configScript get() = """
         import base64, json, os, sys, tempfile
         try:
             import yaml
