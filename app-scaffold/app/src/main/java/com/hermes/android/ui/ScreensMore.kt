@@ -1,10 +1,6 @@
 package com.hermes.android.ui
 
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 
 import androidx.compose.ui.text.input.VisualTransformation
 
@@ -74,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -661,17 +658,19 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
 
         PlainSection("بوابات المراسلة") {
             Text(
-                buildAnnotatedString {
-                    append("أدخل التوكن أو بيانات المنصة واضغط حفظ وتفعيل؛ تُخزَّن الأسرار محلياً في ")
-                    // مسار تقني باتجاه LTR صريح حتى لا ينعكس داخل النص العربي.
-                    withStyle(SpanStyle(textDirection = TextDirection.Ltr)) {
-                        append("\u200E~/.hermes/.env\u200E")
-                    }
-                    append(" بصلاحية 600.")
-                },
+                "أدخل التوكن أو بيانات المنصة واضغط حفظ وتفعيل؛ تُخزَّن الأسرار محلياً بصلاحية 600 في:",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            // مسار تقني في سطر LTR مستقل حتى لا ينعكس داخل النص العربي.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    "~/.hermes/.env",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             state.gateways.forEach { platform ->
                 val spec = HermesGatewayCatalog.byId(platform.id)
