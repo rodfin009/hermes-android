@@ -410,7 +410,8 @@ fun ChatOptionsSheet(
     onDismiss: () -> Unit,
     onCamera: () -> Unit,
     onPickFile: () -> Unit,
-    onPickImage: () -> Unit
+    onPickImage: () -> Unit,
+    onPreview: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var page by remember { mutableStateOf(ChatOptionsPage.MAIN) }
@@ -441,7 +442,7 @@ fun ChatOptionsSheet(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
-                .height(264.dp)
+                .height(320.dp)
         ) {
             AnimatedContent(
                 targetState = page,
@@ -492,6 +493,11 @@ fun ChatOptionsSheet(
                             icon = HermesIcons.Image,
                             label = "رفع صورة",
                             onClick = { onDismiss(); onPickImage() }
+                        )
+                        OptionAction(
+                            icon = HermesIcons.PreviewWindow,
+                            label = "معاينة",
+                            onClick = { onDismiss(); onPreview() }
                         )
                         OptionAction(
                             icon = HermesIcons.Thinking,

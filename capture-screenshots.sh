@@ -211,6 +211,14 @@ shot 10b-thinking-page
 back
 sleep 1
 back
+sleep 1
+tap "خيارات المحادثة" desc
+sleep 1
+tap "معاينة" exact
+sleep 2
+shot 07-preview
+back
+sleep 1
 
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity --ez seedDebugAttachments true
@@ -228,7 +236,7 @@ tap "القائمة الجانبية" desc
 sleep 2
 shot 04-drawer
 
-for pair in "المهام:05-tasks" "المهارات:06-skills" "المعاينة:07-preview" "المزوّدون والنماذج:08-providers" "الإعدادات:09-settings"; do
+for pair in "المهام:05-tasks" "المهارات:06-skills" "المزوّدون والنماذج:08-providers" "الإعدادات:09-settings"; do
   label="${pair%%:*}"; file="${pair##*:}"
   tap "القائمة الجانبية" desc || true
   if ! tap "$label" exact; then
@@ -322,6 +330,7 @@ if [ "$PART" = "1" ]; then
   assert_xml_grep 10-plus-options.xml "كاميرا"
   assert_xml_grep 10-plus-options.xml "رفع ملف"
   assert_xml_grep 10-plus-options.xml "رفع صورة"
+  assert_xml_grep 10-plus-options.xml "معاينة"
   assert_xml_grep 10-plus-options.xml "التفكير"
   if grep -qE "المهارات والذاكرة|حالة النظام|محادثة جديدة" shots/10-plus-options.xml; then
     fail "10-plus-options still contains deleted rows"

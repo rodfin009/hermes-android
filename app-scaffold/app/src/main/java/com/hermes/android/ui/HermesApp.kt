@@ -515,7 +515,8 @@ fun HermesApp() {
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     }.onFailure { state.banner = "تعذّر فتح منتقي الصور." }
-                                }
+                                },
+                                onPreview = { push(HermesRoute.PREVIEW) }
                             )
                         }
                         if (modelSheetOpen) {

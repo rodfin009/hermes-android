@@ -211,7 +211,7 @@ private data class DrawerEntrySpec(
     val route: HermesRoute, @DrawableRes val icon: Int, val title: String
 )
 
-private val MAIN_ENTRIES = listOf(HermesRoute.CHAT, HermesRoute.TASKS, HermesRoute.SKILLS, HermesRoute.PREVIEW)
+private val MAIN_ENTRIES = listOf(HermesRoute.CHAT, HermesRoute.TASKS, HermesRoute.SKILLS)
 private val TOOL_ENTRIES = listOf(
     HermesRoute.PROVIDERS, HermesRoute.GATEWAYS, HermesRoute.LINKS, HermesRoute.TERMINAL,
     HermesRoute.MORE, HermesRoute.SETTINGS
