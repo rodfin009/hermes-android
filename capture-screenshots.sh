@@ -300,6 +300,23 @@ if [ "$TOOLS_OK" != "1" ]; then
 fi
 echo "SEEDED TOOLS VERIFIED (7 categories)"
 
+# ---- 18: gateways screen (Gemini round19: real config forms + MCP) ----
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true
+sleep 2
+if ! tap "البوابات" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "البوابات" exact || tap "البوابات" contains
+fi
+sleep 2
+shot 18-gateways
+grep -q "بوابات المراسلة" shots/18-gateways.xml && echo "GATEWAYS SCREEN VERIFIED" || echo "WARNING: gateways heading absent in 18-gateways.xml"
+
 FAIL=0
 assert_xml_grep() {
   if ! grep -q -- "$2" "shots/$1"; then

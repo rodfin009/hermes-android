@@ -1,5 +1,29 @@
 package com.hermes.android.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+
+import androidx.compose.ui.text.input.VisualTransformation
+
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+
+import androidx.compose.ui.text.input.KeyboardType
+
+import androidx.compose.runtime.mutableStateMapOf
+
+import androidx.compose.material3.TextButton
+
+import androidx.compose.material3.AlertDialog
+
+import androidx.compose.foundation.text.KeyboardOptions
+
+import androidx.compose.foundation.clickable
+
+import androidx.compose.animation.shrinkVertically
+
+import androidx.compose.animation.expandVertically
+
+import androidx.compose.animation.AnimatedVisibility
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -179,6 +203,11 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
+                Text(
+                    state.subagentConfigSource,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items((1..6).toList()) { n ->
@@ -540,118 +569,655 @@ internal fun SearchField(
     )
 }
 
+private fun gatewayIcon(id: String): Int = when (id) {
+    "telegram", "discord", "slack", "whatsapp", "email", "matrix", "signal" -> HermesIcons.Gateways
+    "ntfy" -> HermesIcons.Webhook
+    "api_server" -> HermesIcons.HealthCheck
+    else -> HermesIcons.Gateways
+}
+
 @Composable
 fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
+    var expandedId by remember { mutableStateOf<String?>(null) }
+    var pendingClearSpec by remember { mutableStateOf<GatewayPlatformSpec?>(null) }
+    var editingMcp by remember { mutableStateOf<McpServerItem?>(null) }
+    var showMcpDialog by remember { mutableStateOf(false) }
+    var pendingDeleteMcp by remember { mutableStateOf<McpServerItem?>(null) }
+
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-
         PlainSection("حالة Gateway") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = HermesIconSize.touchTarget),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(HermesRadius.xl),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                StatusDot(state.gatewayState)
-                Spacer(Modifier.width(10.dp))
-                Text("Gateway", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                StatusChip(state.gatewayState)
+                Column(
+                    Modifier.padding(HermesSpacing.card),
+                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = HermesIconSize.touchTarget),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusDot(state.gatewayState)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Gateway", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        StatusChip(state.gatewayState)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                        PrimaryAction(
+                            if (state.gatewayState == RunState.RUNNING) "إيقاف Gateway" else "تشغيل Gateway",
+                            Modifier.weight(1f)
+                        ) { state.toggleGateway() }
+                        IconOutlinedButton(
+                            HermesIcons.HealthCheck,
+                            "تحديث",
+                            Modifier.width(120.dp)
+                        ) {
+                            state.loadGatewaysAndEnv()
+                            state.loadMcpServers()
+                        }
+                    }
+                    IconOutlinedButton(
+                        HermesIcons.Refresh,
+                        "إعادة تشغيل Gateway بعد الحفظ",
+                        Modifier.fillMaxWidth()
+                    ) { state.restartGateway() }
+                }
             }
-
-            PrimaryAction(
-                if (state.gatewayState == RunState.RUNNING) "إيقاف Gateway" else "تشغيل Gateway",
-                Modifier.fillMaxWidth()
-            ) { state.toggleGateway() }
         }
 
-        PlainSection("المنصات") {
+        state.gatewayError?.let { err ->
             Text(
-                "لإعداد منصة اطلبها من الوكيل، ثم أعد تشغيل Gateway لتظهر مفعّلة.",
+                err,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = HermesSpacing.xs)
+            )
+        }
+
+        PlainSection("بوابات المراسلة") {
+            Text(
+                "أدخل التوكن أو بيانات المنصة واضغط حفظ وتفعيل؛ تُخزَّن الأسرار محلياً في ~/.hermes/.env بصلاحية 600.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             state.gateways.forEach { platform ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 56.dp)
-                        .clip(RoundedCornerShape(HermesRadius.md))
-                        .semantics {
-                            contentDescription = "منصة ${platform.name}، ${platform.tag}"
-                            stateDescription = if (platform.enabled) "مفعّلة" else "معطّلة"
-                        }
-                        .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                val spec = HermesGatewayCatalog.byId(platform.id)
+                val isLocal = platform.id == "api_server"
+                val expanded = expandedId == platform.id && spec != null
+                val busy = state.gatewayBusyId == platform.id
+
+                Surface(
+                    shape = RoundedCornerShape(HermesRadius.xl),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    RowIconBox(HermesIcons.Gateways, null)
-                    Column(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(platform.name, style = MaterialTheme.typography.bodyLarge)
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 64.dp)
+                                .clickable(enabled = !isLocal && spec != null) {
+                                    expandedId = if (expanded) null else platform.id
+                                }
+                                .semantics {
+                                    contentDescription = "منصة ${platform.name}، ${platform.tag}"
+                                    stateDescription = if (platform.enabled) "مفعّلة" else "معطّلة"
+                                }
+                                .padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
                         ) {
-                            Text(
-                                platform.tag,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            RowIconBox(gatewayIcon(platform.id), platform.name)
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(platform.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    GatewayBadge(platform.tag, active = false)
+                                    if (!isLocal) {
+                                        GatewayBadge(
+                                            if (platform.configured) "مُعدَّة" else "غير مُعدَّة",
+                                            active = platform.configured
+                                        )
+                                    }
+                                }
+                            }
+                            Switch(
+                                checked = platform.enabled,
+                                onCheckedChange = if (isLocal) null else { checked ->
+                                    if (checked && !platform.configured) {
+                                        expandedId = platform.id
+                                    } else {
+                                        state.toggleGatewayPlatform(platform, checked)
+                                    }
+                                },
+                                enabled = !isLocal && !busy,
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedBorderColor = Color.Transparent,
+                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                )
                             )
                         }
-                    }
 
-                    Switch(
-                        checked = platform.enabled,
-                        onCheckedChange = null,
-                        enabled = false,
-                        colors = SwitchDefaults.colors(
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                        )
+                        AnimatedVisibility(
+                            visible = expanded && spec != null,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            if (spec != null) {
+                                GatewayConfigForm(
+                                    spec = spec,
+                                    platform = platform,
+                                    initialValues = state.gatewayEnvValues,
+                                    busy = busy,
+                                    onSave = { values, enable ->
+                                        state.saveGatewayConfig(spec, values, enable)
+                                    },
+                                    onRequestClear = { pendingClearSpec = spec }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        PlainSection("خوادم MCP") {
+            state.mcpError?.let { err ->
+                Text(
+                    err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            if (state.mcpServers.isEmpty()) {
+                EmptyState(
+                    HermesIcons.Webhook,
+                    "لا خوادم MCP مضافة",
+                    "أضف خادماً محلياً (stdio) أو بعيداً (HTTP) من الواجهة مباشرة."
+                )
+            } else {
+                state.mcpServers.forEach { server ->
+                    McpServerCard(
+                        server = server,
+                        busy = state.mcpBusy,
+                        onToggle = { enabled -> state.toggleMcpServer(server.name, enabled) },
+                        onTest = { state.testMcpServer(server.name) },
+                        onEdit = {
+                            editingMcp = server
+                            showMcpDialog = true
+                        },
+                        onDelete = { pendingDeleteMcp = server }
                     )
                 }
             }
 
-            IconOutlinedButton(
-                HermesIcons.Gateways,
-                "إعداد منصة عبر الوكيل",
-                Modifier.fillMaxWidth()
+            PrimaryAction(
+                "إضافة خادم MCP",
+                Modifier.fillMaxWidth(),
+                enabled = !state.mcpBusy
             ) {
-                onAskAgent("ساعدني خطوة بخطوة في إعداد بوابة Telegram وربطها بـ Gateway، ثم أعد تشغيله.")
+                editingMcp = null
+                showMcpDialog = true
+            }
+        }
+    }
+
+    pendingClearSpec?.let { spec ->
+        ConfirmDialog(
+            title = "مسح بيانات ${spec.displayName}؟",
+            text = "ستُحذف مفاتيح المنصة من ~/.hermes/.env وتُعطَّل في config.yaml. لن تتأثر بقية المنصات أو مفاتيح المزوّدين.",
+            confirmLabel = "مسح",
+            onConfirm = {
+                state.clearGatewayConfig(spec)
+                pendingClearSpec = null
+            },
+            onDismiss = { pendingClearSpec = null }
+        )
+    }
+
+    pendingDeleteMcp?.let { server ->
+        ConfirmDialog(
+            title = "حذف خادم MCP؟",
+            text = "سيُزال «${server.name}» من إعدادات ~/.hermes/config.yaml نهائياً.",
+            confirmLabel = "حذف",
+            onConfirm = {
+                state.deleteMcpServer(server.name)
+                pendingDeleteMcp = null
+            },
+            onDismiss = { pendingDeleteMcp = null }
+        )
+    }
+
+    if (showMcpDialog) {
+        McpEditorDialog(
+            initial = editingMcp,
+            onDismiss = {
+                showMcpDialog = false
+                editingMcp = null
+            },
+            onSave = { item, origName ->
+                state.saveMcpServer(item, origName)
+                showMcpDialog = false
+                editingMcp = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun GatewayBadge(label: String, active: Boolean) {
+    val bg = if (active) {
+        MaterialTheme.semanticColors.success.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val fg = if (active) {
+        MaterialTheme.semanticColors.success
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(shape = RoundedCornerShape(999.dp), color = bg) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = fg
+        )
+    }
+}
+
+@Composable
+private fun GatewayConfigForm(
+    spec: GatewayPlatformSpec,
+    platform: GatewayPlatform,
+    initialValues: Map<String, String>,
+    busy: Boolean,
+    onSave: (Map<String, String>, Boolean) -> Unit,
+    onRequestClear: () -> Unit
+) {
+    val draft = remember(spec.id) {
+        mutableStateMapOf<String, String>().apply {
+            spec.fields.forEach { put(it.envKey, initialValues[it.envKey].orEmpty()) }
+        }
+    }
+    val visibleSecrets = remember(spec.id) { mutableStateMapOf<String, Boolean>() }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = HermesSpacing.md, end = HermesSpacing.md, bottom = HermesSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+    ) {
+        if (spec.noteAr.isNotBlank()) {
+            Text(
+                spec.noteAr,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        spec.fields.forEach { field ->
+            val isVisible = visibleSecrets[field.envKey] == true
+            val mask = field.secret && !isVisible
+            OutlinedTextField(
+                value = draft[field.envKey].orEmpty(),
+                onValueChange = { draft[field.envKey] = it },
+                label = {
+                    Text(if (field.required) field.labelAr else "${field.labelAr}")
+                },
+                placeholder = if (field.placeholder.isNotBlank()) {
+                    { Text(field.placeholder, style = MaterialTheme.typography.bodySmall) }
+                } else null,
+                visualTransformation = if (mask) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (field.secret) KeyboardType.Password else KeyboardType.Text
+                ),
+                trailingIcon = if (field.secret) {
+                    {
+                        TextButton(onClick = { visibleSecrets[field.envKey] = !isVisible }) {
+                            Text(
+                                if (isVisible) "إخفاء" else "إظهار",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(HermesRadius.md),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                field.envKey,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+            PrimaryAction(
+                if (busy) "جارٍ الحفظ…" else "حفظ وتفعيل",
+                Modifier.weight(1f),
+                enabled = !busy
+            ) { onSave(draft.toMap(), true) }
+            IconOutlinedButton(
+                HermesIcons.Add,
+                "حفظ فقط",
+                Modifier.weight(1f)
+            ) {
+                if (!busy) onSave(draft.toMap(), false)
             }
         }
 
-        PlainSection("أدوات إضافية (MCP)") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconOutlinedButton(
-                    HermesIcons.Webhook,
-                    "إضافة MCP",
-                    Modifier.weight(1f)
+        if (platform.configured) {
+            IconOutlinedButton(
+                HermesIcons.Delete,
+                "مسح بيانات ${spec.displayName}",
+                Modifier.fillMaxWidth()
+            ) { if (!busy) onRequestClear() }
+        }
+    }
+}
+
+@Composable
+private fun McpServerCard(
+    server: McpServerItem,
+    busy: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onTest: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(HermesRadius.xl),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            Modifier.padding(HermesSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+            ) {
+                RowIconBox(
+                    if (server.transport == "http") HermesIcons.Webhook else HermesIcons.Plugin,
+                    server.name
+                )
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    onAskAgent("أضف خادم MCP مناسباً لأعمالي (ملفات وويب)، واطلب موافقتي قبل أي اتصال.")
+                    Text(server.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    val summary = if (server.transport == "http") {
+                        server.url
+                    } else {
+                        (listOf(server.command) + server.args).filter { it.isNotBlank() }.joinToString(" ")
+                    }
+                    Text(
+                        summary.ifBlank { "بدون أمر" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GatewayBadge(server.transport.uppercase(), active = false)
+                        server.lastTestOk?.let { ok ->
+                            GatewayBadge(if (ok) "اتصال ناجح" else "فشل الاختبار", active = ok)
+                        }
+                    }
                 }
-                IconOutlinedButton(
-                    HermesIcons.HealthCheck,
-                    "اختبار MCP",
-                    Modifier.weight(1f)
-                ) {
-                    onAskAgent("اختبر خوادم MCP المسجلة وأبلغني بالنتيجة وأصلح أي خادم فاشل.")
+                Switch(
+                    checked = server.enabled,
+                    onCheckedChange = onToggle,
+                    enabled = !busy,
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    )
+                )
+            }
+
+            if (server.lastTestOutput.isNotBlank()) {
+                Text(
+                    server.lastTestOutput,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (server.lastTestOk == true) {
+                        MaterialTheme.semanticColors.success
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconOutlinedButton(HermesIcons.HealthCheck, "اختبار", Modifier.weight(1f)) {
+                    if (!busy) onTest()
+                }
+                IconOutlinedButton(HermesIcons.Workflow, "تحرير", Modifier.weight(1f)) {
+                    if (!busy) onEdit()
+                }
+                IconOutlinedButton(HermesIcons.Delete, "حذف", Modifier.weight(1f)) {
+                    if (!busy) onDelete()
                 }
             }
         }
     }
+}
+
+@Composable
+private fun McpEditorDialog(
+    initial: McpServerItem?,
+    onDismiss: () -> Unit,
+    onSave: (McpServerItem, String?) -> Unit
+) {
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
+    var transport by remember { mutableStateOf(initial?.transport ?: "stdio") }
+    var command by remember { mutableStateOf(initial?.command.orEmpty()) }
+    var argsText by remember { mutableStateOf(initial?.args?.joinToString("\n").orEmpty()) }
+    var url by remember { mutableStateOf(initial?.url.orEmpty()) }
+    var envText by remember {
+        mutableStateOf(
+            initial?.env?.entries?.joinToString("\n") { "${it.key}=${it.value}" }.orEmpty()
+        )
+    }
+    var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(HermesRadius.xl),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                if (initial == null) "إضافة خادم MCP" else "تحرير ${initial.name}",
+                style = MaterialTheme.typography.titleMedium
+            )
+        },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+            ) {
+                if (initial == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                name = "filesystem"
+                                transport = "stdio"
+                                command = "npx"
+                                argsText = "@modelcontextprotocol/server-filesystem\n/root/projects"
+                            },
+                            label = { Text("قالب ملفات") }
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                name = "git"
+                                transport = "stdio"
+                                command = "python3"
+                                argsText = "-m\nmcp_server_git\n--repository\n/root/projects"
+                            },
+                            label = { Text("قالب Git") }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; errorText = null },
+                    label = { Text("اسم الخادم") },
+                    placeholder = { Text("filesystem") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(HermesRadius.md),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("stdio" to "محلي stdio", "http" to "رابط HTTP").forEach { (id, label) ->
+                        FilterChip(
+                            selected = transport == id,
+                            onClick = { transport = id },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
+
+                if (transport == "http") {
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it; errorText = null },
+                        label = { Text("رابط الخادم") },
+                        placeholder = { Text("http://127.0.0.1:9000/mcp") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(HermesRadius.md),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = command,
+                        onValueChange = { command = it; errorText = null },
+                        label = { Text("أمر التشغيل") },
+                        placeholder = { Text("npx") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(HermesRadius.md),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = argsText,
+                        onValueChange = { argsText = it },
+                        label = { Text("المعاملات (معامل في كل سطر)") },
+                        placeholder = { Text("@modelcontextprotocol/server-filesystem\n/root/projects") },
+                        minLines = 2,
+                        maxLines = 5,
+                        shape = RoundedCornerShape(HermesRadius.md),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                OutlinedTextField(
+                    value = envText,
+                    onValueChange = { envText = it },
+                    label = { Text("متغيرات البيئة (KEY=VALUE)") },
+                    placeholder = { Text("API_TOKEN=...") },
+                    minLines = 1,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(HermesRadius.md),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("مفعّل", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+                }
+
+                errorText?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val cleanName = name.trim()
+                if (cleanName.isEmpty()) {
+                    errorText = "أدخل اسم الخادم."
+                    return@TextButton
+                }
+                if (transport == "http" && url.isBlank()) {
+                    errorText = "أدخل رابط الخادم."
+                    return@TextButton
+                }
+                if (transport != "http" && command.isBlank()) {
+                    errorText = "أدخل أمر التشغيل."
+                    return@TextButton
+                }
+                val args = argsText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                val env = envText.lines().mapNotNull { line ->
+                    val idx = line.indexOf('=')
+                    if (idx <= 0) null
+                    else line.substring(0, idx).trim() to line.substring(idx + 1)
+                }.toMap()
+                onSave(
+                    McpServerItem(
+                        name = cleanName,
+                        transport = transport,
+                        command = command.trim(),
+                        args = args,
+                        url = url.trim(),
+                        env = env,
+                        enabled = enabled
+                    ),
+                    initial?.name
+                )
+            }) {
+                Text("حفظ", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
 }

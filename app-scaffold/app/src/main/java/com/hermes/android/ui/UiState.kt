@@ -1,5 +1,9 @@
 package com.hermes.android.ui
 
+import android.util.Base64
+import androidx.compose.runtime.mutableStateMapOf
+import org.json.JSONArray
+import org.json.JSONObject
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -67,8 +71,159 @@ data class CronTask(
 
 data class GuestProcess(val name: String, val detail: String, var running: Boolean)
 data class SkillItem(val name: String, val description: String, var enabled: Boolean, val dirPath: String = "")
-data class GatewayPlatform(val name: String, val tag: String, var enabled: Boolean)
+data class GatewayPlatform(
+    val name: String,
+    val tag: String,
+    var enabled: Boolean,
+    val id: String = name.lowercase(),
+    val configured: Boolean = false
+)
+
+data class GatewayFieldSpec(
+    val envKey: String,
+    val labelAr: String,
+    val placeholder: String = "",
+    val secret: Boolean = true,
+    val required: Boolean = true
+)
+
+data class GatewayPlatformSpec(
+    val id: String,
+    val displayName: String,
+    val tag: String,
+    val fields: List<GatewayFieldSpec>,
+    val noteAr: String = ""
+)
+
+data class McpServerItem(
+    val name: String,
+    val transport: String = "stdio",
+    val command: String = "",
+    val args: List<String> = emptyList(),
+    val url: String = "",
+    val env: Map<String, String> = emptyMap(),
+    val enabled: Boolean = true,
+    val lastTestOutput: String = "",
+    val lastTestOk: Boolean? = null
+)
+
+object HermesGatewayCatalog {
+    val all: List<GatewayPlatformSpec> = listOf(
+        GatewayPlatformSpec(
+            id = "telegram",
+            displayName = "Telegram",
+            tag = "بعيد",
+            fields = listOf(
+                GatewayFieldSpec("TELEGRAM_BOT_TOKEN", "توكن البوت", "123456:ABC-DEF…", secret = true, required = true),
+                GatewayFieldSpec("TELEGRAM_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "12345678,87654321", secret = false, required = false)
+            ),
+            noteAr = "احصل على التوكن من @BotFather ثم أعد تشغيل Gateway لتفعيل الربط."
+        ),
+        GatewayPlatformSpec(
+            id = "discord",
+            displayName = "Discord",
+            tag = "بعيد",
+            fields = listOf(
+                GatewayFieldSpec("DISCORD_BOT_TOKEN", "توكن البوت", "MTE…", secret = true, required = true),
+                GatewayFieldSpec("DISCORD_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "معرّفات مفصولة بفاصلة", secret = false, required = false)
+            )
+        ),
+        GatewayPlatformSpec(
+            id = "slack",
+            displayName = "Slack",
+            tag = "بعيد",
+            fields = listOf(
+                GatewayFieldSpec("SLACK_BOT_TOKEN", "توكن البوت (xoxb)", "xoxb-…", secret = true, required = true),
+                GatewayFieldSpec("SLACK_APP_TOKEN", "توكن التطبيق (xapp)", "xapp-…", secret = true, required = true),
+                GatewayFieldSpec("SLACK_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "U01…,U02…", secret = false, required = false)
+            )
+        ),
+        GatewayPlatformSpec(
+            id = "whatsapp",
+            displayName = "WhatsApp",
+            tag = "بعيد",
+            fields = listOf(
+                GatewayFieldSpec("WHATSAPP_CLOUD_TOKEN", "توكن Cloud API (اختياري)", "EAA…", secret = true, required = false),
+                GatewayFieldSpec("WHATSAPP_PHONE_NUMBER_ID", "معرّف رقم الهاتف (اختياري)", "109876543210", secret = false, required = false),
+                GatewayFieldSpec("WHATSAPP_ALLOWED_USERS", "الأرقام المسموحة (اختياري)", "+9665…", secret = false, required = false)
+            ),
+            noteAr = "اترك التوكن فارغاً إذا كنت تستخدم ربط WhatsApp المحلي عبر الجسر."
+        ),
+        GatewayPlatformSpec(
+            id = "email",
+            displayName = "Email",
+            tag = "بعيد",
+            fields = listOf(
+                GatewayFieldSpec("EMAIL_ADDRESS", "عنوان البريد", "bot@example.com", secret = false, required = true),
+                GatewayFieldSpec("EMAIL_PASSWORD", "كلمة مرور التطبيق", "•••• •••• ••••", secret = true, required = true),
+                GatewayFieldSpec("EMAIL_IMAP_HOST", "خادم IMAP", "imap.gmail.com", secret = false, required = true),
+                GatewayFieldSpec("EMAIL_SMTP_HOST", "خادم SMTP", "smtp.gmail.com", secret = false, required = true)
+            )
+        ),
+        GatewayPlatformSpec(
+            id = "matrix",
+            displayName = "Matrix",
+            tag = "بعيد",
+            fields = listOf(
+                GatewayFieldSpec("MATRIX_HOMESERVER", "عنوان الخادم", "https://matrix.org", secret = false, required = true),
+                GatewayFieldSpec("MATRIX_ACCESS_TOKEN", "رمز الوصول", "syt_…", secret = true, required = true),
+                GatewayFieldSpec("MATRIX_USER_ID", "معرّف المستخدم (اختياري)", "@bot:matrix.org", secret = false, required = false)
+            )
+        ),
+        GatewayPlatformSpec(
+            id = "ntfy",
+            displayName = "ntfy",
+            tag = "بعيد",
+            fields = listOf(
+                GatewayFieldSpec("NTFY_URL", "رابط الموضوع (Topic URL)", "https://ntfy.sh/my-topic", secret = false, required = true),
+                GatewayFieldSpec("NTFY_TOKEN", "رمز Bearer (اختياري)", "tk_…", secret = true, required = false)
+            )
+        ),
+        GatewayPlatformSpec(
+            id = "signal",
+            displayName = "Signal",
+            tag = "مشروط",
+            fields = listOf(
+                GatewayFieldSpec("SIGNAL_HTTP_URL", "رابط signal-cli REST", "http://127.0.0.1:8080", secret = false, required = true),
+                GatewayFieldSpec("SIGNAL_ACCOUNT", "رقم حساب Signal", "+9665…", secret = false, required = true)
+            ),
+            noteAr = "يتطلب تشغيل خدمة signal-cli HTTP على الرابط المحدد."
+        )
+    )
+
+    fun byId(id: String): GatewayPlatformSpec? =
+        all.firstOrNull { it.id.equals(id, ignoreCase = true) || it.displayName.equals(id, ignoreCase = true) }
+}
 data class PreviewCard(val port: String, val title: String, val url: String)
+
+object HermesToolConfig {
+    // خريطة ثابتة من أسماء الواجهة إلى toolsets في Hermes (هشّة بطبيعتها — DeepSeek).
+    val TOOL_TOOLSET_MAP: Map<String, String> = linkedMapOf(
+        "Terminal" to "terminal",
+        "الملفات" to "file",
+        "الويب" to "web",
+        "الرؤية" to "vision",
+        "الصوت TTS" to "tts",
+        "MCP" to "mcp",
+        "تنفيذ كود" to "code_execution",
+        "Subagents" to "delegation"
+    )
+
+    fun parseDisabledToolsets(raw: String): Set<String> {
+        val text = raw.trim()
+        val start = text.indexOf('[')
+        val end = text.lastIndexOf(']')
+        if (start >= 0 && end > start) {
+            return runCatching {
+                val arr = org.json.JSONArray(text.substring(start, end + 1))
+                (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+            }.getOrDefault(emptySet())
+        }
+        if (text.isBlank() || text.equals("null", true) || text.equals("[]", true)) return emptySet()
+        return text.split(',', '\n').map { it.trim().trim('-', '"', '\'', ' ') }
+            .filter { it.isNotBlank() && !it.contains(' ') }.toSet()
+    }
+}
 
 class HermesUiState(private val appContext: Context) : ViewModel() {
     companion object {
@@ -135,6 +290,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var reasoningSaving by mutableStateOf(false)
     var reasoningError by mutableStateOf<String?>(null)
     var subagentLimit by mutableStateOf(UiPrefs.subagentLimit(appContext))
+    var toolConfigSource by mutableStateOf("المصدر: قيم محلية حتى تتم القراءة من Hermes")
+    var subagentConfigSource by mutableStateOf("المصدر: قيمة محلية حتى تتم القراءة من Hermes")
 
     fun providerId(): String =
         HermesProviders.all.firstOrNull { it.displayName == provider || it.id == provider }?.id ?: "custom"
@@ -229,6 +386,104 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun updateSubagentLimit(v: Float) {
         subagentLimit = v
         UiPrefs.setSubagentLimit(appContext, v)
+        if (!installer.isInstalled) return
+        val n = v.roundToInt().coerceIn(1, 6)
+        scope.launch(Dispatchers.IO) {
+            backupHermesConfig()
+            val res = runCatching {
+                runner.runShellCapture("hermes config set delegation.max_concurrent_children $n 2>&1")
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (res != null && res.exitCode == 0) {
+                    subagentConfigSource = "المصدر: Hermes delegation.max_concurrent_children"
+                } else {
+                    banner = "حُفظ الحد محلياً؛ تعذّرت كتابته في Hermes."
+                }
+            }
+        }
+    }
+
+
+    // ---------- إعداد الأدوات والوكلاء في Hermes (DeepSeek round19) ----------
+    private fun backupHermesConfig() {
+        runCatching {
+            runner.runShellCapture(
+                "cp -f ~/.hermes/config.yaml ~/.hermes/config.yaml.bak-toolconfig 2>/dev/null; true"
+            )
+        }
+    }
+
+    fun refreshToolToggles() {
+        if (!installer.isInstalled) return
+        scope.launch(Dispatchers.IO) {
+            val out = runCatching {
+                runner.runShellCapture("hermes config get agent.disabled_toolsets 2>/dev/null").output
+            }.getOrNull() ?: return@launch
+            val disabled = HermesToolConfig.parseDisabledToolsets(out)
+            withContext(Dispatchers.Main) {
+                toolToggles.indices.forEach { i ->
+                    val (name, _) = toolToggles[i]
+                    val toolset = HermesToolConfig.TOOL_TOOLSET_MAP[name]
+                    if (toolset != null) toolToggles[i] = name to (toolset !in disabled)
+                }
+                toolConfigSource = "المصدر: Hermes agent.disabled_toolsets"
+            }
+        }
+    }
+
+    fun setToolEnabled(name: String, enabled: Boolean) {
+        val toolset = HermesToolConfig.TOOL_TOOLSET_MAP[name] ?: return
+        val index = toolToggles.indexOfFirst { it.first == name }
+        if (index < 0) return
+        val previous = toolToggles[index].second
+        toolToggles[index] = name to enabled
+        if (!installer.isInstalled) {
+            banner = "التثبيت لم يكتمل بعد — لم يُحفظ إعداد الأداة في Hermes."
+            toolToggles[index] = name to previous
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val current = runCatching {
+                runner.runShellCapture("hermes config get agent.disabled_toolsets 2>/dev/null").output
+            }.getOrNull()
+            if (current == null) {
+                withContext(Dispatchers.Main) {
+                    toolToggles[index] = name to previous
+                    banner = "تعذّرت قراءة إعداد الأدوات من Hermes."
+                }
+                return@launch
+            }
+            val disabled = HermesToolConfig.parseDisabledToolsets(current).toMutableSet()
+            if (enabled) disabled.remove(toolset) else disabled.add(toolset)
+            backupHermesConfig()
+            val json = org.json.JSONArray(disabled.sorted()).toString()
+            val res = runCatching {
+                runner.runShellCapture("hermes config set agent.disabled_toolsets ${shq(json)} 2>&1")
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (res == null || res.exitCode != 0) {
+                    toolToggles[index] = name to previous
+                    banner = "تعذّر حفظ إعداد الأداة في Hermes."
+                } else {
+                    toolConfigSource = "المصدر: Hermes agent.disabled_toolsets"
+                }
+            }
+        }
+    }
+
+    fun refreshSubagentLimit() {
+        if (!installer.isInstalled) return
+        scope.launch(Dispatchers.IO) {
+            val out = runCatching {
+                runner.runShellCapture("hermes config get delegation.max_concurrent_children 2>/dev/null").output
+            }.getOrNull() ?: return@launch
+            val value = Regex("\\d+").find(out)?.value?.toIntOrNull()?.coerceIn(1, 6) ?: return@launch
+            withContext(Dispatchers.Main) {
+                subagentLimit = value.toFloat()
+                UiPrefs.setSubagentLimit(appContext, value.toFloat())
+                subagentConfigSource = "المصدر: Hermes delegation.max_concurrent_children"
+            }
+        }
     }
 
     /** مسار تحقق تجريبي — بدون مفتاح API. */
@@ -342,16 +597,25 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun markDebugSeeded() { debugSeeded = true }
     val gateways = mutableStateListOf(
-        GatewayPlatform("Telegram", "بعيد", false),
-        GatewayPlatform("Discord", "بعيد", false),
-        GatewayPlatform("Slack", "بعيد", false),
-        GatewayPlatform("WhatsApp", "بعيد", false),
-        GatewayPlatform("Email", "بعيد", false),
-        GatewayPlatform("Matrix", "بعيد", false),
-        GatewayPlatform("ntfy", "بعيد", false),
-        GatewayPlatform("Signal", "مشروط", false),
-        GatewayPlatform("API Server :8642", "محلي", true)
+        GatewayPlatform("Telegram", "بعيد", false, id = "telegram"),
+        GatewayPlatform("Discord", "بعيد", false, id = "discord"),
+        GatewayPlatform("Slack", "بعيد", false, id = "slack"),
+        GatewayPlatform("WhatsApp", "بعيد", false, id = "whatsapp"),
+        GatewayPlatform("Email", "بعيد", false, id = "email"),
+        GatewayPlatform("Matrix", "بعيد", false, id = "matrix"),
+        GatewayPlatform("ntfy", "بعيد", false, id = "ntfy"),
+        GatewayPlatform("Signal", "مشروط", false, id = "signal"),
+        GatewayPlatform("API Server :8642", "محلي", true, id = "api_server", configured = true)
     )
+
+    val gatewayEnvValues = mutableStateMapOf<String, String>()
+    var gatewaySavedKeys by mutableStateOf<Set<String>>(emptySet())
+    var gatewayBusyId by mutableStateOf<String?>(null)
+    var gatewayError by mutableStateOf<String?>(null)
+
+    val mcpServers = mutableStateListOf<McpServerItem>()
+    var mcpBusy by mutableStateOf(false)
+    var mcpError by mutableStateOf<String?>(null)
 
     var themeMode by mutableStateOf(HermesThemeMode.SYSTEM)
     var rtl by mutableStateOf(true)
@@ -386,6 +650,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         refreshStatus()
         refreshProviderKeyState()
         loadHermesData()
+        refreshToolToggles()
+        refreshSubagentLimit()
         checkForUpdate(silent = true)
         if (!installer.isInstalled) {
             banner = "بدأ تثبيت Ubuntu وHermes تلقائياً — تابع التقدم هنا وفي الإشعارات."
@@ -543,6 +809,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun toggleGateway() {
         if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) stopGateway()
         else startGateway()
+    }
+
+    fun restartGateway() {
+        if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) {
+            stopGateway()
+            scope.launch { delay(1500); startGateway() }
+        } else startGateway()
     }
 
     // ---------- المحادثة ----------
@@ -796,14 +1069,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
 
     fun loadHermesData() {
-        val gatewayNames = gateways.map { it.name }
+        loadGatewaysAndEnv()
+        loadMcpServers()
         scope.launch(Dispatchers.IO) {
             try {
                 val mem = data.readMemory()
                 val usr = data.readUser()
                 val skillList = data.readSkills()
                 val cron = data.readCronJobs()
-                val gatewayStates = gatewayNames.map { data.gatewayConfigured(it) }
                 val sizeMb = data.rootfsSizeBytes() / (1024 * 1024)
                 withContext(Dispatchers.Main) {
                     if (mem.isNotEmpty()) memoryText = mem
@@ -819,11 +1092,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         cronTasks.addAll(cron.mapIndexed { i, job ->
                             CronTask(i + 1, job.name, job.schedule, job.enabled, job.lastRun, job.id)
                         })
-                    }
-                    gateways.forEachIndexed { i, platform ->
-                        if (platform.name != "API Server :8642" && i < gatewayStates.size) {
-                            gateways[i] = platform.copy(enabled = gatewayStates[i])
-                        }
                     }
                     storageText = if (sizeMb > 0) "حجم Ubuntu وHermes: $sizeMb MB" else ""
                     memoryBaselineText = memoryText
@@ -916,6 +1184,520 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         loadHermesData()
                     }
                 }
+            }
+        }
+    }
+
+    private fun encodePayload(json: JSONObject): String =
+        Base64.encodeToString(json.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+    private fun hermesPythonBin(): String =
+        "PY=$(command -v python3); [ -x /root/.hermes/venv/bin/python ] && PY=/root/.hermes/venv/bin/python; \"\$PY\""
+
+    private fun runPythonJson(script: String, payload: JSONObject): Result<String> {
+        val b64 = encodePayload(payload)
+        val cmd = "${hermesPythonBin()} -c ${shq(script)} ${shq(b64)}"
+        val result = runner.runShellCapture(cmd)
+        return if (result.exitCode == 0) {
+            Result.success(result.output.trim())
+        } else {
+            Result.failure(IllegalStateException(result.output.ifBlank { "تعذر تنفيذ الأمر داخل Ubuntu" }.take(300)))
+        }
+    }
+
+    private val envReadScript = """
+        import base64, json, os, sys
+        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        path = os.path.expanduser(p['env_path'])
+        wanted = set(p.get('keys', []))
+        values = {}
+        if os.path.exists(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    s = line.strip()
+                    if not s or s.startswith('#') or '=' not in line:
+                        continue
+                    k, v = line.split('=', 1)
+                    k = k.strip()
+                    if not wanted or k in wanted:
+                        values[k] = v.rstrip('\r\n')
+        print(json.dumps({'values': values}))
+    """.trimIndent()
+
+    private val envUpsertScript = """
+        import base64, json, os, sys, tempfile
+        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        path = os.path.expanduser(p['env_path'])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        updates = p.get('set', {})
+        removals = set(p.get('remove', []))
+        lines = []
+        if os.path.exists(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                lines = f.read().splitlines()
+        seen = set()
+        out = []
+        for line in lines:
+            s = line.strip()
+            if s and not s.startswith('#') and '=' in line:
+                k = line.split('=', 1)[0].strip()
+                if k in removals:
+                    continue
+                if k in updates:
+                    cv = str(updates[k]).replace('\r', '').replace('\n', '')
+                    out.append(f'{k}={cv}')
+                    seen.add(k)
+                    continue
+            out.append(line)
+        for k, v in updates.items():
+            if k not in seen and k not in removals:
+                cv = str(v).replace('\r', '').replace('\n', '')
+                out.append(f'{k}={cv}')
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(out) + ('\n' if out else ''))
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+            os.chmod(path, 0o600)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        print(json.dumps({'ok': True}))
+    """.trimIndent()
+
+    private val configScript = """
+        import base64, json, os, sys, tempfile
+        try:
+            import yaml
+        except Exception:
+            print('PyYAML غير متاح داخل بيئة Python', file=sys.stderr)
+            sys.exit(2)
+        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        path = os.path.expanduser(p['cfg_path'])
+        op = p['op']
+        data = {}
+        if os.path.exists(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                loaded = yaml.safe_load(f)
+                if isinstance(loaded, dict):
+                    data = loaded
+        if op == 'read_all':
+            platforms = data.get('platforms') if isinstance(data.get('platforms'), dict) else {}
+            enabled = {str(k).lower(): bool(v.get('enabled', False)) for k, v in platforms.items() if isinstance(v, dict)}
+            mcp = data.get('mcp_servers') if isinstance(data.get('mcp_servers'), dict) else {}
+            servers = []
+            for name, raw in mcp.items():
+                if not isinstance(raw, dict):
+                    continue
+                url = str(raw.get('url') or '')
+                transport = 'http' if url else str(raw.get('transport') or 'stdio')
+                args = [str(a) for a in raw.get('args', [])] if isinstance(raw.get('args'), list) else []
+                env = {str(ek): str(ev) for ek, ev in raw.get('env', {}).items()} if isinstance(raw.get('env'), dict) else {}
+                servers.append({
+                    'name': str(name),
+                    'transport': transport,
+                    'command': str(raw.get('command') or ''),
+                    'args': args,
+                    'url': url,
+                    'env': env,
+                    'enabled': bool(raw.get('enabled', True))
+                })
+            print(json.dumps({'enabled': enabled, 'mcp_servers': servers}))
+            sys.exit(0)
+        if op == 'set_platform':
+            platforms = data.setdefault('platforms', {})
+            if not isinstance(platforms, dict):
+                platforms = {}
+                data['platforms'] = platforms
+            entry = platforms.get(p['id'])
+            if not isinstance(entry, dict):
+                entry = {}
+            entry['enabled'] = bool(p['enabled'])
+            platforms[p['id']] = entry
+        elif op == 'save_mcp':
+            mcp = data.setdefault('mcp_servers', {})
+            if not isinstance(mcp, dict):
+                mcp = {}
+                data['mcp_servers'] = mcp
+            orig = p.get('original_name')
+            name = p['name']
+            if orig and orig != name and orig in mcp:
+                del mcp[orig]
+            entry = {'enabled': bool(p.get('enabled', True))}
+            if p.get('transport') == 'http':
+                entry['url'] = p.get('url', '')
+            else:
+                entry['command'] = p.get('command', '')
+                if p.get('args'):
+                    entry['args'] = p['args']
+            if p.get('env'):
+                entry['env'] = p['env']
+            mcp[name] = entry
+        elif op == 'toggle_mcp':
+            mcp = data.get('mcp_servers')
+            if isinstance(mcp, dict) and p['name'] in mcp and isinstance(mcp[p['name']], dict):
+                mcp[p['name']]['enabled'] = bool(p['enabled'])
+        elif op == 'delete_mcp':
+            mcp = data.get('mcp_servers')
+            if isinstance(mcp, dict):
+                mcp.pop(p['name'], None)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+            os.chmod(path, 0o600)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        print(json.dumps({'ok': True}))
+    """.trimIndent()
+
+    fun loadGatewaysAndEnv() {
+        if (!installer.isInstalled) return
+        val allKeys = HermesGatewayCatalog.all.flatMap { it.fields }.map { it.envKey }
+        scope.launch(Dispatchers.IO) {
+            val envOut = runPythonJson(
+                envReadScript,
+                JSONObject()
+                    .put("env_path", "~/.hermes/.env")
+                    .put("keys", JSONArray(allKeys))
+            )
+            val cfgOut = runPythonJson(
+                configScript,
+                JSONObject()
+                    .put("cfg_path", "~/.hermes/config.yaml")
+                    .put("op", "read_all")
+            )
+            withContext(Dispatchers.Main) {
+                envOut.onSuccess { raw ->
+                    val valuesObj = runCatching { JSONObject(raw).optJSONObject("values") }.getOrNull()
+                    val saved = mutableSetOf<String>()
+                    allKeys.forEach { k ->
+                        val v = valuesObj?.optString(k, "") ?: ""
+                        gatewayEnvValues[k] = v
+                        if (v.isNotBlank()) saved.add(k)
+                    }
+                    gatewaySavedKeys = saved
+                    gatewayError = null
+                }.onFailure {
+                    gatewayError = it.message
+                }
+                val enabledObj = cfgOut.getOrNull()?.let { raw ->
+                    runCatching { JSONObject(raw).optJSONObject("enabled") }.getOrNull()
+                }
+                gateways.forEachIndexed { i, platform ->
+                    if (platform.id == "api_server") return@forEachIndexed
+                    val spec = HermesGatewayCatalog.byId(platform.id)
+                    val required = spec?.fields?.filter { it.required } ?: emptyList()
+                    val configured = if (required.isNotEmpty()) {
+                        required.all { it.envKey in gatewaySavedKeys }
+                    } else {
+                        spec?.fields?.any { it.envKey in gatewaySavedKeys } == true
+                    }
+                    val enabled = enabledObj?.optBoolean(platform.id, false) ?: platform.enabled
+                    gateways[i] = platform.copy(configured = configured, enabled = enabled)
+                }
+            }
+        }
+    }
+
+    fun saveGatewayConfig(
+        spec: GatewayPlatformSpec,
+        values: Map<String, String>,
+        enableAfterSave: Boolean
+    ) {
+        if (!installer.isInstalled) {
+            banner = "التثبيت لم يكتمل بعد."
+            return
+        }
+        val missing = spec.fields.firstOrNull { it.required && values[it.envKey].isNullOrBlank() }
+        if (missing != null) {
+            gatewayError = "أدخل ${missing.labelAr} أولاً."
+            return
+        }
+        gatewayBusyId = spec.id
+        gatewayError = null
+        val setObj = JSONObject()
+        val removeArr = JSONArray()
+        spec.fields.forEach { field ->
+            val cleaned = (values[field.envKey] ?: "").replace("\r", "").replace("\n", "").trim()
+            if (cleaned.isNotEmpty()) setObj.put(field.envKey, cleaned)
+            else removeArr.put(field.envKey)
+        }
+        scope.launch(Dispatchers.IO) {
+            val envRes = runPythonJson(
+                envUpsertScript,
+                JSONObject()
+                    .put("env_path", "~/.hermes/.env")
+                    .put("set", setObj)
+                    .put("remove", removeArr)
+            )
+            val cfgRes = if (envRes.isSuccess) {
+                runPythonJson(
+                    configScript,
+                    JSONObject()
+                        .put("cfg_path", "~/.hermes/config.yaml")
+                        .put("op", "set_platform")
+                        .put("id", spec.id)
+                        .put("enabled", enableAfterSave)
+                )
+            } else envRes
+            withContext(Dispatchers.Main) {
+                gatewayBusyId = null
+                if (cfgRes.isSuccess) {
+                    banner = if (enableAfterSave) {
+                        "حُفظت بيانات ${spec.displayName} وفُعّلت — أعد تشغيل Gateway لتطبيق الربط."
+                    } else {
+                        "حُفظت بيانات ${spec.displayName} بأمان في ~/.hermes/.env."
+                    }
+                    loadGatewaysAndEnv()
+                } else {
+                    gatewayError = cfgRes.exceptionOrNull()?.message ?: "تعذر حفظ إعدادات ${spec.displayName}"
+                }
+            }
+        }
+    }
+
+    fun clearGatewayConfig(spec: GatewayPlatformSpec) {
+        if (!installer.isInstalled) return
+        gatewayBusyId = spec.id
+        gatewayError = null
+        val removeArr = JSONArray(spec.fields.map { it.envKey })
+        scope.launch(Dispatchers.IO) {
+            val envRes = runPythonJson(
+                envUpsertScript,
+                JSONObject()
+                    .put("env_path", "~/.hermes/.env")
+                    .put("set", JSONObject())
+                    .put("remove", removeArr)
+            )
+            runPythonJson(
+                configScript,
+                JSONObject()
+                    .put("cfg_path", "~/.hermes/config.yaml")
+                    .put("op", "set_platform")
+                    .put("id", spec.id)
+                    .put("enabled", false)
+            )
+            withContext(Dispatchers.Main) {
+                gatewayBusyId = null
+                if (envRes.isSuccess) {
+                    spec.fields.forEach { gatewayEnvValues[it.envKey] = "" }
+                    banner = "مُسحت بيانات ${spec.displayName} وعُطّلت المنصة."
+                    loadGatewaysAndEnv()
+                } else {
+                    gatewayError = envRes.exceptionOrNull()?.message ?: "تعذر مسح البيانات"
+                }
+            }
+        }
+    }
+
+    fun toggleGatewayPlatform(platform: GatewayPlatform, enabled: Boolean) {
+        if (platform.id == "api_server") return
+        if (!installer.isInstalled) {
+            banner = "التثبيت لم يكتمل بعد."
+            return
+        }
+        val spec = HermesGatewayCatalog.byId(platform.id)
+        if (enabled && spec != null && spec.fields.any { it.required && it.envKey !in gatewaySavedKeys }) {
+            gatewayError = "أدخل بيانات ${platform.displayName} واحفظها قبل التفعيل."
+            return
+        }
+        val idx = gateways.indexOfFirst { it.id == platform.id }
+        if (idx >= 0) gateways[idx] = gateways[idx].copy(enabled = enabled)
+        gatewayBusyId = platform.id
+        gatewayError = null
+        scope.launch(Dispatchers.IO) {
+            val res = runPythonJson(
+                configScript,
+                JSONObject()
+                    .put("cfg_path", "~/.hermes/config.yaml")
+                    .put("op", "set_platform")
+                    .put("id", platform.id)
+                    .put("enabled", enabled)
+            )
+            withContext(Dispatchers.Main) {
+                gatewayBusyId = null
+                if (res.isSuccess) {
+                    banner = if (enabled) {
+                        "فُعّلت منصة ${platform.name} — أعد تشغيل Gateway للتطبيق."
+                    } else {
+                        "عُطّلت منصة ${platform.name}."
+                    }
+                } else {
+                    if (idx >= 0) gateways[idx] = gateways[idx].copy(enabled = !enabled)
+                    gatewayError = res.exceptionOrNull()?.message ?: "تعذر تحديث حالة المنصة"
+                }
+            }
+        }
+    }
+
+    fun loadMcpServers() {
+        if (!installer.isInstalled) return
+        scope.launch(Dispatchers.IO) {
+            val res = runPythonJson(
+                configScript,
+                JSONObject()
+                    .put("cfg_path", "~/.hermes/config.yaml")
+                    .put("op", "read_all")
+            )
+            withContext(Dispatchers.Main) {
+                res.onSuccess { raw ->
+                    val previousTests = mcpServers.associate { it.name to (it.lastTestOk to it.lastTestOutput) }
+                    val arr = runCatching { JSONObject(raw).optJSONArray("mcp_servers") }.getOrNull() ?: JSONArray()
+                    val parsed = mutableListOf<McpServerItem>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val name = obj.optString("name", "").trim()
+                        if (name.isEmpty()) continue
+                        val argsArr = obj.optJSONArray("args") ?: JSONArray()
+                        val args = (0 until argsArr.length()).map { argsArr.optString(it) }
+                        val envObj = obj.optJSONObject("env")
+                        val envMap = mutableMapOf<String, String>()
+                        envObj?.keys()?.forEach { k -> envMap[k] = envObj.optString(k, "") }
+                        val prev = previousTests[name]
+                        parsed.add(
+                            McpServerItem(
+                                name = name,
+                                transport = obj.optString("transport", "stdio"),
+                                command = obj.optString("command", ""),
+                                args = args,
+                                url = obj.optString("url", ""),
+                                env = envMap,
+                                enabled = obj.optBoolean("enabled", true),
+                                lastTestOk = prev?.first,
+                                lastTestOutput = prev?.second ?: ""
+                            )
+                        )
+                    }
+                    mcpServers.clear()
+                    mcpServers.addAll(parsed)
+                    mcpError = null
+                }.onFailure {
+                    mcpError = it.message
+                }
+            }
+        }
+    }
+
+    fun saveMcpServer(server: McpServerItem, originalName: String? = null) {
+        if (!installer.isInstalled) {
+            banner = "التثبيت لم يكتمل بعد."
+            return
+        }
+        val cleanName = server.name.trim()
+        if (cleanName.isEmpty()) {
+            mcpError = "أدخل اسم خادم MCP."
+            return
+        }
+        if (server.transport == "http" && server.url.isBlank()) {
+            mcpError = "أدخل رابط خادم MCP."
+            return
+        }
+        if (server.transport != "http" && server.command.isBlank()) {
+            mcpError = "أدخل أمر التشغيل (مثل npx أو python3)."
+            return
+        }
+        mcpBusy = true
+        mcpError = null
+        val envObj = JSONObject()
+        server.env.forEach { (k, v) -> if (k.isNotBlank()) envObj.put(k.trim(), v) }
+        val payload = JSONObject()
+            .put("cfg_path", "~/.hermes/config.yaml")
+            .put("op", "save_mcp")
+            .put("name", cleanName)
+            .put("transport", server.transport)
+            .put("command", server.command.trim())
+            .put("args", JSONArray(server.args.filter { it.isNotBlank() }))
+            .put("url", server.url.trim())
+            .put("env", envObj)
+            .put("enabled", server.enabled)
+        if (!originalName.isNullOrBlank()) payload.put("original_name", originalName)
+        scope.launch(Dispatchers.IO) {
+            val res = runPythonJson(configScript, payload)
+            withContext(Dispatchers.Main) {
+                mcpBusy = false
+                if (res.isSuccess) {
+                    banner = "حُفظ خادم MCP «$cleanName» في config.yaml."
+                    loadMcpServers()
+                } else {
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذر حفظ خادم MCP"
+                }
+            }
+        }
+    }
+
+    fun toggleMcpServer(name: String, enabled: Boolean) {
+        if (!installer.isInstalled) return
+        val idx = mcpServers.indexOfFirst { it.name == name }
+        if (idx >= 0) mcpServers[idx] = mcpServers[idx].copy(enabled = enabled)
+        scope.launch(Dispatchers.IO) {
+            val res = runPythonJson(
+                configScript,
+                JSONObject()
+                    .put("cfg_path", "~/.hermes/config.yaml")
+                    .put("op", "toggle_mcp")
+                    .put("name", name)
+                    .put("enabled", enabled)
+            )
+            withContext(Dispatchers.Main) {
+                if (res.isFailure) {
+                    if (idx >= 0) mcpServers[idx] = mcpServers[idx].copy(enabled = !enabled)
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذر تحديث حالة الخادم"
+                }
+            }
+        }
+    }
+
+    fun deleteMcpServer(name: String) {
+        if (!installer.isInstalled) return
+        mcpBusy = true
+        scope.launch(Dispatchers.IO) {
+            val res = runPythonJson(
+                configScript,
+                JSONObject()
+                    .put("cfg_path", "~/.hermes/config.yaml")
+                    .put("op", "delete_mcp")
+                    .put("name", name)
+            )
+            withContext(Dispatchers.Main) {
+                mcpBusy = false
+                if (res.isSuccess) {
+                    banner = "حُذف خادم MCP «$name»."
+                    loadMcpServers()
+                } else {
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذر حذف خادم MCP"
+                }
+            }
+        }
+    }
+
+    fun testMcpServer(name: String) {
+        if (!installer.isInstalled) {
+            banner = "التثبيت لم يكتمل بعد."
+            return
+        }
+        mcpBusy = true
+        mcpError = null
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                runner.runShellCapture("timeout 30 hermes mcp test ${shq(name)} 2>&1 | tail -8")
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                mcpBusy = false
+                val ok = result?.exitCode == 0
+                val text = result?.output?.trim().orEmpty().ifBlank {
+                    if (ok) "اتصال ناجح" else "فشل الاختبار"
+                }
+                val idx = mcpServers.indexOfFirst { it.name == name }
+                if (idx >= 0) {
+                    mcpServers[idx] = mcpServers[idx].copy(lastTestOk = ok, lastTestOutput = text.take(220))
+                }
+                banner = if (ok) "اختبار MCP «$name» ناجح." else "فشل اختبار MCP «$name»."
             }
         }
     }

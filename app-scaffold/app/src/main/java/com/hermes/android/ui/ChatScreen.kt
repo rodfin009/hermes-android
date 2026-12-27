@@ -628,7 +628,7 @@ private fun SuggestionCell(
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         ),
         shadowElevation = rememberPressElevation(interaction, rest = 6.dp, pressed = 1.dp),
-        modifier = modifier.height(52.dp).pressScale(interaction)
+        modifier = modifier.height(64.dp).pressScale(interaction)
             .semantics { contentDescription = s; role = Role.Button }
     ) {
         Row(
@@ -639,16 +639,16 @@ private fun SuggestionCell(
                         0.55f to Color.Transparent
                     )
                 )
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HermesIcon(suggestionIcon(s), null, modifier = Modifier.size(20.dp), tint = tint)
             Text(
-                s, style = MaterialTheme.typography.bodyLarge,
+                s, style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -686,6 +686,42 @@ private fun WelcomeLogo() {
  * إرفاق (+)، حقل نص، زر إرسال.
  */
 @Composable
+private fun ReasoningComposerChip(
+    spec: ReasoningSpec, level: String,
+    provenance: ReasoningProvenance, saving: Boolean,
+    onClick: () -> Unit
+) {
+    if (spec == ReasoningSpec.None) return
+    val shown = level.ifBlank { spec.default }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        contentColor = MaterialTheme.colorScheme.primary,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+        modifier = Modifier.heightIn(min = 36.dp).semantics {
+            role = Role.Button
+            contentDescription = "مستوى التفكير: ${ReasoningCatalog.labelOf(shown)}"
+        }
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HermesIcon(HermesIcons.Thinking, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(
+                "التفكير ${ReasoningCatalog.labelOf(shown)}${if (saving) "…" else ""}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun ChatInputBar(
     busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit,
     reasoningSpec: ReasoningSpec, reasoningLevel: String,
@@ -700,16 +736,34 @@ private fun ChatInputBar(
         shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp)
     ) {
-        Column(Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) {
-            ReasoningComposerLine(
-                spec = reasoningSpec,
-                level = reasoningLevel,
-                provenance = reasoningProvenance,
-                saving = reasoningSaving,
-                onClick = onOpenOptions
-            )
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Box(
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (input.isEmpty()) Text(
+                    "رسالة إلى Hermes…", style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                BasicTextField(
+                    value = input, onValueChange = { input = it },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "رسالة إلى Hermes" }
+                        .onPreviewKeyEvent { e ->
+                            if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
+                        },
+                    textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send
+                    ),
+                    keyboardActions = KeyboardActions(onSend = { submit() })
+                )
+            }
             Row(
-                verticalAlignment = Alignment.Bottom
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HermesIconButton(
                     HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
@@ -717,29 +771,14 @@ private fun ChatInputBar(
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Box(
-                    Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (input.isEmpty()) Text(
-                        "رسالة إلى Hermes…", style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    BasicTextField(
-                        value = input, onValueChange = { input = it },
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "رسالة إلى Hermes" }
-                            .onPreviewKeyEvent { e ->
-                                if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
-                            },
-                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Send
-                        ),
-                        keyboardActions = KeyboardActions(onSend = { submit() })
-                    )
-                }
+                ReasoningComposerChip(
+                    spec = reasoningSpec,
+                    level = reasoningLevel,
+                    provenance = reasoningProvenance,
+                    saving = reasoningSaving,
+                    onClick = onOpenOptions
+                )
+                Spacer(Modifier.weight(1f))
                 SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
             }
         }
@@ -801,24 +840,17 @@ private fun SpinningIcon(icon: Int, contentDescription: String?, modifier: Modif
 
 @Composable
 private fun UserBubble(msg: ChatMessage) {
-    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val bubbleColor = if (light) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh
-    val bubbleContent = if (light) MaterialTheme.colorScheme.onPrimaryContainer
-        else MaterialTheme.colorScheme.onSurface
+    val bubbleContent = hermesOnAccent()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMax = maxWidth * 0.85f
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = bubbleColor,
+                color = Color.Transparent,
                 contentColor = bubbleContent,
-                border = BorderStroke(
-                    1.dp,
-                    if (light) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
-                ),
                 modifier = Modifier.widthIn(max = bubbleMax)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(hermesUserBubbleBrush())
             ) {
                 SelectionContainer {
                     Text(
@@ -968,8 +1000,9 @@ private fun ThinkingPanel(msg: ChatMessage) {
             Text(
                 status, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.width(6.dp))
             HermesIcon(
                 HermesIcons.Expand, null,
                 modifier = Modifier.size(16.dp).rotate(chevron),
@@ -1048,7 +1081,7 @@ private fun ToolStepRow(step: ChatActivityStep) {
             Spacer(Modifier.width(8.dp))
             Text(
                 spec.titleAr, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                color = c.onSurface, modifier = Modifier.weight(1f),
+                color = c.onSurface, modifier = Modifier.weight(1f, fill = false),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
@@ -1294,7 +1327,7 @@ private fun CodeBlock(language: String, code: String, fontSize: Int = 13) {
     val annotated = remember(code, language) { highlightCode(code, language) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HermesCodeSurface.background)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFF1A2030)) {
+            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(
                     language.ifBlank { "code" },
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
