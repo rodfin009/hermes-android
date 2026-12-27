@@ -1,15 +1,16 @@
-// ===== app/src/main/java/com/hermes/android/ui/Components.kt =====
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -23,6 +24,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -62,8 +64,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -71,20 +75,65 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
+/**
+ * Press feedback: soft spring scale (0.94) instead of a stiff tween —
+ * the tile "breathes" under the finger rather than snapping.
+ */
 @Composable
-private fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
+fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = tween(HermesMotion.PRESS_MS), label = "pressScale"
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f), label = "pressScale"
     )
     return this.graphicsLayer(scaleX = scale, scaleY = scale)
+}
+
+/** Animated soft shadow: rests low, lifts while pressed. Surfaces only. */
+@Composable
+fun rememberPressElevation(
+    interactionSource: MutableInteractionSource,
+    rest: Dp = 1.dp,
+    pressed: Dp = 6.dp
+): Dp {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    return animateDpAsState(
+        if (isPressed) pressed else rest,
+        spring(dampingRatio = 0.7f, stiffness = 300f), label = "pressElevation"
+    ).value
+}
+
+/**
+ * App backdrop: a subtle vertical gradient over the flat background plus two
+ * soft radial glows (primary top-start, tertiary bottom-end). Never loud —
+ * visible gradient, alpha up to 0.16 so text contrast is untouched.
+ */
+@Composable
+fun Modifier.hermesBackdrop(): Modifier {
+    val c = MaterialTheme.colorScheme
+    val glowA = c.primary
+    val light = c.background.luminance() > 0.5f
+    val midAlpha = if (light) 0.05f else 0.22f
+    val topAlpha = if (light) 0.03f else 0.09f
+    return this.drawBehind {
+        drawRect(c.background)
+        val mid = Offset(size.width * 0.5f, size.height * 0.42f)
+        drawRect(Brush.radialGradient(listOf(c.outline.copy(alpha = midAlpha), Color.Transparent), center = mid, radius = size.width * 0.95f))
+        val top = Offset(size.width * 0.85f, 0f)
+        drawRect(Brush.radialGradient(listOf(glowA.copy(alpha = topAlpha), Color.Transparent), center = top, radius = size.width * 1.1f))
+    }
 }
 
 @Composable
@@ -115,38 +164,51 @@ fun HermesIconButton(
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
-    iconRotation: Float = 0f
+    iconRotation: Float = 0f,
+    size: Dp = HermesIconSize.touchTarget,
+    iconSize: Dp = HermesIconSize.standard
 ) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick, enabled = enabled, shape = CircleShape,
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.38f),
+        // Disabled fades content only: a transparent container must stay
+        // transparent (copy(alpha=.38) turned it into a dark disc).
+        color = when {
+            enabled -> containerColor
+            containerColor.alpha == 0f -> Color.Transparent
+            else -> containerColor.copy(alpha = containerColor.alpha * 0.38f)
+        },
         contentColor = contentColor, interactionSource = interaction,
-        modifier = modifier.size(HermesIconSize.touchTarget).pressScale(interaction).semantics {
+        modifier = modifier.size(size).pressScale(interaction).semantics {
             this.contentDescription = contentDescription; role = Role.Button
         }
     ) {
         Box(contentAlignment = Alignment.Center) {
             HermesIcon(
                 icon, contentDescription,
-                modifier = Modifier.size(HermesIconSize.standard).graphicsLayer(rotationZ = iconRotation),
+                modifier = Modifier.size(iconSize).graphicsLayer(rotationZ = iconRotation),
                 tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
             )
         }
     }
 }
 
+/**
+ * Back button fixed at 40dp so it can never outweigh the 40dp menu icon
+ * above it (defect round-7/5). Transparent container by default.
+ */
 @Composable
 fun BackIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    containerColor: Color = Color.Transparent,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     HermesIconButton(
         icon = if (rtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
-        contentDescription = "رجوع", onClick = onClick, modifier = modifier,
+        contentDescription = "رجوع", onClick = onClick,
+        modifier = modifier.size(40.dp),
         containerColor = containerColor, contentColor = contentColor
     )
 }
@@ -223,7 +285,7 @@ fun SectionCard(title: String, subtitle: String? = null, content: @Composable ()
         modifier = Modifier.fillMaxWidth().animateContentSize(HermesMotion.standardSpring()),
         shape = RoundedCornerShape(HermesRadius.xxl),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         border = softBorder()
     ) {
         Column(Modifier.padding(HermesSpacing.card), verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
@@ -245,7 +307,6 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
     }
 }
 
-/** بطاقة إجراء سريع — التوهّج اختياري (كان دائماً فيسبّب ضجيجاً بصرياً). */
 @Composable
 fun QuickAction(
     @DrawableRes icon: Int, title: String, subtitle: String,
@@ -256,18 +317,26 @@ fun QuickAction(
         modifier = modifier.pressScale(interaction).animateContentSize(HermesMotion.standardSpring()),
         shape = RoundedCornerShape(HermesRadius.xl),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = softBorder(), interactionSource = interaction, onClick = onClick
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp, pressedElevation = 6.dp),
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f)
+                )
+            )
+        ),
+        interactionSource = interaction, onClick = onClick
     ) {
         Column(Modifier.padding(HermesSpacing.lg), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-            HermesIconTile(icon, null, size = 48.dp, iconSize = 24.dp, gradient = true, glow = glow)
+            HermesIconTile(icon, null, size = 44.dp, iconSize = 22.dp, active = true, glow = glow)
             Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** صف تبديل بsemantics صحيحة: الصف كله مفتاح، والمفتاح البصري بلا مستمع مزدوج. */
 @Composable
 fun ToggleRow(
     title: String, subtitle: String? = null, checked: Boolean,
@@ -317,41 +386,40 @@ fun ChipRow(options: List<String>, selected: String, onSelect: (String) -> Unit)
                 colors = FilterChipDefaults.filterChipColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    selectedLabelColor = MaterialTheme.colorScheme.primary
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true, selected = isSelected,
                     borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    selectedBorderColor = Color.Transparent
+                    selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
                 )
             )
         }
     }
 }
 
+/** حالة فارغة مدمجة — لا بطاقة عملاقة تأكل نصف الشاشة. */
 @Composable
 fun EmptyState(
     @DrawableRes icon: Int, title: String, subtitle: String,
     actionLabel: String? = null, onAction: (() -> Unit)? = null
 ) {
-    Column(
-        Modifier.fillMaxWidth().appear().padding(vertical = HermesSpacing.xxl, horizontal = HermesSpacing.lg),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+    Row(
+        Modifier.fillMaxWidth().appear()
+            .clip(RoundedCornerShape(HermesRadius.lg))
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f))
+            .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
     ) {
-        HermesIconTile(icon, null, size = 72.dp, iconSize = 32.dp, gradient = true, glow = true)
-        Spacer(Modifier.height(HermesSpacing.xs))
-        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        HermesIcon(icon, null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(HermesSpacing.xs))
-            OutlinedButton(
-                onClick = onAction,
-                modifier = Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget),
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = HermesSpacing.xl, vertical = HermesSpacing.sm)
-            ) { Text(actionLabel) }
+            TextButton(onClick = onAction, modifier = Modifier.defaultMinSize(minHeight = 44.dp)) { Text(actionLabel) }
         }
     }
 }
@@ -370,6 +438,35 @@ fun LoadingRow(text: String) {
     }
 }
 
+/** التفاف متوازن: قسمة عند حد كلمة تُصغّر أطول سطر، فقط إن كان الالتفاف الطبيعي سطرين. */
+private fun balancedBannerText(
+    text: String, style: TextStyle, measurer: TextMeasurer, maxWidthPx: Int
+): String {
+    if (maxWidthPx <= 0) return text
+    val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.size < 4) return text
+    fun width(s: String): Int = measurer.measure(
+        AnnotatedString(s), style, constraints = Constraints(maxWidth = Int.MAX_VALUE)
+    ).size.width
+    if (width(text) <= maxWidthPx) return text
+    val natural = measurer.measure(
+        AnnotatedString(text), style, constraints = Constraints(maxWidth = maxWidthPx)
+    )
+    if (natural.lineCount != 2) return text
+    var best: String? = null
+    var bestMax = Int.MAX_VALUE
+    for (i in 1 until words.size) {
+        val a = words.subList(0, i).joinToString(" ")
+        val b = words.subList(i, words.size).joinToString(" ")
+        val wa = width(a); val wb = width(b)
+        if (wa <= maxWidthPx && wb <= maxWidthPx) {
+            val m = maxOf(wa, wb)
+            if (m < bestMax) { bestMax = m; best = "$a\n$b" }
+        }
+    }
+    return best ?: text
+}
+
 @Composable
 fun Banner(message: String?, onDismiss: () -> Unit) {
     var lastMessage by remember { mutableStateOf(message) }
@@ -385,12 +482,16 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
     ) {
         val shown = message ?: lastMessage
         if (shown != null) {
+            val c = MaterialTheme.colorScheme
+            val container = c.surface
+            val content = c.onSurface
+            val accent = MaterialTheme.semanticColors.info
             Card(
                 Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
                 shape = RoundedCornerShape(HermesRadius.lg),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                colors = CardDefaults.cardColors(containerColor = container),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
             ) {
                 Row(
                     Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.xs, top = HermesSpacing.xs, bottom = HermesSpacing.xs),
@@ -400,12 +501,19 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                     HermesIcon(
                         HermesIcons.Info, "تنبيه",
                         modifier = Modifier.size(HermesIconSize.compact),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        tint = accent
                     )
-                    Text(shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    val bannerStyle = MaterialTheme.typography.bodyMedium
+                    val measurer = rememberTextMeasurer()
+                    BoxWithConstraints(Modifier.weight(1f)) {
+                        val balanced = remember(shown, constraints.maxWidth, bannerStyle) {
+                            balancedBannerText(shown, bannerStyle, measurer, constraints.maxWidth)
+                        }
+                        Text(balanced, style = bannerStyle, color = content)
+                    }
                     HermesIconButton(
                         HermesIcons.Close, "إغلاق التنبيه", onDismiss,
-                        containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        containerColor = Color.Transparent, contentColor = content
                     )
                 }
             }
@@ -413,33 +521,52 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * العنوان الكبير يعيش الآن في ترويسة التطبيق بجانب زر القائمة (صف واحد، بلا فجوة).
+ * هنا يبقى سطر الفرعي فقط كتسمية صغيرة؛ وإن كان فارغاً لا يُرسم شيء إطلاقاً —
+ * فلا عنوان مكرر ولا فراغ علوي في الشاشات الفرعية.
+ */
 @Composable
 fun ScreenTitle(title: String, subtitle: String) {
-    Row(Modifier.fillMaxWidth().appear(), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-        Box(Modifier.padding(top = HermesSpacing.xs).size(width = 5.dp, height = 44.dp).clip(CircleShape).background(hermesAccentBrush()))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    if (subtitle.isBlank()) return
+    Row(
+        Modifier.fillMaxWidth().appear(),
+        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(width = 4.dp, height = 18.dp).clip(CircleShape).background(hermesAccentBrush()))
+        Text(
+            subtitle, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
-/** زر رئيسي بتدرّج الهوية — نص أبيض دائماً، وحالة تعطيل مرئية صادقة. */
+/** زر رئيسي موحّد: ارتفاع صفوف الواجهة ونصف قطر الحقول؛ التعطيل رمادي مقروء لا غسيل شفاف. */
 @Composable
 fun PrimaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(HermesRadius.md)
     Surface(
         onClick = onClick, enabled = enabled,
-        modifier = modifier.pressScale(interaction).clip(CircleShape)
-            .background(hermesAccentBrush()).alpha(if (enabled) 1f else 0.5f),
-        shape = CircleShape, color = Color.Transparent,
-        contentColor = Color.White, interactionSource = interaction
+        modifier = modifier.pressScale(interaction).clip(shape)
+            .then(if (enabled) Modifier.background(hermesAccentBrush()) else Modifier),
+        shape = shape,
+        color = if (enabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (enabled) hermesOnAccent() else MaterialTheme.colorScheme.onSurfaceVariant,
+        interactionSource = interaction
     ) {
         Box(
-            Modifier.defaultMinSize(minHeight = 52.dp).padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
+            Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget)
+                .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
             contentAlignment = Alignment.Center
         ) {
-            Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, textAlign = TextAlign.Center)
+            Text(
+                text, style = MaterialTheme.typography.labelLarge,
+                color = if (enabled) hermesOnAccent() else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -449,10 +576,12 @@ fun SecondaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolea
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick, enabled = enabled,
-        modifier = modifier.pressScale(interaction).alpha(if (enabled) 1f else 0.5f),
-        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.pressScale(interaction).alpha(if (enabled) 1f else 0.55f),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = softBorder(), interactionSource = interaction
+        border = softBorder(), interactionSource = interaction,
+        shadowElevation = rememberPressElevation(interaction, rest = 1.dp, pressed = 4.dp)
     ) {
         Box(
             Modifier.defaultMinSize(minHeight = 52.dp).padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
@@ -463,7 +592,6 @@ fun SecondaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolea
     }
 }
 
-/** حوار تأكيد موحّد للإجراءات الهدّامة أو فقدان التعديلات. */
 @Composable
 fun ConfirmDialog(
     title: String,

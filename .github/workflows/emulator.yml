@@ -6,9 +6,6 @@ name: Emulator Full Test (x86_64)
 # يثبّت التطبيق، يفتحه، يراقب التثبيت التلقائي لـUbuntu وHermes عبر PRoot
 # حتى 25 دقيقة، ثم يتحقق من /health على 8642 ووجود ~/.hermes.
 on:
-  push:
-    paths-ignore:
-      - 'update.json'
   workflow_dispatch:
 permissions:
   contents: read

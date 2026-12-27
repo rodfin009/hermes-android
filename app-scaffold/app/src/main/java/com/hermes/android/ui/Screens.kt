@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/Screens.kt =====
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
@@ -7,8 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,14 +30,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -164,6 +167,8 @@ internal fun IconOutlinedButton(
     }
 }
 
+/** حالة النظام: التثبيت + الحالة + الإجراءات + العمليات (نُقلت هنا من المهام). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (String) -> Unit) {
     Column(
@@ -172,23 +177,21 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        ScreenTitle("حالة النظام", "Ubuntu معزول عبر PRoot، وHermes داخله، والخدمة تحرسهما.")
-        SectionCard("الحالة", "التثبيت وGateway وخدمة الخلفية في لمحة.") {
-            StatusLine("Ubuntu 24.04 ARM64", state.ubuntuState)
-            StatusLine("Hermes Agent", state.hermesState)
-            StatusLine("Gateway + Cron + API", state.gatewayState)
+        ScreenTitle("حالة النظام", "كل ما يعمل في الخلفية داخل Ubuntu، في مكان واحد.")
+        SectionCard("الحالة") {
+            StatusLine("Ubuntu", state.ubuntuState)
+            StatusLine("مساعد Hermes", state.hermesState)
+            StatusLine("Gateway (المراسلة والمهام)", state.gatewayState)
             StatusLine("خدمة الخلفية", state.serviceState)
             AnimatedVisibility(state.gatewayState == RunState.STARTING) { LoadingRow("جارٍ إقلاع Gateway…") }
             AnimatedVisibility(state.ubuntuState == RunState.NOT_INSTALLED || state.installing) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (state.installing) "التثبيت التلقائي جارٍ — تابع التقدم ولا تحذف التطبيق."
-                        else "لم يُثبَّت Ubuntu بعد. أول تشغيل ينزّل rootfs رسمياً ويتحقق من بصمته ثم يثبّت Hermes.",
+                        else "لم يُثبَّت Ubuntu بعد. أول تشغيل ينزّل النظام الرسمي ويتحقق منه ثم يثبّت Hermes.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { state.installProgress }, modifier = Modifier.fillMaxWidth()
-                    )
+                    LinearProgressIndicator(progress = { state.installProgress }, modifier = Modifier.fillMaxWidth())
                     if (state.installLog.isNotEmpty()) Text(
                         state.installLog, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace
                     )
@@ -203,25 +206,98 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
             }
         }
         Text("إجراءات سريعة", style = MaterialTheme.typography.titleMedium)
-        // ارتفاع موحّد للبطاقات المتجاورة — لا تفاوت بصري مع النص الطويل.
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
             QuickAction(
                 HermesIcons.Power,
                 if (state.gatewayState == RunState.RUNNING) "إيقاف Gateway" else "تشغيل Gateway",
-                "مراسلة + Cron + API", Modifier.weight(1f).fillMaxHeight()
+                "المراسلة والمهام المجدولة", Modifier.weight(1f).fillMaxHeight()
             ) { state.toggleGateway() }
             QuickAction(
                 HermesIcons.Code, "مشروع Next.js جديد",
-                "إنشاء وتشغيل — المعاينة تظهر في المحادثة", Modifier.weight(1f).fillMaxHeight()
+                "إنشاء وتشغيل — المعاينة في المحادثة", Modifier.weight(1f).fillMaxHeight()
             ) {
                 state.startNextJs(); go(Destination.PREVIEW)
             }
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-            QuickAction(HermesIcons.Backup, "نسخ احتياطي", "تصدير ~/.hermes", Modifier.weight(1f).fillMaxHeight()) { state.backup() }
-            QuickAction(HermesIcons.HealthCheck, "فحص صحي", "hermes doctor", Modifier.weight(1f).fillMaxHeight()) { state.healthCheck() }
+            QuickAction(HermesIcons.Backup, "نسخ احتياطي", "تصدير بيانات Hermes", Modifier.weight(1f).fillMaxHeight()) { state.backup() }
+            QuickAction(HermesIcons.HealthCheck, "فحص صحي", "تشخيص وإصلاح تلقائي", Modifier.weight(1f).fillMaxHeight()) { state.healthCheck() }
         }
-        ProviderSummaryCard(state, go, onAskAgent)
+        SectionCard("ما يعمل الآن") {
+            val labels = listOf(
+                "مساعد Hermes" to "المحادثة والمهام في الخلفية",
+                "خادم المعاينة" to "مشروع الويب على المنفذ ${state.previewPort}",
+                "الطرفية" to "جلسة أوامر داخل Ubuntu"
+            )
+            state.processes.forEachIndexed { index, proc ->
+                Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StatusDot(if (proc.running) RunState.RUNNING else RunState.STOPPED)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(labels.getOrElse(index) { proc.name to proc.detail }.first, style = MaterialTheme.typography.bodyLarge)
+                        Text(labels.getOrElse(index) { proc.name to proc.detail }.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconOutlinedButton(
+                        if (proc.running) HermesIcons.Stop else HermesIcons.Play,
+                        if (proc.running) "إيقاف" else "تشغيل"
+                    ) {
+                        if (index == 2 && proc.running) state.stopTerminal()
+                        else state.toggleProcess(index)
+                    }
+                }
+            }
+        }
+        SectionCard("المزوّد والنموذج") {
+            IconNavRow(
+                icon = HermesIcons.Providers, iconDescription = "أيقونة المزوّدين والنماذج",
+                title = state.provider.ifBlank { "لم يُختر مزوّد بعد" },
+                subtitle = if (state.modelName.isBlank())
+                    "لم يُختر نموذج بعد — اضغط للاختيار (${hermesProviders.size - 1} مزوّداً + Custom)"
+                else "النموذج: ${state.modelName}"
+            ) { go(Destination.PROVIDERS) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Text("الأدوات المفعّلة (عرض فقط — تُضبط بطلبك من الوكيل)", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
+            ) {
+                state.toolToggles.forEach { (name, on) ->
+                    Surface(
+                        shape = CircleShape,
+                        color = if (on) MaterialTheme.semanticColors.success.copy(alpha = 0.10f)
+                        else MaterialTheme.colorScheme.surfaceContainer,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (on) MaterialTheme.semanticColors.success.copy(alpha = 0.35f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = HermesSpacing.md, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HermesIcon(
+                                if (on) HermesIcons.Check else HermesIcons.Close, null,
+                                modifier = Modifier.size(12.dp),
+                                tint = if (on) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                name, style = MaterialTheme.typography.labelSmall,
+                                color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                "Docker وcomputer-use غير متاحين محلياً بدون Root؛ SSH/Modal/Daytona خيارات بعيدة.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            IconOutlinedButton(HermesIcons.Info, "نموذج احتياطي", Modifier.fillMaxWidth()) {
+                onAskAgent("اضبط نموذجاً احتياطياً (fallback) في إعدادات Hermes وأخبرني بما اخترت وسببه.")
+            }
+        }
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -236,57 +312,6 @@ private fun StatusLine(name: String, runState: RunState) {
     }
 }
 
-@Composable
-private fun ProviderSummaryCard(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (String) -> Unit) {
-    SectionCard(
-        "المزوّد والنموذج والأدوات",
-        "الإعداد الكامل في شاشة المزوّدين، والتبديل الفوري من زر النموذج أعلى المحادثة."
-    ) {
-        IconNavRow(
-            icon = HermesIcons.Providers, iconDescription = "أيقونة المزوّدين والنماذج",
-            title = state.provider.ifBlank { "لم يُختر مزوّد بعد" },
-            subtitle = if (state.modelName.isBlank())
-                "لم يُختر نموذج بعد — اضغط لاختيار مزوّد (${hermesProviders.size} متاحاً)"
-            else "النموذج: ${state.modelName} · مفاتيح API واكتشاف نماذج"
-        ) { go(Destination.PROVIDERS) }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-        Text("الأدوات المفعّلة", style = MaterialTheme.typography.labelLarge)
-        Text(
-            "عرض فقط: تفعيل الأدوات يُضبط في ~/.hermes/config.yaml أو بطلبك من الوكيل في المحادثة.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        state.toolToggles.forEach { (name, on) ->
-            val (icon, description) = toolIcon(name)
-            IconToggleRow(icon, description, name, null, on, enabled = false) { }
-        }
-        Text(
-            "Docker وcomputer-use غير متاحين محلياً بدون Root؛ SSH/Modal/Daytona خيارات بعيدة.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconOutlinedButton(HermesIcons.Info, "نموذج احتياطي", Modifier.weight(1f)) {
-                onAskAgent("اضبط نموذجاً احتياطياً (fallback) في إعدادات Hermes وأخبرني بما اخترت وسببه.")
-            }
-        }
-    }
-}
-
-private fun toolIcon(name: String): Pair<Int, String> = when (name) {
-    "Terminal" -> HermesIcons.Terminal to "أيقونة الطرفية"
-    "الملفات" -> HermesIcons.Folder to "أيقونة الملفات"
-    "الويب" -> HermesIcons.Globe to "أيقونة الويب"
-    "الرؤية" -> HermesIcons.Eye to "أيقونة الرؤية"
-    "الصوت TTS" -> HermesIcons.Notifications to "أيقونة الصوت"
-    "MCP" -> HermesIcons.Webhook to "أيقونة خوادم MCP"
-    "تنفيذ كود" -> HermesIcons.Code to "أيقونة تنفيذ الكود"
-    "Subagents" -> HermesIcons.Workflow to "أيقونة الوكلاء الفرعيين"
-    else -> HermesIcons.Tool to "أيقونة أداة"
-}
-
-/**
- * الطرفية: المخرجات وحدها تتمرّر، والإدخال مثبّت أسفل الشاشة دائماً
- * (كان داخل تمرير خارجي فيختفي تحت الكيبورد). مفاتيح تحكم موسّعة.
- */
 @Composable
 fun TerminalScreen(state: HermesUiState) {
     var command by remember { mutableStateOf("") }
@@ -314,7 +339,7 @@ fun TerminalScreen(state: HermesUiState) {
             scroll.scrollTo(scroll.maxValue)
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(
+            androidx.compose.foundation.layout.Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .clip(RoundedCornerShape(18.dp)).background(HermesCodeSurface.background)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(18.dp))

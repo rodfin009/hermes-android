@@ -14,56 +14,17 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * كتالوج مزوّدي Hermes وإعدادهم من الواجهة بدون طرفية.
- *
- * القائمة منقولة حرفياً (نفس الأسماء ونفس الترتيب) من بطاقة
- * «النموذج والأدوات» في ui/Screens.kt: ‏41 مزوّداً أصيلاً + Custom.
- * لا يُحذف أي مزوّد؛ من لا يقبل مفتاح API (OAuth/سحابة) يبقى قابلاً
- * للاختيار وحفظ النموذج، مع شرح عربي في الواجهة.
- *
- * الكتابة:
- * - المفتاح -> ~/.hermes/.env داخل rootfs
- *   (filesDir/ubuntu-rootfs/root/.hermes/.env) بصلاحية 600،
- *   مع الحفاظ على بقية الأسطر (API_SERVER_* وغيرها).
- * - المزوّد/النموذج(/Base URL المعدَّل) -> ~/.hermes/config.yaml
- *   تحت مفتاح model: فقط، مع الحفاظ على بقية الملف كما هو.
- * المفتاح لا يُكتب في config.yaml ولا يُسجَّل في أي Log.
- */
+enum class ProviderAuth { API_KEY, OAUTH, CLOUD, LOCAL, CUSTOM }
 
-/** طريقة مصادقة المزوّد. */
-enum class ProviderAuth {
-    /** مفتاح API يُدخل من الواجهة ويُحفظ في .env. */
-    API_KEY,
-
-    /** تسجيل دخول OAuth (لا مفتاح API). */
-    OAUTH,
-
-    /** بيانات اعتماد سحابية (ADC/AWS) لا مفتاح واحد. */
-    CLOUD,
-
-    /** خادم محلي؛ المفتاح اختياري. */
-    LOCAL,
-
-    /** نقطة OpenAI-compatible يعرّفها المستخدم (Base URL + مفتاح اختياري). */
-    CUSTOM
-}
-
-/** كيف يُرسل المفتاح عند اكتشاف النماذج GET {baseUrl}/models. */
 enum class ApiKeyHeaderStyle { BEARER, ANTHROPIC, AZURE_API_KEY }
 
 data class HermesProvider(
-    /** معرّف يُكتب في config.yaml تحت model.provider. */
     val id: String,
-    /** الاسم المعروض؛ يطابق ما يحفظه Prefs/state.provider حالياً. */
     val displayName: String,
     val auth: ProviderAuth,
-    /** اسم المتغير في ~/.hermes/.env، أو null إن لم يقبل مفتاحاً. */
     val envKey: String?,
-    /** Base URL الافتراضي المتوافق مع OpenAI لاكتشاف النماذج، قابل للتحرير في الواجهة. */
     val defaultBaseUrl: String?,
     val headerStyle: ApiKeyHeaderStyle = ApiKeyHeaderStyle.BEARER,
-    /** ملاحظة عربية قصيرة تظهر تحت المزوّد عند الحاجة. */
     val noteAr: String? = null
 ) {
     val isCustom: Boolean get() = auth == ProviderAuth.CUSTOM
@@ -72,7 +33,6 @@ data class HermesProvider(
 }
 
 object HermesProviders {
-
     private fun apiKey(
         id: String, name: String, envKey: String, baseUrl: String?,
         noteAr: String? = null,
@@ -85,7 +45,7 @@ object HermesProviders {
             "يمكنك اختيار النموذج وحفظه هنا، ويُكمل Hermes تسجيل الدخول عند أول استخدام."
     )
 
-    /** الـ41 مزوّداً الأصليين بنفس أسماء وترتيب Screens.kt. */
+    /** الـ41 مزوّداً الأصليين بنفس الأسماء والترتيب — لا يُحذف أحد. */
     val native: List<HermesProvider> = listOf(
         oauth("nous-portal", "Nous Portal"),
         oauth("openai-codex", "OpenAI Codex"),
@@ -197,7 +157,7 @@ object HermesProviders {
             "ومفتاحاً إن طلبته النقطة، ثم اكتشف النماذج أو اكتب النموذج يدوياً."
     )
 
-    /** 41 أصيلاً + Custom = 42، بنفس ترتيب الواجهة الحالية. */
+    /** 41 أصيلاً + Custom = 42. */
     val all: List<HermesProvider> = native + custom
 
     init {
@@ -206,31 +166,19 @@ object HermesProviders {
         require(all.map { it.displayName }.distinct().size == all.size) { "أسماء مزوّدين مكررة" }
     }
 
-    /** بحث بالاسم المعروض (ما يحفظه Prefs) أو بالمعرّف. */
     fun byDisplayName(name: String): HermesProvider? =
         all.firstOrNull { it.displayName == name } ?: all.firstOrNull { it.id == name }
 }
 
-/** خطأ برسالة عربية جاهزة للعرض؛ لا يحمل المفتاح أبداً. */
 class ProviderException(message: String) : Exception(message)
 
-/** ما هو محفوظ فعلياً في config.yaml تحت model:. */
 data class SavedProviderSelection(
     val providerId: String?,
     val model: String?,
     val baseUrl: String?
 )
 
-/**
- * قراءة/كتابة إعداد المزوّد داخل rootfs مباشرة (بدون طرفية وبدون PRoot):
- * نفس مسار HermesData/HermesApiClient:
- * filesDir/ubuntu-rootfs/root/.hermes/{.env,config.yaml}
- *
- * الحفظ قبل تثبيت Ubuntu مسموح: يُنشأ المجلد وتبقى الملفات بعد استخراج
- * rootfs (install-hermes.sh لا يمس إلا API_SERVER_* في .env).
- */
 class ProviderConfigStore(private val context: Context) {
-
     private val hermesDir = File(context.filesDir, "ubuntu-rootfs/root/.hermes")
     private val envFile get() = File(hermesDir, ".env")
     private val configFile get() = File(hermesDir, "config.yaml")
@@ -238,21 +186,41 @@ class ProviderConfigStore(private val context: Context) {
     val isRootfsInstalled: Boolean
         get() = File(context.filesDir, "ubuntu-rootfs/.hermes-installed").exists()
 
-    /** هل يوجد مفتاح محفوظ غير فارغ لهذا المتغير؟ (لا تُعاد قيمته للواجهة.) */
     suspend fun hasSavedKey(envKey: String?): Boolean = withContext(Dispatchers.IO) {
-        if (envKey.isNullOrBlank() || !envFile.exists()) return@withContext false
-        try {
-            envFile.readLines().any { line ->
+        readKeyInternal(envKey) != null
+    }
+
+    /**
+     * يقرأ المفتاح المحفوظ لاستخدامه في ترويسة اكتشاف النماذج فقط.
+     * لا تُعرض قيمته في الواجهة ولا تُسجَّل أبداً.
+     */
+    suspend fun readKey(envKey: String?): String? = withContext(Dispatchers.IO) {
+        readKeyInternal(envKey)
+    }
+
+    private fun readKeyInternal(envKey: String?): String? {
+        if (envKey.isNullOrBlank() || !envFile.exists()) return null
+        return try {
+            envFile.readLines().firstNotNullOfOrNull { line ->
                 val t = line.trim()
-                (t.startsWith("$envKey=") || t.startsWith("export $envKey=")) &&
-                    t.substringAfter('=', "").trim().trim('"', '\'').isNotEmpty()
+                if (t.startsWith("$envKey=") || t.startsWith("export $envKey=")) {
+                    parseEnvValue(t.substringAfter('=')).takeIf { it.isNotEmpty() }
+                } else null
             }
-        } catch (_: Exception) {
-            false
+        } catch (_: Exception) { null }
+    }
+
+    private fun parseEnvValue(raw: String): String {
+        val v = raw.trim()
+        return when {
+            v.length >= 2 && v.startsWith("'") && v.endsWith("'") ->
+                v.substring(1, v.length - 1).replace("'\\''", "'")
+            v.length >= 2 && v.startsWith("\"") && v.endsWith("\"") ->
+                v.substring(1, v.length - 1)
+            else -> v.substringBefore(" #").trim()
         }
     }
 
-    /** يقرأ model.provider/default/base_url من config.yaml إن وجدت. */
     suspend fun readSavedSelection(): SavedProviderSelection = withContext(Dispatchers.IO) {
         if (!configFile.exists()) return@withContext SavedProviderSelection(null, null, null)
         val lines = try { configFile.readLines() } catch (_: Exception) { emptyList() }
@@ -263,16 +231,6 @@ class ProviderConfigStore(private val context: Context) {
         SavedProviderSelection(value("provider"), value("default"), value("base_url"))
     }
 
-    /**
-     * يحفظ الاختيار كاملاً.
-     *
-     * @param apiKey مفتاح جديد للكتابة في .env، أو null للإبقاء على المحفوظ
-     *   (أو لأن المزوّد لا يقبل مفتاحاً). لا تُمرَّر قيمة فارغة لحذف مفتاح؛
-     *   الحذف عبر [removeKey].
-     * @param baseUrlOverride Base URL يُكتب في config فقط إن عدّله المستخدم
-     *   عن الافتراضي أو كان المزوّد Custom/بلا افتراضي؛ null يعني حذف
-     *   model.base_url القديم حتى لا يبقى عنوان مزوّد سابق.
-     */
     suspend fun save(
         provider: HermesProvider,
         apiKey: String?,
@@ -294,18 +252,11 @@ class ProviderConfigStore(private val context: Context) {
             val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
             if (cleanKey != null) {
                 requireClean(cleanKey, "مفتاح API")
-                if (provider.envKey == null) {
-                    throw ProviderException("هذا المزوّد لا يقبل مفتاح API.")
-                }
+                if (provider.envKey == null) throw ProviderException("هذا المزوّد لا يقبل مفتاح API.")
             }
-
             hermesDir.mkdirs()
-            chmodBestEffort(hermesDir, 0x1C0) // 700
-
-            // المفتاح أولاً في .env، ثم المزوّد/النموذج في config.yaml.
-            if (cleanKey != null && provider.envKey != null) {
-                writeEnvKey(provider.envKey, cleanKey)
-            }
+            chmodBestEffort(hermesDir, 0x1C0)
+            if (cleanKey != null && provider.envKey != null) writeEnvKey(provider.envKey, cleanKey)
             writeConfigModel(provider.id, cleanModel, cleanBase)
             Result.success(Unit)
         } catch (e: ProviderException) {
@@ -315,7 +266,6 @@ class ProviderConfigStore(private val context: Context) {
         }
     }
 
-    /** يحذف مفتاح مزوّد من .env مع الحفاظ على بقية الأسطر. */
     suspend fun removeKey(envKey: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             if (envFile.exists()) {
@@ -323,17 +273,13 @@ class ProviderConfigStore(private val context: Context) {
                     val t = line.trim()
                     t.startsWith("$envKey=") || t.startsWith("export $envKey=")
                 }
-                writeSecure(envFile, kept.joinToString("\n").let {
-                    if (it.isEmpty()) "" else it + "\n"
-                })
+                writeSecure(envFile, kept.joinToString("\n").let { if (it.isEmpty()) "" else it + "\n" })
             }
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(ProviderException("تعذّر حذف المفتاح: ${e.message ?: "خطأ غير معروف"}"))
         }
     }
-
-    // ---- .env ----
 
     private fun writeEnvKey(envKey: String, value: String) {
         val lines = if (envFile.exists()) envFile.readLines().toMutableList() else mutableListOf()
@@ -343,34 +289,19 @@ class ProviderConfigStore(private val context: Context) {
         for (line in lines) {
             val t = line.trim()
             if (t.startsWith("$envKey=") || t.startsWith("export $envKey=")) {
-                if (!replaced) {
-                    out.add(rendered)
-                    replaced = true
-                }
-                // تُحذف أي نسخ مكررة لاحقة لنفس المتغير.
-            } else {
-                out.add(line)
-            }
+                if (!replaced) { out.add(rendered); replaced = true }
+            } else out.add(line)
         }
         if (!replaced) out.add(rendered)
         writeSecure(envFile, out.joinToString("\n") + "\n")
     }
 
-    /** قيمة .env: خام إن كانت آمنة، وإلا بين علامتي اقتباس مفردتين. */
     private fun envValue(value: String): String =
         if (value.all { it.isLetterOrDigit() || it in "._-+/@:=" }) value
         else "'" + value.replace("'", "'\\''") + "'"
 
-    // ---- config.yaml ----
-
-    /**
-     * دمج محافظ بسطور YAML (لا مكتبة YAML في المشروع): يلمس فقط كتلة
-     * model: العليا ومفاتيح default/provider/base_url داخلها، ويحفظ
-     * كل ما عداها حرفياً (تعليقات، fallback، أدوات، MCP...).
-     */
     private fun writeConfigModel(providerId: String, model: String, baseUrl: String?) {
         val lines = if (configFile.exists()) configFile.readLines().toMutableList() else mutableListOf()
-        // مسافة أبناء model: الحالية (غالباً مسافتان) حتى لا تختلط مستويات YAML.
         val existingBlock = modelBlockRange(lines)
         val indent = existingBlock?.let { block ->
             lines.subList(block.first, block.last + 1)
@@ -382,8 +313,9 @@ class ProviderConfigStore(private val context: Context) {
             "$indent" + "provider: $providerId"
         )
         if (baseUrl != null) entries.add("$indent" + "base_url: ${yamlScalar(baseUrl)}")
-
-        val headerIndex = lines.indexOfFirst { it.trimEnd() == "model:" || it.startsWith("model:") && !it.startsWith(" ") && !it.startsWith("\t") }
+        val headerIndex = lines.indexOfFirst {
+            it.trimEnd() == "model:" || it.startsWith("model:") && !it.startsWith(" ") && !it.startsWith("\t")
+        }
         val out: MutableList<String> = when {
             headerIndex < 0 -> {
                 val copy = lines.toMutableList()
@@ -393,7 +325,6 @@ class ProviderConfigStore(private val context: Context) {
                 copy
             }
             lines[headerIndex].trim() != "model:" -> {
-                // model: <قيمة مفردة> -> تتحول إلى كتلة، وبقية الملف كما هو.
                 val copy = lines.toMutableList()
                 copy[headerIndex] = "model:"
                 copy.addAll(headerIndex + 1, entries)
@@ -416,7 +347,6 @@ class ProviderConfigStore(private val context: Context) {
         writeSecure(configFile, out.joinToString("\n") + "\n")
     }
 
-    /** مدى أسطر أبناء كتلة model: (المسافة البادئة/الفراغ/التعليق)، أو null. */
     private fun modelBlockRange(lines: List<String>): IntRange? {
         val header = lines.indexOfFirst { it.trim() == "model:" && !it.startsWith(" ") && !it.startsWith("\t") }
         if (header < 0) return null
@@ -425,42 +355,31 @@ class ProviderConfigStore(private val context: Context) {
             val line = lines[i]
             if (line.isBlank() || line.trimStart().startsWith("#") ||
                 line.startsWith(" ") || line.startsWith("\t")
-            ) {
-                end = i
-            } else break
+            ) end = i else break
         }
         return if (end > header) (header + 1)..end else (header + 1)..header
     }
 
-    /** قيمة YAML مفردة مقتبسة بأمان (أسماء النماذج قد تحوي : أو /). */
-    private fun yamlScalar(value: String): String =
-        "'" + value.replace("'", "''") + "'"
+    private fun yamlScalar(value: String): String = "'" + value.replace("'", "''") + "'"
 
-    // ---- كتابة آمنة ----
-
-    /**
-     * كتابة ذرية تقريباً: ملف مؤقت في نفس المجلد بصلاحية 600 ثم rename.
-     * لا نسخة احتياطية، حتى لا تتضاعف نسخ المفتاح على القرص.
-     */
     private fun writeSecure(target: File, content: String) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".tmp-" + System.nanoTime())
         try {
             tmp.writeText(content, Charsets.UTF_8)
-            chmodBestEffort(tmp, 0x180) // 600
+            chmodBestEffort(tmp, 0x180)
             if (!tmp.renameTo(target)) {
-                // بعض أنظمة الملفات ترفض rename فوق ملف موجود.
                 target.writeText(content, Charsets.UTF_8)
                 tmp.delete()
             }
-            chmodBestEffort(target, 0x180) // 600
+            chmodBestEffort(target, 0x180)
         } finally {
             if (tmp.exists()) tmp.delete()
         }
     }
 
     private fun chmodBestEffort(file: File, mode: Int) {
-        try { Os.chmod(file.absolutePath, mode) } catch (_: Exception) { /* أفضل جهد */ }
+        try { Os.chmod(file.absolutePath, mode) } catch (_: Exception) { }
     }
 
     private fun requireClean(value: String, label: String) {
@@ -482,14 +401,7 @@ class ProviderConfigStore(private val context: Context) {
     }
 }
 
-/**
- * اكتشاف النماذج تلقائياً: GET {baseUrl}/models بمفتاح Bearer
- * (أو ترويسة المزوّد الخاصة) عبر HttpURLConnection فقط، كنمط
- * HermesApiClient. المفتاح يُرسل للمضيف الذي كتبه المستخدم فقط
- * ولا يُسجَّل ولا يظهر في رسائل الخطأ.
- */
 object ModelDiscovery {
-
     suspend fun fetchModels(
         baseUrl: String,
         apiKey: String?,
@@ -510,33 +422,26 @@ object ModelDiscovery {
                 val key = apiKey?.trim()?.takeIf { it.isNotEmpty() }
                 if (key != null) {
                     when (headerStyle) {
-                        ApiKeyHeaderStyle.BEARER ->
-                            setRequestProperty("Authorization", "Bearer $key")
+                        ApiKeyHeaderStyle.BEARER -> setRequestProperty("Authorization", "Bearer $key")
                         ApiKeyHeaderStyle.ANTHROPIC -> {
                             setRequestProperty("x-api-key", key)
                             setRequestProperty("anthropic-version", "2023-06-01")
                         }
-                        ApiKeyHeaderStyle.AZURE_API_KEY ->
-                            setRequestProperty("api-key", key)
+                        ApiKeyHeaderStyle.AZURE_API_KEY -> setRequestProperty("api-key", key)
                     }
                 }
             }
             val code = conn.responseCode
             if (code !in 200..299) {
-                // لا نعرض جسم الخطأ: قد يعكس بيانات لا حاجة لها في الواجهة.
                 return@withContext Result.failure(ProviderException(httpErrorAr(code)))
             }
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val models = parseModels(body)
             if (models.isEmpty()) {
                 Result.failure(
-                    ProviderException(
-                        "ردّت النقطة لكن بلا نماذج في القائمة. جرّب Base URL آخر أو اكتب النموذج يدوياً."
-                    )
+                    ProviderException("ردّت النقطة لكن بلا نماذج في القائمة. جرّب Base URL آخر أو اكتب النموذج يدوياً.")
                 )
-            } else {
-                Result.success(models)
-            }
+            } else Result.success(models)
         } catch (e: SocketTimeoutException) {
             Result.failure(ProviderException("انتهت مهلة الاتصال بالمزوّد. تحقق من الشبكة وحاول مجدداً، أو اكتب النموذج يدوياً."))
         } catch (e: UnknownHostException) {
@@ -547,9 +452,7 @@ object ModelDiscovery {
             val msg = e.message ?: ""
             if (msg.contains("cleartext", ignoreCase = true)) {
                 Result.failure(
-                    ProviderException(
-                        "HTTP غير المشفّر مسموح لـ127.0.0.1/localhost فقط. استخدم https:// أو خادماً محلياً."
-                    )
+                    ProviderException("HTTP غير المشفّر مسموح لـ127.0.0.1/localhost فقط. استخدم https:// أو خادماً محلياً.")
                 )
             } else {
                 Result.failure(ProviderException("تعذّر الاتصال بالمزوّد: ${msg.ifBlank { "خطأ شبكة" }}"))
@@ -561,7 +464,6 @@ object ModelDiscovery {
         }
     }
 
-    /** ينظّف ما يلصقه المستخدم: يزيل /models أو /chat/completions من الذيل. */
     fun normalizeBaseUrl(raw: String): String? {
         var base = raw.trim().trimEnd('/')
         if (base.isEmpty()) return null
@@ -584,7 +486,6 @@ object ModelDiscovery {
         else -> "أعاد المزوّد HTTP $code عند طلب النماذج. راجع Base URL والمفتاح."
     }
 
-    /** صيغة OpenAI: {"data":[{"id":...}]}، مع قبول {"models":[{"name"/"id"}]} ومصفوفة مباشرة. */
     private fun parseModels(body: String): List<String> {
         val ids = mutableListOf<String>()
         fun collect(array: JSONArray?) {
@@ -607,9 +508,7 @@ object ModelDiscovery {
                 }
                 trimmed.startsWith("[") -> collect(JSONArray(trimmed))
             }
-        } catch (_: Exception) {
-            return emptyList()
-        }
+        } catch (_: Exception) { return emptyList() }
         return ids.distinct().sortedBy { it.lowercase() }
     }
 }

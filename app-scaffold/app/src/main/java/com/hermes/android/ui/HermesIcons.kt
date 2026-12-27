@@ -73,6 +73,7 @@ object HermesIcons {
     @DrawableRes val History: Int = LucideR.drawable.lucide_ic_history
     @DrawableRes val Notifications: Int = LucideR.drawable.lucide_ic_bell
     @DrawableRes val Globe: Int = LucideR.drawable.lucide_ic_globe
+    @DrawableRes val Layers: Int = LucideR.drawable.lucide_ic_layers
     @DrawableRes val Collapse: Int = LucideR.drawable.lucide_ic_chevron_up
     @DrawableRes val Expand: Int = LucideR.drawable.lucide_ic_chevron_down
     @DrawableRes val ChevronLeft: Int = LucideR.drawable.lucide_ic_chevron_left
@@ -96,6 +97,21 @@ object HermesIcons {
     @DrawableRes val ExternalLink: Int = LucideR.drawable.lucide_ic_external_link
     @DrawableRes val Lock: Int = LucideR.drawable.lucide_ic_lock
     @DrawableRes val Eraser: Int = LucideR.drawable.lucide_ic_eraser
+    // أدوات الوكيل: أيقونات دلالية حقيقية + مراقبة الوكلاء
+    @DrawableRes val FileRead: Int = LucideR.drawable.lucide_ic_file_text
+    @DrawableRes val FileWrite: Int = LucideR.drawable.lucide_ic_file_plus
+    @DrawableRes val FileEdit: Int = LucideR.drawable.lucide_ic_file_pen
+    @DrawableRes val FileList: Int = LucideR.drawable.lucide_ic_folder_tree
+    @DrawableRes val FileSearch: Int = LucideR.drawable.lucide_ic_file_search
+    @DrawableRes val Browser: Int = LucideR.drawable.lucide_ic_compass
+    @DrawableRes val Image: Int = LucideR.drawable.lucide_ic_image
+    @DrawableRes val Video: Int = LucideR.drawable.lucide_ic_film
+    @DrawableRes val Audio: Int = LucideR.drawable.lucide_ic_music
+    @DrawableRes val Git: Int = LucideR.drawable.lucide_ic_git_branch
+    @DrawableRes val Database: Int = LucideR.drawable.lucide_ic_database
+    @DrawableRes val Schedule: Int = LucideR.drawable.lucide_ic_calendar_clock
+    @DrawableRes val Mail: Int = LucideR.drawable.lucide_ic_mail
+    @DrawableRes val AgentMonitor: Int = LucideR.drawable.lucide_ic_radar
 }
 
 @Composable

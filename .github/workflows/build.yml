@@ -1,8 +1,5 @@
 name: Build Hermes Android
 on:
-  push:
-    paths-ignore:
-      - 'update.json'
   workflow_dispatch:
 permissions:
   contents: write
