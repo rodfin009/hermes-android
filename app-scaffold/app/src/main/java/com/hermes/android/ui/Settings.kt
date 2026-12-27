@@ -42,12 +42,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +71,15 @@ import androidx.compose.ui.unit.dp
 import com.hermes.android.data.Prefs
 import com.hermes.android.service.HermesForegroundService
 
+/**
+ * ترتيب الإعدادات حسب تفكير المستخدم، لا حسب تاريخ الإضافة:
+ *  1) البدء السريع  2) المظهر (السمة + اللون + اتجاه RTL — نُقل من الخلفية)
+ *  3) الوكيل والأدوات (المزوّدون/المهارات/البوابات/الطرفية — مجموعة تنقّل واحدة)
+ *  4) الخلفية والأذونات (كل ما يجعل العمل بالخلفية موثوقاً في مكان واحد)
+ *  5) البيانات والتخزين (المشاركة + الحجم + النسخ الاحتياطي)
+ *  6) التحديثات  7) حول  8) الإيقاف الطارئ أخيراً كمنطقة خطر.
+ * لا ميزة محذوفة: كل عنصر تحكم موجود قبل إعادة التجميع موجود بعدها.
+ */
 @Composable
 fun SettingsScreen(
     state: HermesUiState,
@@ -78,28 +89,39 @@ fun SettingsScreen(
     accentSlot: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
     LaunchedEffect(Unit) { state.refreshStatus() }
+    // DeepSeek fix: "حسب النظام" follows the real system theme, not forced night ink.
+    LaunchedEffect(state.themeMode, systemDark) {
+        if (state.themeMode == HermesThemeMode.SYSTEM) {
+            onDirection(if (systemDark) VisualDirection.NIGHT_INK else VisualDirection.PAPER_DAY)
+        }
+    }
+
     fun applyThemeMode(mode: HermesThemeMode) {
         Prefs.setThemeModeName(context, mode.name)
         state.themeMode = mode
     }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.md),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.lg)
     ) {
-        ScreenTitle("الإعدادات", "المظهر والتشغيل والأذونات والتحديثات.")
+        ScreenTitle("الإعدادات", "المظهر والوكيل والخلفية والبيانات والتحديثات.")
+
         OnboardingCard()
+
+        // ── 1) المظهر: السمة + لون التمييز + اتجاه الواجهة ─────────────────
         SectionCard("المظهر") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-                // متحكم واحد يدمج وضع الثيم والاتجاه البصري — شبكة 2×2
-                // متوازنة: أربع سمات بعرض متساوٍ، بلا شريحة يتيمة بصف وحدها.
+                // متحكم واحد يدمج وضع الثيم والاتجاه البصري — شبكة 2×2 متوازنة.
                 val themes = listOf(
                     Triple("حبر الليل", HermesThemeMode.DARK, VisualDirection.NIGHT_INK),
                     Triple("ورق النهار", HermesThemeMode.LIGHT, VisualDirection.PAPER_DAY),
                     Triple("فوسفور", HermesThemeMode.DARK, VisualDirection.PHOSPHOR),
-                    Triple("حسب النظام", HermesThemeMode.SYSTEM, VisualDirection.NIGHT_INK)
+                    Triple("حسب النظام", HermesThemeMode.SYSTEM, if (systemDark) VisualDirection.NIGHT_INK else VisualDirection.PAPER_DAY)
                 )
                 val selectedIndex = when {
                     state.themeMode == HermesThemeMode.SYSTEM -> 3
@@ -131,9 +153,16 @@ fun SettingsScreen(
                     Text("لون التمييز", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     accentSlot()
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                // اتجاه الواجهة قرار مظهر/لغة — مكانه هنا، لا في إعدادات الخلفية.
+                ToggleRow("اتجاه عربي RTL", "قلب اتجاه الواجهة كاملة فوراً", state.rtl) {
+                    Prefs.setRtl(context, it); state.rtl = it
+                }
             }
         }
-        SectionCard("Hermes") {
+
+        // ── 2) الوكيل والأدوات: مجموعة تنقّل واحدة بدل قسمين مبعثرين ────────
+        SectionCard("الوكيل والأدوات") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
                 SettingsNavCard(
                     HermesIcons.Providers, "المزوّدون والنماذج",
@@ -141,16 +170,21 @@ fun SettingsScreen(
                 ) { go(HermesRoute.PROVIDERS) }
                 SettingsNavCard(HermesIcons.Skills, "المهارات والذاكرة", "مهارات الوكيل وما يتذكره عنك") { go(HermesRoute.SKILLS) }
                 SettingsNavCard(HermesIcons.Gateways, "بوابات المراسلة", "Telegram · Discord · MCP والمزيد") { go(HermesRoute.GATEWAYS) }
+                SettingsNavCard(
+                    HermesIcons.Terminal, "الطرفية",
+                    "جلسة bash داخل Ubuntu للمستخدم الخبير"
+                ) { go(HermesRoute.TERMINAL) }
             }
         }
-        SectionCard("متقدم") {
-            SettingsNavCard(
-                HermesIcons.Terminal, "الطرفية",
-                "جلسة bash داخل Ubuntu للمستخدم الخبير"
-            ) { go(HermesRoute.TERMINAL) }
-        }
-        SectionCard("التشغيل بالخلفية") {
-            Column {
+
+        // ── 3) الخلفية والأذونات: كل ما يجعل العمل بالخلفية موثوقاً معاً ─────
+        SectionCard("الخلفية والأذونات") {
+            Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                AboutRow("إشعارات", if (state.notificationsGranted) "ممنوح" else "غير ممنوح بعد")
+                if (!state.notificationsGranted) NotificationGrantButton(state)
+                AboutRow("استثناء البطارية (Xiaomi/Redmi)", if (state.batteryExempt) "ممنوح" else "غير ممنوح بعد")
+                if (!state.batteryExempt) SecondaryAction("طلب استثناء البطارية", Modifier.fillMaxWidth()) { state.requestBatteryExemption() }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 ToggleRow("خدمة دائمة", "إشعار ثابت أثناء العمل في الخلفية", state.backgroundAlways) { state.updateBackgroundAlways(it) }
                 ToggleRow("WakeLock", "إبقاء المعالج مستيقظاً أثناء المهام", state.wakeLock) { state.updateWakeLock(it) }
                 ToggleRow("بدء عند إقلاع الهاتف", "بعد فتح القفل", state.bootStart) { state.updateBootStart(it) }
@@ -164,17 +198,12 @@ fun SettingsScreen(
                     else context.getSystemService(NotificationManager::class.java)
                         .deleteNotificationChannel(HermesForegroundService.CHANNEL_TASKS)
                 }
-                ToggleRow("اتجاه عربي RTL", "قلب اتجاه الواجهة كاملة فوراً", state.rtl) {
-                    Prefs.setRtl(context, it); state.rtl = it
-                }
             }
         }
-        SectionCard("الأذونات والتخزين") {
+
+        // ── 4) البيانات والتخزين ───────────────────────────────────────────
+        SectionCard("البيانات والتخزين") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                AboutRow("إشعارات", if (state.notificationsGranted) "ممنوح" else "غير ممنوح بعد")
-                if (!state.notificationsGranted) NotificationGrantButton(state)
-                AboutRow("استثناء البطارية (Xiaomi/Redmi)", if (state.batteryExempt) "ممنوح" else "غير ممنوح بعد")
-                if (!state.batteryExempt) SecondaryAction("طلب استثناء البطارية", Modifier.fillMaxWidth()) { state.requestBatteryExemption() }
                 ToggleRow(
                     "مشاركة تخزين الهاتف مع Ubuntu",
                     "غير مفعّلة بعد — مشاريعك محفوظة داخل Ubuntu",
@@ -191,6 +220,8 @@ fun SettingsScreen(
                 )
             }
         }
+
+        // ── 5) التحديثات ───────────────────────────────────────────────────
         SectionCard("التحديثات") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 Text(state.appVersionText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -207,13 +238,8 @@ fun SettingsScreen(
                 )
             }
         }
-        SectionCard("أمان وإيقاف طارئ") {
-            SecondaryAction("إيقاف طارئ لكل شيء", Modifier.fillMaxWidth()) { state.emergencyStop() }
-            Text(
-                "يوقف المحادثة وGateway والمعاينة والطرفية والخدمة، ولا يعود شيء للعمل حتى تضغط «تشغيل» بنفسك.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+
+        // ── 6) حول ─────────────────────────────────────────────────────────
         SectionCard("حول") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 AboutRow("Hermes Android", state.appVersionText)
@@ -225,6 +251,30 @@ fun SettingsScreen(
                 AboutRow("البوابات", "${state.gateways.count { it.enabled }} مفعّلة من ${state.gateways.size}")
             }
         }
+
+        // ── 7) منطقة الخطر أخيراً — إجراء مدمّر لا يوضع وسط الإعدادات ────────
+        SectionCard("أمان وإيقاف طارئ") {
+            Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                ) {
+                    HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                    Text(
+                        "يوقف كل شيء فوراً",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                SecondaryAction("إيقاف طارئ لكل شيء", Modifier.fillMaxWidth()) { state.emergencyStop() }
+                Text(
+                    "يوقف المحادثة وGateway والمعاينة والطرفية والخدمة، ولا يعود شيء للعمل حتى تضغط «تشغيل» بنفسك.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         Spacer(Modifier.height(HermesSpacing.xxl))
     }
 }
@@ -284,7 +334,7 @@ private fun OnboardingCard() {
                     OnboardingStep("2", "من زر النموذج أعلى الشاشة اختر مزوّدك ونموذجك؛ النماذج تُجلب تلقائياً بعد إدخال مفتاح API.")
                     OnboardingStep("3", "اسأل من «المحادثة» وسيعمل الوكيل بأدواته. مشاريع الويب تظهر كبطاقة معاينة، والمهام المجدولة تُعلمك عند اكتمالها.")
                     Text(
-                        "لعمل موثوق بالخلفية: امنح إذن الإشعارات واستثناء البطارية من قسم «الأذونات والتخزين».",
+                        "لعمل موثوق بالخلفية: امنح إذن الإشعارات واستثناء البطارية من قسم «الخلفية والأذونات».",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

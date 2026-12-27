@@ -354,9 +354,9 @@ private fun suggestionIcon(s: String): Int = when {
 }
 
 /**
- * حالة فارغة متوازنة: الكتلة كلها متمركزة عمودياً (مركز بصري مائل قليلاً
- * للأعلى) فلا فراغ أسود ميت أسفلها. لا بطاقة مزوّد/نموذج هنا — الترويسة
- * تعرضها بالفعل؛ الجديد الوحيد سطر قدرات واحد خافت تحت الاقتراحات.
+ * حالة فارغة نظيفة بروح ChatGPT: شعار + تحية + اقتراحات قابلة للنقر فقط.
+ * لا بطاقة مزوّد/نموذج (الترويسة تعرضها)، ولا سطر قدرات، ولا أي نص زائد —
+ * المستخدم يشعر أنه أمام محادثة بسيطة، لا لوحة تعريف بالتطبيق.
  */
 @Composable
 private fun WelcomeEmpty(
@@ -430,25 +430,6 @@ private fun WelcomeEmpty(
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-            Appear(340) {
-                Row(
-                    Modifier.padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    HermesIcon(
-                        HermesIcons.Info, null, modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                    )
-                    Text(
-                        "وكيل محلي داخل Ubuntu على جهازك — ملفات وويب وطرفية ومعاينة مباشرة.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
         }

@@ -42,14 +42,18 @@ import kotlin.math.sin
 import org.json.JSONObject
 
 /**
- * شعارات المزوّدين بألوان العلامات الرسمية — لا تلوين عشوائي أبداً.
+ * قاعدة الشعارات: الأصل من assets/provider-logos/ يفوز دائماً.
+ * العلامات المرسومة والحروف بديل فقط عند غياب الأصل — لا تقليد يحل محل أصل موجود.
+ *
+ * NVIDIA: أُزيل من الحجر الصحي. الأصل assets/provider-logos/nvidia.svg
+ * (Simple Icons CC0، عين NVIDIA الحقيقية) يُرسم الآن بلون العلامة الرسمي
+ * الأخضر #76B900 عبر forceColor — لا عين مرسومة يدوياً بعد الآن.
+ *
+ * الحجر الصحي أدناه يقتصر على أصول ثبت فسادها فقط. عند استبدال أي ملف
+ * بأصل صحيح، احذف معرّفه من القائمة فوراً ليُعرض الأصل تلقائياً.
+ *
  * بلاطة موحّدة داكنة لكل الشعارات (اتساق بصري)، واللون الرسمي في الرمز نفسه.
- * NVIDIA أخضر #76B900 دائماً: أصلها المربعي المعطوب يُتجاهل، وتُرسم العين
- * كاملة كعلامة متجهية مخصّصة على البلاطة الداكنة — لا قص ولا مربع أخضر صلب.
- * أصول SVG تُرسم بمساراتها وألوانها الأصلية (متعددة المسارات، viewBox كامل،
- * تحجيم Fit بلا قص)، والصور النقطية Fit.
- * أصول رديئة معروفة (صورة شخص/Nous، نص AI/Anthropic، بقعة/z.ai، مربع/NVIDIA)
- * تُتجاهل لصالح علامة مرسومة أو حرف بلون العلامة.
+ * أصول SVG تُرسم بمساراتها وألوانها الأصلية (viewBox كامل، تحجيم Fit بلا قص).
  */
 enum class ProviderMark { OPENAI, CLAUDE, GEMINI, XAI, MISTRAL, META, MOONSHOT, NVIDIA, LETTER }
 
@@ -65,7 +69,17 @@ data class ProviderBrand(
 private val LogoTile = Color(0xFF14171F)
 private val NvidiaGreen = Color(0xFF76B900)
 
-private val BAD_ASSET_IDS = setOf("nous-portal", "anthropic", "zai", "z-ai", "nvidia", "fireworks")
+/**
+ * أصول ثبت فسادها — بديلها حرف بلون العلامة حتى يُستبدل الملف بأصل صحيح:
+ *  - nous-portal: صورة شخص بدل شعار Nous.
+ *  - anthropic: نص "AI" بدل شعار Claude.
+ *  - zai / z-ai: بقعة لونية بدل شعار z.ai.
+ *  - fireworks: أصل غير صالح.
+ * الاستبدال: ضع الملف الصحيح في assets/provider-logos/ (المسار في logos.json)
+ * ثم احذف المعرّف من هنا — الأصل يفوز تلقائياً بلا أي تعديل آخر.
+ * "nvidia" أُزيل عمداً: أصله صحيح ويُعرض الآن.
+ */
+private val BAD_ASSET_IDS = setOf("nous-portal", "anthropic", "zai", "z-ai", "fireworks")
 
 fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
     val white = Color(0xFFEDEFF5)
@@ -100,7 +114,8 @@ fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
         "huggingface" -> ProviderBrand("Hugging Face", Color(0xFFFFD21E), ProviderMark.LETTER, "HF")
         "gemini", "vertex-ai" -> ProviderBrand("Gemini", Color(0xFF4285F4), ProviderMark.GEMINI)
         "aws-bedrock" -> ProviderBrand("AWS", Color(0xFFFF9900), ProviderMark.LETTER, "aws")
-        "nvidia" -> ProviderBrand("NVIDIA", NvidiaGreen, ProviderMark.NVIDIA)
+        // NVIDIA: الأصل يفوز دائماً؛ البديل عند غياب الملف حرف N بالأخضر الرسمي — لا تقليد.
+        "nvidia" -> ProviderBrand("NVIDIA", NvidiaGreen, ProviderMark.LETTER, "N")
         "ollama-cloud" -> ProviderBrand("Ollama", white, ProviderMark.LETTER, "O")
         "stepfun" -> ProviderBrand("StepFun", Color(0xFF60A5FA), ProviderMark.LETTER, "S")
         "lm-studio" -> ProviderBrand("LM Studio", Color(0xFFA5B4FC), ProviderMark.LETTER, "LM")
@@ -111,7 +126,7 @@ fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
                 k.contains("openai") || k.contains("azure") -> ProviderBrand("OpenAI", white, ProviderMark.OPENAI)
                 k.contains("anthropic") || k.contains("claude") -> ProviderBrand("Anthropic", Color(0xFFD97757), ProviderMark.CLAUDE)
                 k.contains("gemini") || k.contains("google") -> ProviderBrand("Gemini", Color(0xFF4285F4), ProviderMark.GEMINI)
-                k.contains("nvidia") -> ProviderBrand("NVIDIA", NvidiaGreen, ProviderMark.NVIDIA)
+                k.contains("nvidia") -> ProviderBrand("NVIDIA", NvidiaGreen, ProviderMark.LETTER, "N")
                 k.contains("xai") || k.contains("grok") -> ProviderBrand("xAI", white, ProviderMark.XAI)
                 k.contains("moonshot") || k.contains("kimi") -> ProviderBrand("Moonshot", white, ProviderMark.MOONSHOT)
                 k.contains("mistral") -> ProviderBrand("Mistral", Color(0xFFFF8205), ProviderMark.MISTRAL)
@@ -125,6 +140,7 @@ fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
     }
 }
 
+/** بديل فقط عند غياب الأصل — الأصل من assets يفوز دائماً في ProviderLogo. */
 private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
     val r = size.minDimension / 2f
     val c = center
@@ -196,45 +212,9 @@ private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
             drawCircle(brand.fg, radius = r * 0.92f, center = c)
             drawCircle(LogoTile, radius = r * 0.78f, center = c + Offset(r * 0.48f, -r * 0.18f))
         }
-        ProviderMark.NVIDIA -> {
-            // عين NVIDIA كاملة: جفن لوزي مدبّب يساراً + بؤبؤ حلزوني يتصل بالجفن العلوي.
-            // مرسومة متجهياً لأن أصل المربع الأخضر يقصّ العين — هنا العلامة كاملة دائماً.
-            val stroke = r * 0.17f
-            val eye = Path().apply {
-                moveTo(c.x - r * 0.95f, c.y + r * 0.02f)
-                cubicTo(
-                    c.x - r * 0.55f, c.y - r * 0.80f,
-                    c.x + r * 0.45f, c.y - r * 0.88f,
-                    c.x + r * 0.92f, c.y - r * 0.10f
-                )
-                cubicTo(
-                    c.x + r * 0.55f, c.y + r * 0.72f,
-                    c.x - r * 0.45f, c.y + r * 0.82f,
-                    c.x - r * 0.95f, c.y + r * 0.02f
-                )
-                close()
-            }
-            drawPath(eye, brand.fg, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            val spiral = Path().apply {
-                moveTo(c.x + r * 0.05f, c.y - r * 0.60f)
-                cubicTo(
-                    c.x + r * 0.52f, c.y - r * 0.50f,
-                    c.x + r * 0.60f, c.y + r * 0.18f,
-                    c.x + r * 0.18f, c.y + r * 0.38f
-                )
-                cubicTo(
-                    c.x - r * 0.16f, c.y + r * 0.52f,
-                    c.x - r * 0.38f, c.y + r * 0.20f,
-                    c.x - r * 0.16f, c.y
-                )
-                cubicTo(
-                    c.x - r * 0.02f, c.y - r * 0.12f,
-                    c.x + r * 0.14f, c.y - r * 0.04f,
-                    c.x + r * 0.10f, c.y + r * 0.10f
-                )
-            }
-            drawPath(spiral, brand.fg, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
+        // أُزيلت العين المرسومة يدوياً نهائياً — الأصل الحقيقي من assets هو المصدر الوحيد،
+        // والبديل عند غيابه حرف N. القيمة محفوظة في الـ enum لتوافق أي مرجع خارجي.
+        ProviderMark.NVIDIA -> Unit
         ProviderMark.LETTER -> Unit
     }
 }
@@ -337,7 +317,7 @@ private fun loadLogo(context: android.content.Context, providerId: String, displ
     return result
 }
 
-/** بلاطة شعار المزوّد: الأصل من assets بألوانه الحقيقية، وبديله علامة/حرف بلون العلامة الرسمي. */
+/** بلاطة شعار المزوّد: الأصل من assets بألوانه الحقيقية دائماً، وبديله علامة/حرف فقط عند غياب الأصل. */
 @Composable
 fun ProviderLogo(
     providerId: String,
@@ -348,7 +328,7 @@ fun ProviderLogo(
     val brand = remember(providerId, displayName) { providerBrand(providerId, displayName) }
     val context = LocalContext.current
     val logo = remember(providerId, displayName) { loadLogo(context, providerId, displayName) }
-    // NVIDIA: اللون الرسمي إلزامي حتى لو كان الأصل أحادي اللون.
+    // NVIDIA: اللون الرسمي #76B900 إلزامي على الأصل الأحادي (Simple Icons path بلا fill).
     val forceColor: Color? = if (providerId.equals("nvidia", true)) NvidiaGreen else null
     val shape = RoundedCornerShape(size * 0.26f)
     Box(
