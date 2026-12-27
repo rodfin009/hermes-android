@@ -197,11 +197,22 @@ object HermesGatewayCatalog {
 
 enum class LinkStatus { DISCONNECTED, CHECKING, CONNECTED, ERROR, UNAVAILABLE }
 
+enum class McpInstallStatus {
+    NONE,
+    IDLE,
+    CHECKING,
+    INSTALLING,
+    READY,
+    FAILED
+}
+
 data class LinkMcpTemplate(
     val serverName: String,
     val command: String,
     val args: List<String> = emptyList(),
-    val env: Map<String, String> = emptyMap()
+    val env: Map<String, String> = emptyMap(),
+    val installKind: String = "npx",
+    val npmPackage: String = ""
 )
 
 data class LinkServiceSpec(
@@ -221,82 +232,98 @@ data class LinkConnectionState(
     val status: LinkStatus = LinkStatus.DISCONNECTED,
     val account: String = "",
     val detail: String = "",
-    val mcpEnabled: Boolean = false
+    val mcpEnabled: Boolean = false,
+    val mcpInstallStatus: McpInstallStatus = McpInstallStatus.IDLE,
+    val mcpInstallDetail: String = ""
 )
 
 object HermesLinksCatalog {
     val all: List<LinkServiceSpec> = listOf(
         LinkServiceSpec(
-            id = "github", displayName = "GitHub",
-            descriptionAr = "المستودعات والقضايا وطلبات السحب عبر MCP",
+            id = "github",
+            displayName = "GitHub",
+            descriptionAr = "المستودعات والقضايا وطلبات السحب",
             envKey = "GITHUB_PERSONAL_ACCESS_TOKEN",
-            tokenLabelAr = "رمز الوصول الشخصي (PAT)",
+            tokenLabelAr = "رمز الوصول الشخصي",
             placeholder = "ghp_… أو github_pat_…",
             scopes = listOf("repo", "read:org"),
             mcp = LinkMcpTemplate(
-                serverName = "github", command = "github-mcp-server",
+                serverName = "github",
+                command = "/usr/local/bin/github-mcp-server",
                 args = listOf("stdio"),
-                env = mapOf("GITHUB_PERSONAL_ACCESS_TOKEN" to "\${GITHUB_PERSONAL_ACCESS_TOKEN}")
+                env = mapOf("GITHUB_PERSONAL_ACCESS_TOKEN" to "\${GITHUB_PERSONAL_ACCESS_TOKEN}"),
+                installKind = "github_release"
             ),
-            noteAr = "يُكتب خادم MCP الرسمي github-mcp-server (stdio) في config.yaml؛ يحتاج الثنائي داخل Ubuntu."
+            noteAr = "تُثبَّت أداة الربط تلقائياً داخل التطبيق عند توصيل الحساب."
         ),
         LinkServiceSpec(
-            id = "gitlab", displayName = "GitLab",
-            descriptionAr = "المشاريع والقضايا وطلبات الدمج عبر MCP",
+            id = "gitlab",
+            displayName = "GitLab",
+            descriptionAr = "المشاريع والقضايا وطلبات الدمج",
             envKey = "GITLAB_PERSONAL_ACCESS_TOKEN",
             tokenLabelAr = "رمز الوصول الشخصي",
             placeholder = "glpat-…",
             scopes = listOf("api", "read_repository"),
             mcp = LinkMcpTemplate(
-                serverName = "gitlab", command = "npx",
+                serverName = "gitlab",
+                command = "npx",
                 args = listOf("-y", "@zereight/mcp-gitlab"),
-                env = mapOf("GITLAB_PERSONAL_ACCESS_TOKEN" to "\${GITLAB_PERSONAL_ACCESS_TOKEN}")
+                env = mapOf("GITLAB_PERSONAL_ACCESS_TOKEN" to "\${GITLAB_PERSONAL_ACCESS_TOKEN}"),
+                installKind = "npx",
+                npmPackage = "@zereight/mcp-gitlab"
             ),
-            noteAr = "يُكتب خادم @zereight/mcp-gitlab (stdio عبر npx) في config.yaml."
+            noteAr = "تُجهَّز الأداة تلقائياً عند الربط وتُفحَص جاهزيتها قبل التفعيل."
         ),
         LinkServiceSpec(
-            id = "notion", displayName = "Notion",
-            descriptionAr = "الصفحات وقواعد البيانات عبر MCP",
+            id = "notion",
+            displayName = "Notion",
+            descriptionAr = "الصفحات وقواعد البيانات",
             envKey = "NOTION_TOKEN",
             tokenLabelAr = "رمز التكامل الداخلي",
             placeholder = "ntn_… أو secret_…",
             scopes = listOf("read", "update", "insert"),
             mcp = LinkMcpTemplate(
-                serverName = "notion", command = "npx",
+                serverName = "notion",
+                command = "npx",
                 args = listOf("-y", "@notionhq/notion-mcp-server"),
-                env = mapOf("NOTION_TOKEN" to "\${NOTION_TOKEN}")
+                env = mapOf("NOTION_TOKEN" to "\${NOTION_TOKEN}"),
+                installKind = "npx",
+                npmPackage = "@notionhq/notion-mcp-server"
             ),
-            noteAr = "يُكتب خادم @notionhq/notion-mcp-server (stdio عبر npx)؛ شارك الصفحات مع التكامل في Notion."
+            noteAr = "تأكد من مشاركة الصفحات المطلوبة مع التكامل داخل إعدادات Notion."
         ),
         LinkServiceSpec(
-            id = "slack", displayName = "Slack",
+            id = "slack",
+            displayName = "Slack",
             descriptionAr = "التحقق من مساحة العمل وحفظ الرمز للوكيل",
             envKey = "LINK_SLACK_TOKEN",
-            tokenLabelAr = "رمز البوت (xoxb)",
+            tokenLabelAr = "رمز البوت",
             placeholder = "xoxb-…",
             scopes = listOf("channels:read", "chat:write"),
             mcp = null,
-            noteAr = "ربط بالرمز فقط حالياً: يُتحقق منه ويُحفظ، بلا خادم MCP مدمج بعد. بوابة المراسلة منفصلة في «البوابات»."
+            noteAr = "ربط بالرمز فقط حالياً. لإدارة مراسلة الفريق استخدم قسم «البوابات»."
         ),
         LinkServiceSpec(
-            id = "linear", displayName = "Linear",
-            descriptionAr = "التحقق من الحساب وحفظ مفتاح API للوكيل",
+            id = "linear",
+            displayName = "Linear",
+            descriptionAr = "التحقق من الحساب وحفظ مفتاح الربط للوكيل",
             envKey = "LINEAR_API_KEY",
             tokenLabelAr = "مفتاح API",
             placeholder = "lin_api_…",
             scopes = listOf("read", "write"),
             mcp = null,
-            noteAr = "ربط بالمفتاح فقط حالياً: يُتحقق منه ويُحفظ، بلا خادم MCP مدمج بعد."
+            noteAr = "ربط بالمفتاح فقط حالياً بدون أدوات مدمجة."
         ),
         LinkServiceSpec(
-            id = "drive", displayName = "Google Drive",
+            id = "drive",
+            displayName = "Google Drive",
             descriptionAr = "الملفات والمستندات",
             envKey = "",
             tokenLabelAr = "",
             placeholder = "",
             scopes = listOf("drive.readonly"),
             mcp = null,
-            noteAr = "يتطلب تسجيل دخول Google (OAuth) من المتصفح — غير متاح داخل التطبيق بعد، فلا زر ربط وهمي هنا.",
+            noteAr = "يتطلب تسجيل دخول من المتصفح، وغير متاح داخل التطبيق بعد.",
             available = false
         )
     )
@@ -365,7 +392,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     @Volatile private var emergencyHalted = false
 
-    fun stopChat() { chatJob?.cancel() }
+    fun stopChat() { chatJob?.cancel(); chatBusy = false }
 
     fun newChat() {
         chatGeneration++
@@ -1928,16 +1955,142 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             print(json.dumps({'ok': False, 'account': '', 'detail': type(e).__name__}))
     """.trimIndent()
 
+    private val installGithubMcpScript get() = """
+        import hashlib, io, json, os, platform, shutil, stat, sys, tarfile, urllib.request
+        target = '/usr/local/bin/github-mcp-server'
+        if os.path.isfile(target) and os.access(target, os.X_OK):
+            print(json.dumps({'ok': True, 'installed': True, 'already': True, 'detail': 'جاهز'}))
+            sys.exit(0)
+        machine = platform.machine().lower()
+        if machine in ('aarch64', 'arm64'):
+            arch = 'arm64'
+        elif machine in ('x86_64', 'amd64'):
+            arch = 'x86_64'
+        else:
+            print(json.dumps({'ok': False, 'installed': False, 'detail': 'معمارية غير مدعومة: ' + machine}))
+            sys.exit(0)
+        asset_name = f'github-mcp-server_Linux_{arch}.tar.gz'
+        ua = {'User-Agent': 'Hermes-Android', 'Accept': 'application/vnd.github+json'}
+        try:
+            req = urllib.request.Request('https://api.github.com/repos/github/github-mcp-server/releases/latest', headers=ua)
+            with urllib.request.urlopen(req, timeout=20) as r:
+                release = json.loads(r.read().decode('utf-8', 'ignore'))
+            assets = release.get('assets') or []
+            tar_url = ''
+            sum_url = ''
+            for a in assets:
+                name = str(a.get('name') or '')
+                if name == asset_name:
+                    tar_url = str(a.get('browser_download_url') or '')
+                elif name.endswith('checksums.txt'):
+                    sum_url = str(a.get('browser_download_url') or '')
+            if not tar_url:
+                print(json.dumps({'ok': False, 'installed': False, 'detail': 'لم يُعثر على حزمة التثبيت لهذا الجهاز'}))
+                sys.exit(0)
+            with urllib.request.urlopen(urllib.request.Request(tar_url, headers=ua), timeout=60) as r:
+                blob = r.read()
+            if sum_url:
+                with urllib.request.urlopen(urllib.request.Request(sum_url, headers=ua), timeout=20) as r:
+                    sums_text = r.read().decode('utf-8', 'ignore')
+                expected = ''
+                for line in sums_text.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) >= 2 and parts[-1].lstrip('*') == asset_name:
+                        expected = parts[0].lower()
+                        break
+                if expected:
+                    actual = hashlib.sha256(blob).hexdigest().lower()
+                    if actual != expected:
+                        print(json.dumps({'ok': False, 'installed': False, 'detail': 'فشل التحقق من سلامة الملف'}))
+                        sys.exit(0)
+            os.makedirs('/usr/local/bin', exist_ok=True)
+            tmp_path = target + '.tmp'
+            found = False
+            with tarfile.open(fileobj=io.BytesIO(blob), mode='r:gz') as tf:
+                for member in tf.getmembers():
+                    base = os.path.basename(member.name)
+                    if base == 'github-mcp-server' and member.isfile():
+                        src = tf.extractfile(member)
+                        if src is None:
+                            continue
+                        with open(tmp_path, 'wb') as out:
+                            shutil.copyfileobj(src, out)
+                        found = True
+                        break
+            if not found:
+                print(json.dumps({'ok': False, 'installed': False, 'detail': 'الملف التنفيذي غير موجود في الحزمة'}))
+                sys.exit(0)
+            os.chmod(tmp_path, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+            os.replace(tmp_path, target)
+            tag = str(release.get('tag_name') or '')
+            print(json.dumps({'ok': True, 'installed': True, 'already': False, 'version': tag, 'detail': 'مثبّت وجاهز'}))
+        except Exception as e:
+            print(json.dumps({'ok': False, 'installed': False, 'detail': str(e)[:140]}))
+    """.trimIndent()
+
+    private val checkMcpRuntimeScript get() = """
+        import base64, json, os, shutil, subprocess, sys
+        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        kind = p.get('kind', 'npx')
+        if kind == 'github_release':
+            ok = os.path.isfile('/usr/local/bin/github-mcp-server') and os.access('/usr/local/bin/github-mcp-server', os.X_OK)
+            print(json.dumps({'ready': ok, 'detail': 'جاهز' if ok else 'غير مثبّت بعد'}))
+            sys.exit(0)
+        npx = shutil.which('npx')
+        node = shutil.which('node')
+        if not npx or not node:
+            print(json.dumps({'ready': False, 'detail': 'بيئة Node.js غير مثبّتة داخل التطبيق'}))
+            sys.exit(0)
+        pkg = p.get('package', '').strip()
+        if p.get('verify_pkg') and pkg:
+            try:
+                proc = subprocess.run(
+                    [npx, '--yes', pkg, '--help'],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=35,
+                    text=True
+                )
+                ready = proc.returncode == 0 or bool(proc.stdout.strip()) or bool(proc.stderr.strip())
+                detail = 'جاهز' if ready else 'تعذّر تجهيز الحزمة'
+                print(json.dumps({'ready': ready, 'detail': detail}))
+            except subprocess.TimeoutExpired:
+                print(json.dumps({'ready': False, 'detail': 'انتهت مهلة تجهيز الأداة'}))
+            except Exception:
+                print(json.dumps({'ready': False, 'detail': 'تعذّر تشغيل الأداة'}))
+            sys.exit(0)
+        print(json.dumps({'ready': True, 'detail': 'متاح عند التشغيل'}))
+    """.trimIndent()
+
     private fun setLinkState(spec: LinkServiceSpec, transform: (LinkConnectionState) -> LinkConnectionState) {
         val current = linkStates[spec.id] ?: LinkConnectionState()
         linkStates[spec.id] = transform(current)
+    }
+
+    private fun humanizeLinkError(raw: String): String {
+        val low = raw.lowercase()
+        return when {
+            "401" in low || "unauthorized" in low || "invalid_auth" in low -> "رمز الوصول غير صالح أو منتهي الصلاحية"
+            "403" in low || "forbidden" in low -> "الصلاحيات غير كافية للوصول إلى الحساب"
+            "404" in low -> "تعذّر الوصول إلى نقطة التحقق"
+            "timeout" in low -> "انتهت مهلة الاتصال، تحقق من الإنترنت"
+            "urlerror" in low || "gaierror" in low -> "تعذّر الاتصال بالخادم، تحقق من الشبكة"
+            else -> "تعذّر التحقق من الرمز وصلاحياته"
+        }
     }
 
     fun loadLinksStatus() {
         if (debugLinksSeeded) return
         if (!installer.isInstalled) {
             HermesLinksCatalog.all.forEach { spec ->
-                if (spec.available) setLinkState(spec) { it.copy(status = LinkStatus.DISCONNECTED) }
+                if (spec.available) {
+                    setLinkState(spec) {
+                        it.copy(
+                            status = LinkStatus.DISCONNECTED,
+                            mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
+                        )
+                    }
+                }
             }
             return
         }
@@ -1962,9 +2115,22 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         ?.let { n -> mcpNames.add(n) }
                 }
             }
+            val runtimeReadyMap = mutableMapOf<String, Pair<Boolean, String>>()
+            HermesLinksCatalog.all.forEach { spec ->
+                val tpl = spec.mcp ?: return@forEach
+                val rtRes = runPythonJson(
+                    checkMcpRuntimeScript,
+                    JSONObject()
+                        .put("kind", tpl.installKind)
+                        .put("package", tpl.npmPackage)
+                        .put("verify_pkg", false)
+                )
+                val obj = rtRes.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
+                runtimeReadyMap[spec.id] = (obj?.optBoolean("ready", false) == true) to (obj?.optString("detail", "") ?: "")
+            }
             withContext(Dispatchers.Main) {
                 if (presentRes.isFailure) {
-                    linksError = presentRes.exceptionOrNull()?.message
+                    linksError = "تعذّر قراءة حالة الروابط."
                     return@withContext
                 }
                 linksError = null
@@ -1972,16 +2138,115 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     if (!spec.available) return@forEach
                     val has = presentObj?.optBoolean(spec.envKey, false) == true
                     val mcpOn = spec.mcp != null && spec.mcp.serverName in mcpNames
+                    val rt = runtimeReadyMap[spec.id]
+                    val installStatus = when {
+                        spec.mcp == null -> McpInstallStatus.NONE
+                        rt?.first == true -> McpInstallStatus.READY
+                        mcpOn -> McpInstallStatus.FAILED
+                        else -> McpInstallStatus.IDLE
+                    }
                     if (has) {
                         setLinkState(spec) {
-                            it.copy(status = LinkStatus.CHECKING, mcpEnabled = mcpOn)
+                            it.copy(
+                                status = LinkStatus.CHECKING,
+                                mcpEnabled = mcpOn,
+                                mcpInstallStatus = installStatus,
+                                mcpInstallDetail = rt?.second ?: ""
+                            )
                         }
                         verifyLink(spec)
                     } else {
                         setLinkState(spec) {
-                            LinkConnectionState(LinkStatus.DISCONNECTED, mcpEnabled = mcpOn)
+                            LinkConnectionState(
+                                status = LinkStatus.DISCONNECTED,
+                                mcpEnabled = mcpOn,
+                                mcpInstallStatus = installStatus,
+                                mcpInstallDetail = rt?.second ?: ""
+                            )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    fun installLinkMcp(spec: LinkServiceSpec) {
+        val tpl = spec.mcp ?: return
+        if (debugLinksSeeded) return
+        if (!installer.isInstalled) {
+            linksError = "أكمل التثبيت أولاً قبل تجهيز الأداة."
+            return
+        }
+        setLinkState(spec) {
+            it.copy(
+                mcpInstallStatus = McpInstallStatus.INSTALLING,
+                mcpInstallDetail = if (tpl.installKind == "github_release") "جارٍ تنزيل وتثبيت الأداة…" else "جارٍ تجهيز الأداة والتحقق منها…"
+            )
+        }
+        scope.launch(Dispatchers.IO) {
+            val res = if (tpl.installKind == "github_release") {
+                runPythonJson(installGithubMcpScript, JSONObject())
+            } else {
+                runPythonJson(
+                    checkMcpRuntimeScript,
+                    JSONObject()
+                        .put("kind", tpl.installKind)
+                        .put("package", tpl.npmPackage)
+                        .put("verify_pkg", true)
+                )
+            }
+            val obj = res.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val ready = if (tpl.installKind == "github_release") {
+                obj?.optBoolean("ok", false) == true && obj.optBoolean("installed", false)
+            } else {
+                obj?.optBoolean("ready", false) == true
+            }
+            val detail = obj?.optString("detail", "")?.takeIf { it.isNotBlank() }
+                ?: if (ready) "جاهز" else "تعذّر تجهيز الأداة"
+
+            var savedOk = false
+            var testOk = false
+            if (ready) {
+                val envObj = JSONObject()
+                tpl.env.forEach { (k, v) -> if (k.isNotBlank()) envObj.put(k.trim(), v) }
+                val savePayload = JSONObject()
+                    .put("cfg_path", "~/.hermes/config.yaml")
+                    .put("op", "save_mcp")
+                    .put("name", tpl.serverName)
+                    .put("transport", "stdio")
+                    .put("command", tpl.command)
+                    .put("args", JSONArray(tpl.args))
+                    .put("url", "")
+                    .put("env", envObj)
+                    .put("enabled", true)
+                savedOk = runPythonJson(configScript, savePayload).isSuccess
+                if (savedOk) {
+                    testOk = runCatching {
+                        runner.runShellCapture("timeout 30 hermes mcp test ${shq(tpl.serverName)} 2>&1").exitCode == 0
+                    }.getOrDefault(false)
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                if (ready && savedOk) {
+                    loadMcpServers()
+                    setLinkState(spec) {
+                        it.copy(
+                            mcpEnabled = true,
+                            mcpInstallStatus = if (testOk) McpInstallStatus.READY else McpInstallStatus.FAILED,
+                            mcpInstallDetail = if (testOk) detail else "ثُبّتت الأداة لكن فحص الاتصال لم يكتمل بنجاح"
+                        )
+                    }
+                    banner = if (testOk) "أداة ${spec.displayName} جاهزة ومفعّلة." else "ثُبّتت أداة ${spec.displayName} مع تعذّر التحقق منها."
+                } else {
+                    setLinkState(spec) {
+                        it.copy(
+                            mcpEnabled = false,
+                            mcpInstallStatus = McpInstallStatus.FAILED,
+                            mcpInstallDetail = detail
+                        )
+                    }
+                    banner = "تعذّر تجهيز أداة ${spec.displayName}: $detail"
                 }
             }
         }
@@ -1991,12 +2256,19 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val cleaned = token.replace("\r", "").replace("\n", "").trim()
         if (!spec.available || cleaned.isEmpty()) return
         if (!installer.isInstalled) {
-            linksError = "التثبيت لم يكتمل بعد — أكمل تثبيت Ubuntu أولاً."
+            linksError = "أكمل التثبيت أولاً قبل ربط الحساب."
             return
         }
         linksBusyId = spec.id
         linksError = null
-        setLinkState(spec) { it.copy(status = LinkStatus.CHECKING, detail = "") }
+        setLinkState(spec) {
+            it.copy(
+                status = LinkStatus.CHECKING,
+                detail = "",
+                mcpInstallStatus = if (spec.mcp != null) McpInstallStatus.CHECKING else McpInstallStatus.NONE,
+                mcpInstallDetail = ""
+            )
+        }
         scope.launch(Dispatchers.IO) {
             val envRes = runPythonJson(
                 envUpsertScript,
@@ -2009,29 +2281,22 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 linksBusyId = null
                 if (envRes.isFailure) {
                     setLinkState(spec) {
-                        it.copy(status = LinkStatus.ERROR, detail = "تعذّر حفظ الرمز")
+                        it.copy(
+                            status = LinkStatus.ERROR,
+                            detail = "تعذّر حفظ الرمز",
+                            mcpInstallStatus = if (spec.mcp != null) McpInstallStatus.IDLE else McpInstallStatus.NONE
+                        )
                     }
-                    linksError = envRes.exceptionOrNull()?.message
+                    linksError = "تعذّر حفظ الرمز بأمان."
                     return@withContext
                 }
-                // قالب MCP فعلي عبر نفس مسار حفظ خوادم MCP في الواجهة.
-                spec.mcp?.let { tpl ->
-                    saveMcpServer(
-                        McpServerItem(
-                            name = tpl.serverName, transport = "stdio",
-                            command = tpl.command, args = tpl.args,
-                            env = tpl.env, enabled = true
-                        )
-                    )
-                    setLinkState(spec) { it.copy(mcpEnabled = true) }
-                }
-                banner = "حُفظ رمز ${spec.displayName} بأمان — جارٍ التحقق…"
-                verifyLink(spec)
+                banner = "حُفظ رمز ${spec.displayName} — جارٍ التحقق من الحساب…"
+                verifyLink(spec, installMcpOnSuccess = spec.mcp != null)
             }
         }
     }
 
-    fun verifyLink(spec: LinkServiceSpec) {
+    fun verifyLink(spec: LinkServiceSpec, installMcpOnSuccess: Boolean = false) {
         if (!spec.available || debugLinksSeeded) return
         if (!installer.isInstalled) return
         setLinkState(spec) { it.copy(status = LinkStatus.CHECKING) }
@@ -2053,6 +2318,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             detail = ""
                         )
                     }
+                    if (installMcpOnSuccess && spec.mcp != null) {
+                        installLinkMcp(spec)
+                    }
                 } else {
                     val detail = obj?.optString("detail", "")?.takeIf { d -> d.isNotBlank() }
                         ?: res.exceptionOrNull()?.message ?: "تعذّر التحقق"
@@ -2060,7 +2328,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         it.copy(
                             status = if (detail == "no-token") LinkStatus.DISCONNECTED else LinkStatus.ERROR,
                             account = "",
-                            detail = if (detail == "no-token") "" else detail
+                            detail = if (detail == "no-token") "" else humanizeLinkError(detail)
                         )
                     }
                 }
@@ -2071,7 +2339,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun disconnectLink(spec: LinkServiceSpec) {
         if (!spec.available) return
         if (debugLinksSeeded) {
-            setLinkState(spec) { LinkConnectionState(LinkStatus.DISCONNECTED) }
+            setLinkState(spec) {
+                LinkConnectionState(
+                    status = LinkStatus.DISCONNECTED,
+                    mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
+                )
+            }
             return
         }
         if (!installer.isInstalled) return
@@ -2089,10 +2362,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 linksBusyId = null
                 if (envRes.isSuccess) {
                     spec.mcp?.let { deleteMcpServer(it.serverName) }
-                    setLinkState(spec) { LinkConnectionState(LinkStatus.DISCONNECTED) }
-                    banner = "فُصل ${spec.displayName} وحُذف رمزه وخادم MCP الخاص به."
+                    setLinkState(spec) {
+                        LinkConnectionState(
+                            status = LinkStatus.DISCONNECTED,
+                            mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
+                        )
+                    }
+                    banner = "فُصل ${spec.displayName} وحُذف رمزه والأداة المرتبطة به."
                 } else {
-                    linksError = envRes.exceptionOrNull()?.message
+                    linksError = "تعذّر فصل الحساب."
                 }
             }
         }

@@ -230,7 +230,6 @@ fun ReasoningOptionsSection(
     modifier: Modifier = Modifier
 ) {
     val spec = state.activeReasoningSpec
-    if (spec == ReasoningSpec.None) return
     val current = state.reasoningLevel.ifBlank { spec.default }
     val thinkingOn = spec != ReasoningSpec.None && current != "off"
 
@@ -244,7 +243,11 @@ fun ReasoningOptionsSection(
             fontWeight = FontWeight.SemiBold
         )
         when (spec) {
-            ReasoningSpec.None -> Unit
+            ReasoningSpec.None -> Text(
+                "لا مستويات تفكير معلنة لهذا النموذج بعد — تُجلب تلقائياً عند توفرها.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             ReasoningSpec.Toggle -> {
                 ReasoningOptionRow(
                     label = "تشغيل",

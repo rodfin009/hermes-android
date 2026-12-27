@@ -115,7 +115,7 @@ if [ "$PART" != "2" ]; then
 shot 01-chat
 
 # Keyboard open over the composer (coordinate tap: placeholder is not in hierarchy)
-adb shell input tap 700 2255; sleep 3
+tap "رسالة إلى Hermes" contains || adb shell input tap 700 2160; sleep 3
 adb shell dumpsys input_method | grep -E "mInputShown|mShowRequested" | head -3
 shot 02-keyboard
 adb shell input keyevent 111; sleep 2
@@ -370,7 +370,7 @@ for i in 1 2 3; do adb shell input swipe 540 1800 540 700 350; sleep 1; done
 sleep 2
 shot 22-long-back-down
 LONG_OK=1
-for needle in "ذيل المحادثة الطويلة" "اكتملت" "قيد التنفيذ"; do
+for needle in "ذيل المحادثة الطويلة" "سؤال الدور 20" "رد الدور 20"; do
   grep -q "$needle" shots/22-long-back-down.xml || { echo "MISSING LONG-CHAT TEXT AFTER SCROLL BACK: $needle"; LONG_OK=0; }
 done
 if [ "$LONG_OK" != "1" ]; then

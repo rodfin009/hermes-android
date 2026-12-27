@@ -192,8 +192,13 @@ fun SettingsScreen(
                 SettingsNavCard(
                     HermesIcons.Gateways,
                     "بوابات المراسلة",
-                    "Telegram · Discord · MCP"
+                    "Telegram · Discord · أدوات إضافية"
                 ) { go(HermesRoute.GATEWAYS) }
+                SettingsNavCard(
+                    HermesIcons.Providers,
+                    "الروابط",
+                    "ربط الحسابات والأدوات الخارجية"
+                ) { go(HermesRoute.LINKS) }
             }
         }
 

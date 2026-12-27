@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -63,7 +62,6 @@ private fun linkIcon(id: String): Int = when (id) {
     else -> HermesIcons.Providers
 }
 
-/** شارة حالة بنقطة + تسمية، بلغة لونية واحدة مع بقية التطبيق. */
 @Composable
 private fun LinkStatusBadge(status: LinkStatus) {
     val success = MaterialTheme.semanticColors.success
@@ -96,6 +94,52 @@ private fun LinkStatusBadge(status: LinkStatus) {
                 maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+private fun McpStatusBadge(link: LinkConnectionState) {
+    val success = MaterialTheme.semanticColors.success
+    val warning = MaterialTheme.semanticColors.warning
+    val error = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val (label, color) = when {
+        link.status == LinkStatus.ERROR && link.mcpEnabled ->
+            "الأدوات متوقفة" to error
+        link.status == LinkStatus.ERROR ->
+            "الأدوات غير مفعّلة" to muted
+        link.mcpInstallStatus == McpInstallStatus.INSTALLING ->
+            "جارٍ تثبيت الأداة…" to warning
+        link.mcpInstallStatus == McpInstallStatus.CHECKING ->
+            "جارٍ فحص الأداة…" to warning
+        link.mcpInstallStatus == McpInstallStatus.FAILED ->
+            "تعذّر تجهيز الأداة" to error
+        link.status == LinkStatus.CONNECTED &&
+            link.mcpEnabled &&
+            link.mcpInstallStatus == McpInstallStatus.READY ->
+            "الأدوات جاهزة" to success
+        link.status == LinkStatus.CONNECTED && link.mcpEnabled ->
+            "بانتظار فحص الأداة" to warning
+        link.status == LinkStatus.CONNECTED && !link.mcpEnabled ->
+            "الأدوات غير مثبّتة" to warning
+        else ->
+            "تُجهَّز عند الربط" to muted
+    }
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = color.copy(alpha = 0.13f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.28f))
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = color,
+            maxLines = 1
+        )
     }
 }
 
@@ -137,8 +181,7 @@ fun LinksScreen(state: HermesUiState) {
     ) {
         PlainSection("الخدمات المرتبطة") {
             Text(
-                "اربط حساباتك برمز وصول من الواجهة؛ يُحفظ الرمز محلياً في ~/.hermes/.env بصلاحية 600، " +
-                    "وتُفعَّل أدوات MCP الفعلية حيث تتوفر.",
+                "اربط حساباتك برمز وصول مباشرة من الواجهة. يُحفظ الرمز محلياً وبأمان داخل الجهاز، وتُجهَّز أدوات الربط تلقائياً للخدمات المدعومة.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -152,18 +195,23 @@ fun LinksScreen(state: HermesUiState) {
 
             HermesLinksCatalog.all.forEach { spec ->
                 val link = state.linkStates[spec.id] ?: LinkConnectionState(
-                    status = if (spec.available) LinkStatus.DISCONNECTED else LinkStatus.UNAVAILABLE
+                    status = if (spec.available) LinkStatus.DISCONNECTED else LinkStatus.UNAVAILABLE,
+                    mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
                 )
-                val busy = state.linksBusyId == spec.id || link.status == LinkStatus.CHECKING
+                val busy = state.linksBusyId == spec.id ||
+                    link.status == LinkStatus.CHECKING ||
+                    link.mcpInstallStatus == McpInstallStatus.INSTALLING ||
+                    link.mcpInstallStatus == McpInstallStatus.CHECKING
+                val borderColor = when (link.status) {
+                    LinkStatus.CONNECTED -> MaterialTheme.semanticColors.success.copy(alpha = 0.40f)
+                    LinkStatus.ERROR -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                }
+
                 Surface(
                     shape = RoundedCornerShape(HermesRadius.xl),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(
-                        1.dp,
-                        if (link.status == LinkStatus.CONNECTED)
-                            MaterialTheme.semanticColors.success.copy(alpha = 0.40f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                    ),
+                    border = BorderStroke(1.dp, borderColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -215,22 +263,32 @@ fun LinksScreen(state: HermesUiState) {
                         }
                         if (link.status == LinkStatus.ERROR && link.detail.isNotBlank()) {
                             Text(
-                                "تعذّر التحقق (${link.detail}) — تحقق من الرمز وصلاحياته ثم أعد المحاولة.",
+                                "${link.detail}. تحقق من الرمز وصلاحياته ثم أعد المحاولة.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
-                        if (spec.scopes.isNotEmpty()) {
+                        if (spec.mcp != null &&
+                            link.status == LinkStatus.CONNECTED &&
+                            link.mcpInstallDetail.isNotBlank() &&
+                            link.mcpInstallStatus != McpInstallStatus.READY
+                        ) {
+                            Text(
+                                link.mcpInstallDetail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (link.mcpInstallStatus == McpInstallStatus.FAILED)
+                                    MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (spec.scopes.isNotEmpty() || spec.mcp != null) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 spec.scopes.forEach { ScopeChip(it) }
                                 if (spec.mcp != null) {
-                                    GatewayBadge(
-                                        if (link.mcpEnabled) "MCP مفعّل" else "MCP عند الربط",
-                                        active = link.mcpEnabled
-                                    )
+                                    McpStatusBadge(link)
                                 }
                             }
                         }
@@ -243,21 +301,7 @@ fun LinksScreen(state: HermesUiState) {
                         }
 
                         when {
-                            !spec.available -> {
-                                // بلا زر وهمي: OAuth غير متاح داخل التطبيق بعد.
-                            }
-                            link.status == LinkStatus.CONNECTED -> {
-                                Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                                    IconOutlinedButton(
-                                        HermesIcons.Refresh, "إعادة التحقق",
-                                        Modifier.weight(1f), enabled = !busy
-                                    ) { state.verifyLink(spec) }
-                                    IconOutlinedButton(
-                                        HermesIcons.Close, "فصل",
-                                        Modifier.weight(1f), enabled = !busy
-                                    ) { pendingDisconnect = spec }
-                                }
-                            }
+                            !spec.available -> Unit
                             busy -> {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -268,10 +312,34 @@ fun LinksScreen(state: HermesUiState) {
                                         strokeWidth = 2.dp
                                     )
                                     Text(
-                                        "جارٍ التحقق من ${spec.displayName}…",
+                                        if (link.mcpInstallStatus == McpInstallStatus.INSTALLING)
+                                            "جارٍ تجهيز أداة ${spec.displayName}…"
+                                        else "جارٍ التحقق من ${spec.displayName}…",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+                            link.status == LinkStatus.CONNECTED -> {
+                                if (spec.mcp != null &&
+                                    (!link.mcpEnabled || link.mcpInstallStatus != McpInstallStatus.READY)
+                                ) {
+                                    PrimaryAction(
+                                        if (link.mcpInstallStatus == McpInstallStatus.FAILED)
+                                            "إعادة تثبيت أداة ${spec.displayName}"
+                                        else "تجهيز وتفعيل أداة ${spec.displayName}",
+                                        Modifier.fillMaxWidth()
+                                    ) { state.installLinkMcp(spec) }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                                    IconOutlinedButton(
+                                        HermesIcons.Refresh, "إعادة التحقق",
+                                        Modifier.weight(1f), enabled = !busy
+                                    ) { state.verifyLink(spec) }
+                                    IconOutlinedButton(
+                                        HermesIcons.Close, "فصل",
+                                        Modifier.weight(1f), enabled = !busy
+                                    ) { pendingDisconnect = spec }
                                 }
                             }
                             else -> {
@@ -303,8 +371,9 @@ fun LinksScreen(state: HermesUiState) {
     pendingDisconnect?.let { spec ->
         ConfirmDialog(
             title = "فصل ${spec.displayName}؟",
-            text = "سيُحذف الرمز من ~/.hermes/.env" +
-                (if (spec.mcp != null) " ويُحذف خادم MCP «${spec.mcp.serverName}» من config.yaml." else "."),
+            text = if (spec.mcp != null)
+                "سيُحذف رمز الوصول وتُعطَّل الأدوات المرتبطة بهذه الخدمة."
+            else "سيُحذف رمز الوصول المحفوظ لهذه الخدمة.",
             confirmLabel = "فصل",
             onConfirm = {
                 state.disconnectLink(spec)
@@ -331,8 +400,7 @@ private fun LinkTokenDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 Text(
-                    "الصق ${spec.tokenLabelAr}. يُحفظ فقط في ~/.hermes/.env بصلاحية 600 " +
-                        "داخل Ubuntu، ولا يبقى في الواجهة بعد الإرسال.",
+                    "الصق ${spec.tokenLabelAr}. يُحفظ محلياً وبأمان داخل الجهاز فقط، ولا يبقى ظاهراً بعد الإرسال.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

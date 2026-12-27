@@ -5,6 +5,8 @@ import androidx.annotation.DrawableRes
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
@@ -75,6 +77,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -150,48 +153,113 @@ fun MutableList<ChatActivityStep>.closeRunningTools(exceptId: String? = null) {
     }
 }
 
+/** يغلق كل ما يزال «قيد التنفيذ» — يُستدعى عند نهاية البثّ أو عند اكتمال النصّ. */
+fun MutableList<ChatActivityStep>.finishChatActivity() {
+    for (i in indices) if (this[i].running) this[i] = this[i].copy(running = false)
+}
+
 fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
     fun closeReasoning() {
         val i = indexOfLast { it.kind == ChatActivityStep.Kind.REASONING && it.running }
         if (i >= 0) this[i] = this[i].copy(running = false)
     }
+
+    /** تطابق بالمعرّف أولاً ثم بالاسم؛ runningOnly يقيّد على الأدوات الجارية. */
+    fun findToolIndex(id: String?, name: String?, runningOnly: Boolean): Int {
+        if (id != null) {
+            val byId = indexOfLast {
+                it.kind == ChatActivityStep.Kind.TOOL &&
+                    (!runningOnly || it.running) && it.id == id
+            }
+            if (byId >= 0) return byId
+        }
+        if (name != null) {
+            val byName = indexOfLast {
+                it.kind == ChatActivityStep.Kind.TOOL &&
+                    (!runningOnly || it.running) && it.title == name
+            }
+            if (byName >= 0) return byName
+        }
+        return -1
+    }
+
+    /**
+     * نتيجة أداة: تُغلق الأداة الجارية المطابقة (id ثم name)، أو تُلحق بأداة أُغلقت
+     * سابقاً بسبب تفكير/حالة/أداة جديدة، أو تُنسب لأقدم أداة جارية عند غياب/اختلاف
+     * المعرّف، وأخيراً تُسجّل خطوة نتيجة مكتملة حتى لا تضيع النتيجة ولا يبقى دوّار.
+     */
+    fun attachToolResult(id: String?, name: String?, preview: String) {
+        var i = findToolIndex(id, name, runningOnly = true)
+        if (i < 0) i = findToolIndex(id, name, runningOnly = false)
+        if (i >= 0) {
+            this[i] = this[i].copy(running = false, result = preview.take(2_000))
+            return
+        }
+        // لا تطابق (خادم أسقط/بدّل المعرّف): أغلق أقدم أداة جارية بدل تركها تدور.
+        i = indexOfFirst { it.kind == ChatActivityStep.Kind.TOOL && it.running }
+        if (i >= 0) {
+            this[i] = this[i].copy(running = false, result = preview.take(2_000))
+            return
+        }
+        if (preview.isNotBlank()) {
+            add(
+                ChatActivityStep(
+                    "result-$size", ChatActivityStep.Kind.TOOL,
+                    name ?: "أداة", result = preview.take(2_000)
+                )
+            )
+        }
+    }
+
     when (event) {
         is ChatActivity.Reasoning -> {
             closeRunningTools()
             val last = lastOrNull()
             if (last?.kind == ChatActivityStep.Kind.REASONING && last.running)
                 this[lastIndex] = last.copy(detail = (last.detail + event.delta).takeLast(4_000))
-            else add(ChatActivityStep("reasoning-$size", ChatActivityStep.Kind.REASONING, "التفكير", event.delta, running = true))
+            else add(
+                ChatActivityStep(
+                    "reasoning-$size", ChatActivityStep.Kind.REASONING,
+                    "التفكير", event.delta, running = true
+                )
+            )
         }
         is ChatActivity.ToolCallStarted -> {
             closeReasoning()
-            closeRunningTools(exceptId = event.id)
+            // أحداث بلا معرّف تُفترض تسلسلية: الأداة الجديدة تُنهي السابقة.
+            // أحداث تحمل معرّفاً قد تكون متوازية، فلا نغلق الجيران.
+            if (event.id == null) closeRunningTools()
             val dup = any {
                 it.kind == ChatActivityStep.Kind.TOOL && it.running &&
-                    ((event.id != null && it.id == event.id) || (event.id == null && it.title == event.name))
+                    ((event.id != null && it.id == event.id) ||
+                        (event.id == null && it.title == event.name))
             }
-            if (!dup) add(ChatActivityStep(event.id ?: "tool-$size-${event.name}", ChatActivityStep.Kind.TOOL, event.name, running = true))
+            if (!dup) add(
+                ChatActivityStep(
+                    event.id ?: "tool-$size-${event.name}",
+                    ChatActivityStep.Kind.TOOL, event.name, running = true
+                )
+            )
         }
         is ChatActivity.ToolCallArguments -> {
-            if (event.id != null) closeRunningTools(exceptId = event.id)
-            val i = indexOfLast { it.kind == ChatActivityStep.Kind.TOOL && (event.id == null || it.id == event.id) }
+            // المعطيات تخصّ أداتها فقط؛ لا تُغلق أداة شقيقة (توازٍ).
+            val i = indexOfLast {
+                it.kind == ChatActivityStep.Kind.TOOL &&
+                    (if (event.id != null) it.id == event.id else it.running)
+            }
             if (i >= 0) {
-                val s = this[i]; this[i] = s.copy(detail = (s.detail + event.delta).take(1_200))
-            } else add(ChatActivityStep(event.id ?: "tool-$size", ChatActivityStep.Kind.TOOL, event.name ?: "أداة", event.delta.take(1_200), running = true))
+                val s = this[i]
+                this[i] = s.copy(detail = (s.detail + event.delta).take(1_200))
+            } else add(
+                ChatActivityStep(
+                    event.id ?: "tool-$size", ChatActivityStep.Kind.TOOL,
+                    event.name ?: "أداة", event.delta.take(1_200), running = true
+                )
+            )
         }
         is ChatActivity.ToolResult -> {
             closeReasoning()
-            var i = indexOfLast {
-                it.kind == ChatActivityStep.Kind.TOOL && it.running &&
-                    ((event.id != null && it.id == event.id) || (event.name != null && it.title == event.name) ||
-                        (event.id == null && event.name == null))
-            }
-            // معرّف/اسم غير مطابق: أغلق آخر أداة جارية بدل تركها تدور وإضافة خطوة يتيمة.
-            if (i < 0) i = indexOfLast { it.kind == ChatActivityStep.Kind.TOOL && it.running }
-            if (i >= 0) this[i] = this[i].copy(running = false, result = event.preview.take(2_000))
-            else if (event.preview.isNotBlank()) add(
-                ChatActivityStep("result-$size", ChatActivityStep.Kind.TOOL, event.name ?: "أداة", result = event.preview.take(2_000))
-            )
+            attachToolResult(event.id, event.name, event.preview)
         }
         is ChatActivity.Status -> {
             closeReasoning()
@@ -204,14 +272,17 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
             closeRunningTools()
             val t = event.detail ?: event.name
             if (lastOrNull()?.title != t)
-                add(ChatActivityStep("event-$size", ChatActivityStep.Kind.STATUS, t, if (event.detail != null) event.name else ""))
+                add(
+                    ChatActivityStep(
+                        "event-$size", ChatActivityStep.Kind.STATUS, t,
+                        if (event.detail != null) event.name else ""
+                    )
+                )
         }
-        is ChatActivity.Finished -> if (event.reason == "tool_calls") closeReasoning() else finishChatActivity()
+        is ChatActivity.Finished -> {
+            if (event.reason == "tool_calls") closeReasoning() else finishChatActivity()
+        }
     }
-}
-
-fun MutableList<ChatActivityStep>.finishChatActivity() {
-    for (i in indices) if (this[i].running) this[i] = this[i].copy(running = false)
 }
 
 private fun secondsLabel(s: Int): String = when {
@@ -378,10 +449,6 @@ fun ChatScreen(
         onPreviewExpand = onPreviewExpand, onPreviewDismiss = { state.dismissPreviewCard() },
         onPreviewRefresh = { state.refreshPreview() },
         suggestions = suggestions, onRetry = { state.retryReply(it) },
-        reasoningSpec = state.activeReasoningSpec,
-        reasoningLevel = state.reasoningLevel,
-        reasoningProvenance = state.reasoningProvenance,
-        reasoningSaving = state.reasoningSaving,
         providerMissingKey = state.providerMissingKey,
         onOpenProviders = onOpenProviders
     )
@@ -398,15 +465,14 @@ fun ChatPanel(
     onPreviewExpand: () -> Unit = {}, onPreviewDismiss: () -> Unit = {}, onPreviewRefresh: () -> Unit = {},
     suggestions: List<String> = DefaultChatSuggestions,
     onRetry: (Long) -> Unit = {},
-    reasoningSpec: ReasoningSpec = ReasoningSpec.None,
-    reasoningLevel: String = "",
-    reasoningProvenance: ReasoningProvenance = ReasoningProvenance.FALLBACK,
-    reasoningSaving: Boolean = false,
     providerMissingKey: Boolean = false,
     onOpenProviders: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // حالة الطيّ/الفتح لكل عنصر (تفكير/أداة/نتيجة) تعيش على مستوى اللوحة لا داخل عنصر LazyColumn،
+    // حتى لا تُفقد عند خروج العنصر من نطاق التكوين أثناء التمرير.
+    val expandedStates = remember { mutableStateMapOf<String, Boolean>() }
     val totalItems = messages.size + (if (previewCard != null) 1 else 0)
     val atBottom by remember {
         derivedStateOf {
@@ -430,6 +496,15 @@ fun ChatPanel(
         }
     }
     LaunchedEffect(atBottom, userDragging) { if (atBottom && !userDragging) stickToBottom = true }
+    // تنظيف حالات الرسائل المحذوفة/المسح (محادثة جديدة).
+    LaunchedEffect(messages.size) {
+        val validIds = messages.map { it.id }.toSet()
+        val stale = expandedStates.keys.filter { key ->
+            val idPart = key.substringBefore(':').toLongOrNull()
+            idPart == null || idPart !in validIds
+        }
+        stale.forEach { expandedStates.remove(it) }
+    }
     val lastMsg = messages.lastOrNull()
     val lastTextLength = lastMsg?.text?.length ?: 0
     val lastStepsSize = lastMsg?.steps?.size ?: 0
@@ -437,7 +512,10 @@ fun ChatPanel(
     LaunchedEffect(totalItems, lastTextLength, lastStepsSize, lastDetailLength) {
         if (totalItems == 0) stickToBottom = true
         else if (stickToBottom && !userDragging) {
-            listState.scrollToItem(totalItems - 1); listState.scrollBy(1_000_000f)
+            val target = (messages.size + if (previewCard != null) 1 else 0 - 1).coerceAtLeast(0)
+            // scrollOffset كبير يلتصق بنهاية العنصر الأخير مباشرةً (حتى لو تجاوز ارتفاعُه الشاشة)
+            // دون إطار وسيط يضع رأسه أعلى الشاشة.
+            runCatching { listState.scrollToItem(target, 1_000_000) }
         }
     }
     Column(
@@ -459,17 +537,18 @@ fun ChatPanel(
                         val prev = messages.getOrNull(index - 1)
                         val grouped = prev != null && prev.fromUser == msg.fromUser
                         Box(
-                            Modifier.animateItem(fadeInSpec = tween(220), placementSpec = null, fadeOutSpec = tween(180))
                                 .padding(top = if (index == 0) 0.dp else if (grouped) 6.dp else 18.dp)
                         ) {
                             if (msg.fromUser) UserBubble(msg)
-                            else AssistantTurn(msg, showHeader = prev?.fromUser != false, onRetry = onRetry)
+                            else AssistantTurn(
+                                msg, showHeader = prev?.fromUser != false,
+                                onRetry = onRetry, expandedStates = expandedStates
+                            )
                         }
                     }
                     if (previewCard != null) {
                         item(key = "preview-card-${previewCard.port}") {
                             Box(
-                                Modifier.animateItem(fadeInSpec = tween(220), placementSpec = null, fadeOutSpec = tween(180))
                                     .padding(top = 14.dp)
                             ) {
                                 PreviewInlineCard(previewCard, previewOpen, previewReloads, onPreviewExpand, onPreviewDismiss, onPreviewRefresh)
@@ -483,10 +562,8 @@ fun ChatPanel(
                             onClick = {
                                 stickToBottom = true
                                 scope.launch {
-                                    if (totalItems > 0) {
-                                        listState.animateScrollToItem(totalItems - 1)
-                                        if (stickToBottom) listState.animateScrollBy(1_000_000f)
-                                    }
+                                    val target = (messages.size + if (previewCard != null) 1 else 0 - 1).coerceAtLeast(0)
+                                    runCatching { listState.animateScrollToItem(target) }
                                 }
                             },
                             shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -502,10 +579,7 @@ fun ChatPanel(
                 }
             }
         }
-        ChatInputBar(
-            busy, onSend, onStop, onOpenOptions,
-            reasoningSpec, reasoningLevel, reasoningProvenance, reasoningSaving
-        )
+        ChatInputBar(busy, onSend, onStop, onOpenOptions)
     }
 }
 
@@ -702,50 +776,12 @@ private fun WelcomeLogo() {
 }
 
 /**
- * المؤلِّف المدمج والنحيف: سطر التفكير (نص فقط) + صندوق واحد بصف واحد —
- * إرفاق (+)، حقل نص، زر إرسال.
+ * المؤلِّف المدمج والنحيف: صندوق واحد بصف واحد — إرفاق (+)، حقل نص، زر إرسال.
+ * شريحة «التفكير» أُزيلت من هنا؛ مستوى التفكير يعيش في UiState ويُعرض داخل ورقة «+» فقط.
  */
 @Composable
-private fun ReasoningComposerChip(
-    spec: ReasoningSpec, level: String,
-    provenance: ReasoningProvenance, saving: Boolean,
-    onClick: () -> Unit
-) {
-    if (spec == ReasoningSpec.None) return
-    val shown = level.ifBlank { spec.default }
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-        contentColor = MaterialTheme.colorScheme.primary,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
-        modifier = Modifier.heightIn(min = 36.dp).semantics {
-            role = Role.Button
-            contentDescription = "مستوى التفكير: ${ReasoningCatalog.labelOf(shown)}"
-        }
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            HermesIcon(HermesIcons.Thinking, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(
-                "التفكير ${ReasoningCatalog.labelOf(shown)}${if (saving) "…" else ""}",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 private fun ChatInputBar(
-    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit,
-    reasoningSpec: ReasoningSpec, reasoningLevel: String,
-    reasoningProvenance: ReasoningProvenance, reasoningSaving: Boolean
+    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     fun submit() { val t = input.trim(); if (t.isNotEmpty() && !busy) { onSend(t); input = "" } }
@@ -791,13 +827,6 @@ private fun ChatInputBar(
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                ReasoningComposerChip(
-                    spec = reasoningSpec,
-                    level = reasoningLevel,
-                    provenance = reasoningProvenance,
-                    saving = reasoningSaving,
-                    onClick = onOpenOptions
-                )
                 Spacer(Modifier.weight(1f))
                 SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
             }
@@ -809,6 +838,7 @@ private enum class SendButtonState { SEND, STOP, LOADING }
 
 @Composable
 private fun SendStopButton(busy: Boolean, canSend: Boolean, onSend: () -> Unit, onStop: (() -> Unit)?) {
+    // «إيقاف» يظهر فقط أثناء busy ومع وجود onStop؛ وإلا إرسال/تحميل.
     val state = when {
         busy && onStop != null -> SendButtonState.STOP
         busy -> SendButtonState.LOADING
@@ -817,13 +847,19 @@ private fun SendStopButton(busy: Boolean, canSend: Boolean, onSend: () -> Unit, 
     AnimatedContent(
         targetState = state,
         transitionSpec = {
-            (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.8f)) togetherWith
-                (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.8f))
+            // عند العودة إلى الإرسال يُبدَّل فوراً: لا يُسمح لزر «الإيقاف» بالبقاء مرئياً/قابلاً للنقر
+            // خلال انتقال الخروج بعد أن يصبح التطبيق غير مشغول.
+            if (targetState == SendButtonState.SEND) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.8f)) togetherWith
+                    (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.8f))
+            }
         }, label = "sendStopButton"
     ) { current ->
         when (current) {
             SendButtonState.STOP -> FilledIconButton(
-                onClick = { onStop?.invoke() }, modifier = Modifier.size(40.dp), shape = CircleShape,
+                onClick = { if (busy) onStop?.invoke() }, modifier = Modifier.size(40.dp), shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -887,11 +923,12 @@ private fun UserBubble(msg: ChatMessage) {
 @Composable
 private fun AssistantTurn(
     msg: ChatMessage, showHeader: Boolean,
-    onRetry: (Long) -> Unit
+    onRetry: (Long) -> Unit,
+    expandedStates: MutableMap<String, Boolean>
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (showHeader) HermesMark(size = 20.dp)
-        if (msg.steps.isNotEmpty()) ThinkingPanel(msg)
+        if (msg.steps.isNotEmpty()) ThinkingPanel(msg, expandedStates)
         when {
             msg.isError -> ErrorTurn(msg, onRetry)
             msg.text.isNotBlank() -> MarkdownText(msg.text)
@@ -971,11 +1008,11 @@ private fun MessageActions(msg: ChatMessage) {
 }
 
 @Composable
-private fun ThinkingPanel(msg: ChatMessage) {
+private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, Boolean>) {
     val steps = msg.steps
     val running = !msg.done
-    var toggled by remember(msg.id) { mutableStateOf<Boolean?>(null) }
-    val expanded = toggled ?: (running && steps.any { it.running })
+    val thinkKey = "${msg.id}:thinking"
+    val expanded = expandedStates[thinkKey] ?: (running && steps.any { it.running })
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(200), label = "thinkChevron")
     val toolCount = steps.count { it.kind == ChatActivityStep.Kind.TOOL }
     val hasReasoning = steps.any { it.kind == ChatActivityStep.Kind.REASONING }
@@ -1009,7 +1046,7 @@ private fun ThinkingPanel(msg: ChatMessage) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 36.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable { toggled = !expanded }
+                .clickable { expandedStates[thinkKey] = !expanded }
                 .semantics { role = Role.Button; contentDescription = if (expanded) "طي التفكير والخطوات" else "عرض التفكير والخطوات" }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1020,7 +1057,8 @@ private fun ThinkingPanel(msg: ChatMessage) {
             Text(
                 status, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis
+                // fill=true يدفع السهم إلى الطرف المقابل بدل التصاقه بالنص.
+                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
             HermesIcon(
@@ -1050,13 +1088,15 @@ private fun ThinkingPanel(msg: ChatMessage) {
                         ChatActivityStep.Kind.REASONING -> SelectionContainer {
                             Text(
                                 if (step.detail.length > 1200) "…" + step.detail.takeLast(1200) else step.detail,
+                                modifier = Modifier.padding(start = 36.dp),
                                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        ChatActivityStep.Kind.TOOL -> ToolStepRow(step)
+                        ChatActivityStep.Kind.TOOL -> ToolStepRow(step, msg.id, expandedStates)
                         ChatActivityStep.Kind.STATUS -> Text(
                             step.title + if (step.detail.isNotBlank()) " — ${step.detail}" else "",
+                            modifier = Modifier.padding(start = 36.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2, overflow = TextOverflow.Ellipsis
@@ -1069,8 +1109,12 @@ private fun ThinkingPanel(msg: ChatMessage) {
 }
 
 @Composable
-private fun ToolStepRow(step: ChatActivityStep) {
-    var open by remember(step.id) { mutableStateOf(false) }
+private fun ToolStepRow(
+    step: ChatActivityStep, messageId: Long,
+    expandedStates: MutableMap<String, Boolean>
+) {
+    val openKey = "$messageId:${step.id}:open"
+    val open = expandedStates[openKey] ?: false
     val spec = remember(step.title) { hermesToolSpec(step.title) }
     val hasDetail = step.detail.isNotBlank() || step.result.isNotBlank()
     val c = MaterialTheme.colorScheme
@@ -1079,7 +1123,7 @@ private fun ToolStepRow(step: ChatActivityStep) {
             Modifier.fillMaxWidth().heightIn(min = 36.dp)
                 .clip(RoundedCornerShape(HermesRadius.sm))
                 .then(
-                    if (hasDetail) Modifier.clickable { open = !open }.semantics {
+                    if (hasDetail) Modifier.clickable { expandedStates[openKey] = !open }.semantics {
                         role = Role.Button
                         contentDescription = if (open) "إخفاء تفاصيل ${spec.titleAr}" else "إظهار تفاصيل ${spec.titleAr}"
                     } else Modifier
@@ -1101,7 +1145,7 @@ private fun ToolStepRow(step: ChatActivityStep) {
             Spacer(Modifier.width(8.dp))
             Text(
                 spec.titleAr, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                color = c.onSurface, modifier = Modifier.weight(1f, fill = false),
+                color = c.onSurface, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
@@ -1131,19 +1175,27 @@ private fun ToolStepRow(step: ChatActivityStep) {
                     color = c.onSurfaceVariant.copy(alpha = 0.75f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                if (step.detail.isNotBlank()) ToolBlock("المعطيات", step.detail)
-                if (step.result.isNotBlank()) ToolBlock("النتيجة", step.result)
+                if (step.detail.isNotBlank()) ToolBlock(
+                    "المعطيات", step.detail,
+                    "$messageId:${step.id}:detail:full", expandedStates
+                )
+                if (step.result.isNotBlank()) ToolBlock(
+                    "النتيجة", step.result,
+                    "$messageId:${step.id}:result:full", expandedStates
+                )
             }
         }
     }
 }
 
-
 @Composable
-private fun ToolBlock(label: String, text: String) {
+private fun ToolBlock(
+    label: String, text: String,
+    fullKey: String, expandedStates: MutableMap<String, Boolean>
+) {
     val context = LocalContext.current
     var copied by remember(text) { mutableStateOf(false) }
-    var full by remember(text) { mutableStateOf(false) }
+    val full = expandedStates[fullKey] ?: false
     LaunchedEffect(copied) { if (copied) { delay(1600); copied = false } }
     val long = text.lines().size > 10 || text.length > 600
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1151,7 +1203,7 @@ private fun ToolBlock(label: String, text: String) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             if (long) {
                 TextButton(
-                    onClick = { full = !full },
+                    onClick = { expandedStates[fullKey] = !full },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     modifier = Modifier.heightIn(min = 32.dp)
                 ) { Text(if (full) "طي" else "عرض الكل", style = MaterialTheme.typography.labelSmall) }

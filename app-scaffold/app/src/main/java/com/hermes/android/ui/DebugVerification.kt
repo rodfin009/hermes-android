@@ -237,11 +237,18 @@ object DebugVerification {
         state.applySeededLinks(
             mapOf(
                 "github" to LinkConnectionState(
-                    LinkStatus.CONNECTED, account = "demo-user", mcpEnabled = true
+                    LinkStatus.CONNECTED,
+                    account = "demo-user",
+                    mcpEnabled = true,
+                    mcpInstallStatus = McpInstallStatus.READY,
+                    mcpInstallDetail = "مثبّت وجاهز"
                 ),
                 "gitlab" to LinkConnectionState(LinkStatus.DISCONNECTED),
                 "notion" to LinkConnectionState(
-                    LinkStatus.ERROR, detail = "HTTP 401", mcpEnabled = true
+                    LinkStatus.ERROR,
+                    detail = "رمز الوصول غير صالح أو منتهي الصلاحية",
+                    mcpEnabled = true,
+                    mcpInstallStatus = McpInstallStatus.READY
                 ),
                 "slack" to LinkConnectionState(LinkStatus.DISCONNECTED),
                 "linear" to LinkConnectionState(
