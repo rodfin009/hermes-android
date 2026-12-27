@@ -72,10 +72,14 @@ dismiss_anr() {
   done
 }
 ensure_app() {
-  if ! adb shell dumpsys window windows 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
-    echo "APP NOT FOCUSED, relaunching"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if adb shell dumpsys window windows 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
+      return 0
+    fi
+    echo "APP NOT FOCUSED, waiting/relaunching"
+    dismiss_anr
     adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
-  fi
+  done
 }
 dump_ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "shots/$1.xml" 2>/dev/null; }
 
