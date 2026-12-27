@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -117,12 +118,15 @@ fun rememberPressElevation(
 fun Modifier.hermesBackdrop(): Modifier {
     val c = MaterialTheme.colorScheme
     val glowA = c.primary
+    val light = c.background.luminance() > 0.5f
+    val midAlpha = if (light) 0.05f else 0.22f
+    val topAlpha = if (light) 0.03f else 0.09f
     return this.drawBehind {
         drawRect(c.background)
         val mid = Offset(size.width * 0.5f, size.height * 0.42f)
-        drawRect(Brush.radialGradient(listOf(c.outline.copy(alpha = 0.22f), Color.Transparent), center = mid, radius = size.width * 0.95f))
+        drawRect(Brush.radialGradient(listOf(c.outline.copy(alpha = midAlpha), Color.Transparent), center = mid, radius = size.width * 0.95f))
         val top = Offset(size.width * 0.85f, 0f)
-        drawRect(Brush.radialGradient(listOf(glowA.copy(alpha = 0.09f), Color.Transparent), center = top, radius = size.width * 1.1f))
+        drawRect(Brush.radialGradient(listOf(glowA.copy(alpha = topAlpha), Color.Transparent), center = top, radius = size.width * 1.1f))
     }
 }
 
@@ -154,21 +158,29 @@ fun HermesIconButton(
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
-    iconRotation: Float = 0f
+    iconRotation: Float = 0f,
+    size: Dp = HermesIconSize.touchTarget,
+    iconSize: Dp = HermesIconSize.standard
 ) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick, enabled = enabled, shape = CircleShape,
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.38f),
+        // Disabled fades content only: a transparent container must stay
+        // transparent (copy(alpha=.38) turned it into a dark disc).
+        color = when {
+            enabled -> containerColor
+            containerColor.alpha == 0f -> Color.Transparent
+            else -> containerColor.copy(alpha = containerColor.alpha * 0.38f)
+        },
         contentColor = contentColor, interactionSource = interaction,
-        modifier = modifier.size(HermesIconSize.touchTarget).pressScale(interaction).semantics {
+        modifier = modifier.size(size).pressScale(interaction).semantics {
             this.contentDescription = contentDescription; role = Role.Button
         }
     ) {
         Box(contentAlignment = Alignment.Center) {
             HermesIcon(
                 icon, contentDescription,
-                modifier = Modifier.size(HermesIconSize.standard).graphicsLayer(rotationZ = iconRotation),
+                modifier = Modifier.size(iconSize).graphicsLayer(rotationZ = iconRotation),
                 tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
             )
         }

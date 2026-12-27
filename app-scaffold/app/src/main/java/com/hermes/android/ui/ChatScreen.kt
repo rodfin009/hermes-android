@@ -244,6 +244,7 @@ fun ChatScreen(
     onStop: (() -> Unit)? = null,
     onOpenOptions: () -> Unit = {},
     onPreviewExpand: () -> Unit = {},
+    onOpenProviders: () -> Unit = {},
     suggestions: List<String> = DefaultChatSuggestions
 ) {
     ChatPanel(
@@ -257,7 +258,9 @@ fun ChatScreen(
         reasoningSpec = state.activeReasoningSpec,
         reasoningLevel = state.reasoningLevel,
         reasoningProvenance = state.reasoningProvenance,
-        reasoningSaving = state.reasoningSaving
+        reasoningSaving = state.reasoningSaving,
+        providerMissingKey = state.providerMissingKey,
+        onOpenProviders = onOpenProviders
     )
 }
 
@@ -275,7 +278,9 @@ fun ChatPanel(
     reasoningSpec: ReasoningSpec = ReasoningSpec.None,
     reasoningLevel: String = "",
     reasoningProvenance: ReasoningProvenance = ReasoningProvenance.FALLBACK,
-    reasoningSaving: Boolean = false
+    reasoningSaving: Boolean = false,
+    providerMissingKey: Boolean = false,
+    onOpenProviders: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -318,7 +323,10 @@ fun ChatPanel(
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                WelcomeEmpty(suggestions, !busy, providerId, providerName, onSend)
+                WelcomeEmpty(
+                    suggestions, !busy, providerId, providerName, onSend,
+                    providerMissingKey, onOpenProviders
+                )
             } else {
                 LazyColumn(
                     state = listState, modifier = Modifier.fillMaxSize(),
@@ -389,7 +397,8 @@ private fun suggestionIcon(s: String): Int = when {
 @Composable
 private fun WelcomeEmpty(
     suggestions: List<String>, enabled: Boolean,
-    providerId: String, providerName: String, onPick: (String) -> Unit
+    providerId: String, providerName: String, onPick: (String) -> Unit,
+    providerMissingKey: Boolean = false, onOpenProviders: () -> Unit = {}
 ) {
     val accentTints = listOf(
         MaterialTheme.colorScheme.primary,
@@ -416,6 +425,10 @@ private fun WelcomeEmpty(
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
                     )
+                }
+                if (providerMissingKey) {
+                    Spacer(Modifier.height(12.dp))
+                    MissingKeyWarning(providerName, onOpenProviders)
                 }
             }
             Column {
@@ -445,6 +458,39 @@ private fun WelcomeEmpty(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit) {
+    val warning = MaterialTheme.semanticColors.warning
+    Surface(
+        shape = RoundedCornerShape(HermesRadius.md),
+        color = warning.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, warning.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth().semantics {
+            contentDescription = "مفتاح API مطلوب للمزوّد $providerName"
+        }
+    ) {
+        Row(
+            Modifier.padding(start = HermesSpacing.md, end = HermesSpacing.xs, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(16.dp), tint = warning)
+            Spacer(Modifier.width(HermesSpacing.sm))
+            Text(
+                "مفتاح API مطلوب",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onOpenProviders,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.heightIn(min = 36.dp)
+            ) { Text("إضافة", style = MaterialTheme.typography.labelMedium, maxLines = 1) }
         }
     }
 }
@@ -646,6 +692,10 @@ private fun UserBubble(msg: ChatMessage) {
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                ),
                 modifier = Modifier.widthIn(max = bubbleMax)
             ) {
                 SelectionContainer {

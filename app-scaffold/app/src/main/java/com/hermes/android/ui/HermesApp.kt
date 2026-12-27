@@ -137,6 +137,12 @@ fun HermesApp() {
         ) {
             state.seedDebugModels()
         }
+        if (intent?.getBooleanExtra("hermes_seed_streaming", false) == true ||
+            intent?.getBooleanExtra("seedDebugStreaming", false) == true
+        ) {
+            state.seedDebugStreaming()
+            state.seedDebugReasoning("medium")
+        }
     }
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
     var backStack by rememberSaveable(
@@ -205,7 +211,7 @@ fun HermesApp() {
     }
 
     fun newChat() {
-        ChatSessions.archive(appContext, state.messages.toList())
+        if (!state.debugSeeded) ChatSessions.archive(appContext, state.messages.toList())
         ChatSessions.rotate(appContext)
         state.newChat()
         state.banner = "بدأت محادثة جديدة."
@@ -218,8 +224,8 @@ fun HermesApp() {
 
     val sessionSize = state.messages.size
     val sessionLastDone = state.messages.lastOrNull()?.done
-    LaunchedEffect(sessionSize, sessionLastDone) {
-        if (sessionSize > 0) {
+    LaunchedEffect(sessionSize, sessionLastDone, state.debugSeeded) {
+        if (sessionSize > 0 && !state.debugSeeded) {
             val snapshot = state.messages.toList()
             withContext(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot) }
         }
@@ -316,7 +322,11 @@ fun HermesApp() {
                                                 state = state,
                                                 onStop = { state.stopChat() },
                                                 onOpenOptions = { chatOptionsOpen = true },
-                                                onPreviewExpand = { push(HermesRoute.PREVIEW) }
+                                                onPreviewExpand = { push(HermesRoute.PREVIEW) },
+                                                onOpenProviders = {
+                                                    providerAutoEdit = true
+                                                    push(HermesRoute.PROVIDERS)
+                                                }
                                             )
                                             HermesRoute.PREVIEW ->
                                                 PreviewScreen(state, ::goBack, ::askAndGo)

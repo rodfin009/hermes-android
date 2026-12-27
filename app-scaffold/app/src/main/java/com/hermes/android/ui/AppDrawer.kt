@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
@@ -270,7 +271,9 @@ fun AppDrawerContent(
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                         .heightIn(min = maxHeight),
-                    verticalArrangement = Arrangement.SpaceBetween
+                    // Top flow: no SpaceBetween middle void; remaining space
+                    // stays quietly below the last group.
+                    verticalArrangement = Arrangement.Top
                 ) {
                   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DrawerSectionTitle("الجلسات الأخيرة")
@@ -316,6 +319,10 @@ fun AppDrawerContent(
                     }
                   }
                   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    HorizontalDivider(
+                        Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
                     DrawerSectionTitle("الضبط والأدوات")
                     TOOL_ENTRIES.map(::spec).forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }

@@ -199,6 +199,26 @@ shot 13-light-chat
 # restore the original dark prefs used by earlier shots
 adb shell run-as $PKG cp /data/local/tmp/hermes_prefs.xml shared_prefs/hermes_prefs.xml
 
+# ---- 14: seeded streaming/in-progress assistant turn (debug intent extra) ----
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugStreaming true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+shot 14-seeded-streaming
+STREAM_OK=1
+grep -q "هذه استجابة تجريبية قيد البث" shots/14-seeded-streaming.xml || STREAM_OK=0
+grep -q "التفكير" shots/14-seeded-streaming.xml || STREAM_OK=0
+grep -q "يفكّر" shots/14-seeded-streaming.xml || STREAM_OK=0
+if [ "$STREAM_OK" != "1" ]; then
+  echo "ERROR: seeded streaming/in-progress turn absent in 14-seeded-streaming.xml"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "SEEDED STREAMING VERIFIED"
+
 FAIL=0
 assert_xml_grep() {
   if ! grep -q -- "$2" "shots/$1"; then
@@ -210,6 +230,7 @@ assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
 assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
 assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
 assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بقي ظاهراً"
+assert_xml_grep 01-chat.xml "مفتاح API مطلوب"
 if [ "$FAIL" -ne 0 ]; then
   echo "ERROR: seeded model / light-theme assertions failed"
   adb logcat -d > shots/logcat.txt || true

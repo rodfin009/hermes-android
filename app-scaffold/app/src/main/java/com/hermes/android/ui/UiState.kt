@@ -15,6 +15,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import com.hermes.android.data.HermesData
 import com.hermes.android.data.HermesProviders
+import com.hermes.android.data.ProviderAuth
+import com.hermes.android.data.ProviderConfigStore
 import com.hermes.android.data.Prefs
 import com.hermes.android.linux.GatewayState
 import com.hermes.android.linux.ProcessSupervisor
@@ -79,6 +81,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     private val api = HermesApiClient(appContext)
     private val updater = UpdateManager(appContext)
     private val data = HermesData(appContext)
+    private val providerConfigStore = ProviderConfigStore(appContext)
 
     var ubuntuState by mutableStateOf(RunState.NOT_INSTALLED)
     var hermesState by mutableStateOf(RunState.NOT_INSTALLED)
@@ -105,6 +108,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         chatBusy = false
         messages.clear()
         dismissedPreviewPort = null
+        debugSeeded = false
     }
 
     fun dispose() {
@@ -133,6 +137,24 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun providerId(): String =
         HermesProviders.all.firstOrNull { it.displayName == provider || it.id == provider }?.id ?: "custom"
+
+    var providerMissingKey by mutableStateOf(false)
+        private set
+
+    fun refreshProviderKeyState() {
+        val selected = HermesProviders.all.firstOrNull {
+            it.displayName == provider || it.id == provider
+        }
+        if (selected == null || !selected.keyRequired || selected.auth == ProviderAuth.LOCAL) {
+            providerMissingKey = false
+            return
+        }
+        val selectedId = selected.id
+        scope.launch {
+            val hasKey = providerConfigStore.hasSavedKey(selected.envKey)
+            if (providerId() == selectedId) providerMissingKey = !hasKey
+        }
+    }
 
     fun reasoningSpec(): ReasoningSpec = activeReasoningSpec
 
@@ -210,6 +232,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     /** مسار تحقق تجريبي — بدون مفتاح API. */
     fun seedDebugThinking() { DebugVerification.seedThinkingInTurn(this) }
+    fun seedDebugStreaming() { DebugVerification.seedStreamingInTurn(this) }
 
     var debugReasoningSeeded = false
         private set
@@ -294,6 +317,19 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     val skills = mutableStateListOf<SkillItem>()
     var memoryText by mutableStateOf("")
     var userText by mutableStateOf("")
+
+    private var memoryBaselineText by mutableStateOf("")
+    private var memoryBaselineUser by mutableStateOf("")
+    var memorySaving by mutableStateOf(false)
+    var memorySaved by mutableStateOf(false)
+    var memoryError by mutableStateOf<String?>(null)
+    val memoryDirty: Boolean
+        get() = memoryText != memoryBaselineText || userText != memoryBaselineUser
+
+    var debugSeeded by mutableStateOf(false)
+        private set
+
+    fun markDebugSeeded() { debugSeeded = true }
     val gateways = mutableStateListOf(
         GatewayPlatform("Telegram", "بعيد", false),
         GatewayPlatform("Discord", "بعيد", false),
@@ -337,6 +373,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         refreshReasoningSpec()
 
         refreshStatus()
+        refreshProviderKeyState()
         loadHermesData()
         checkForUpdate(silent = true)
         if (!installer.isInstalled) {
@@ -623,6 +660,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun updateProvider(value: String) {
         provider = value
         Prefs.setProvider(appContext, value)
+        refreshProviderKeyState()
         activeReasoningSpec = ReasoningCatalog.specFor(modelName)
         reasoningLevel = UiPrefs.reasoning(appContext, providerId(), modelName)
             ?.takeIf { it in activeReasoningSpec.options }
@@ -777,6 +815,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         }
                     }
                     storageText = if (sizeMb > 0) "حجم Ubuntu وHermes: $sizeMb MB" else ""
+                    memoryBaselineText = memoryText
+                    memoryBaselineUser = userText
+                    memoryError = null
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { banner = "تعذر تحميل بيانات Hermes: ${e.message}" }
@@ -785,12 +826,30 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
 
     fun saveMemory() {
+        if (memorySaving) return
+        val mem = memoryText
+        val usr = userText
+        memorySaving = true
+        memorySaved = false
+        memoryError = null
         scope.launch(Dispatchers.IO) {
             try {
-                data.saveMemory(memoryText, userText)
-                scope.launch { banner = "حُفظت الذاكرة في ~/.hermes/memories" }
+                data.saveMemory(mem, usr)
+                withContext(Dispatchers.Main) {
+                    memoryBaselineText = mem
+                    memoryBaselineUser = usr
+                    memorySaving = false
+                    memorySaved = (memoryText == mem && userText == usr)
+                    memoryError = null
+                    banner = "حُفظت الذاكرة في ~/.hermes/memories"
+                }
             } catch (e: Exception) {
-                scope.launch { banner = "فشل حفظ الذاكرة: ${e.message}" }
+                withContext(Dispatchers.Main) {
+                    memorySaving = false
+                    memorySaved = false
+                    memoryError = e.message ?: "تعذّر حفظ الذاكرة"
+                    banner = "فشل حفظ الذاكرة: ${e.message}"
+                }
             }
         }
     }

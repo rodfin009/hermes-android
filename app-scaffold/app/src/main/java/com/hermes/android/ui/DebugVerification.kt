@@ -9,6 +9,7 @@ object DebugVerification {
     fun seedThinkingInTurn(state: HermesUiState) {
         val now = System.currentTimeMillis()
         state.messages.clear()
+        state.markDebugSeeded()
 
         state.messages.add(
             ChatMessage(
@@ -82,6 +83,58 @@ object DebugVerification {
             )
         )
         state.banner = "حالة تجريبية: تفكير داخل الدور + نموذج بلا مفتاح"
+    }
+
+    fun seedStreamingInTurn(state: HermesUiState) {
+        val now = System.currentTimeMillis()
+        state.messages.clear()
+        state.markDebugSeeded()
+        state.chatBusy = true
+
+        state.messages.add(
+            ChatMessage(
+                id = now + 1,
+                fromUser = true,
+                text = "اشرح لي خطة الاختبار",
+                done = true,
+                at = now
+            )
+        )
+        state.messages.add(
+            ChatMessage(
+                id = now + 2,
+                fromUser = false,
+                text = "هذه استجابة تجريبية قيد البث: الجزء الأول من الرد…",
+                done = false,
+                at = now + 1_000,
+                thinkingMs = 1_200,
+                steps = mutableListOf(
+                    ChatActivityStep(
+                        id = "seed-stream-r1",
+                        kind = ChatActivityStep.Kind.REASONING,
+                        title = "التفكير",
+                        detail = "أفحص الطلب ثم أبدأ البث التدريجي.",
+                        running = false
+                    ),
+                    ChatActivityStep(
+                        id = "seed-stream-t1",
+                        kind = ChatActivityStep.Kind.TOOL,
+                        title = "read_file",
+                        detail = "path=README.md",
+                        result = "تمت القراءة",
+                        running = false
+                    ),
+                    ChatActivityStep(
+                        id = "seed-stream-r2",
+                        kind = ChatActivityStep.Kind.REASONING,
+                        title = "التفكير",
+                        detail = "أجهز الرد النهائي وأبثه الآن…",
+                        running = true
+                    )
+                )
+            )
+        )
+        state.banner = "حالة تجريبية: رد قيد البث + تفكير داخل الدور (بدون مفتاح)"
     }
 
     fun seedModelsForProvider(selectedModel: String): List<String> {

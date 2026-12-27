@@ -31,7 +31,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -60,6 +65,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -200,7 +206,7 @@ private fun PreviewPillButton(
         color = if (gradient) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = fg,
         modifier = modifier
-            .heightIn(min = if (compact) 32.dp else 40.dp)
+            .height(if (compact) 32.dp else 40.dp)
             .then(if (gradient) Modifier.background(hermesAccentBrush(), shape) else Modifier)
             .semantics {
                 contentDescription = label
@@ -563,29 +569,33 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
         ) {
             Surface(
-                shape = RoundedCornerShape(HermesRadius.md),
+                shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(
                     1.dp,
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                )
+                ),
+                modifier = Modifier.height(40.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     HermesIconButton(
                         icon = if (isRtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
                         contentDescription = "السابق",
                         onClick = { webView?.let { if (it.canGoBack()) it.goBack() } },
-                        modifier = Modifier.size(40.dp),
                         containerColor = Color.Transparent,
-                        enabled = canGoBack
+                        enabled = canGoBack,
+                        size = 36.dp, iconSize = 18.dp
                     )
                     HermesIconButton(
                         icon = if (isRtl) HermesIcons.ChevronLeft else HermesIcons.ChevronRight,
                         contentDescription = "التالي",
                         onClick = { webView?.let { if (it.canGoForward()) it.goForward() } },
-                        modifier = Modifier.size(40.dp),
                         containerColor = Color.Transparent,
-                        enabled = canGoForward
+                        enabled = canGoForward,
+                        size = 36.dp, iconSize = 18.dp
                     )
                     Box(
                         Modifier
@@ -600,15 +610,15 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                             errorMessage = null
                             webView?.reload()
                         },
-                        modifier = Modifier.size(40.dp),
-                        containerColor = Color.Transparent
+                        containerColor = Color.Transparent,
+                        size = 36.dp, iconSize = 18.dp
                     )
                     HermesIconButton(
                         icon = HermesIcons.ExternalLink,
                         contentDescription = "فتح في المتصفح",
                         onClick = { openExternal(context, url) },
-                        modifier = Modifier.size(40.dp),
-                        containerColor = Color.Transparent
+                        containerColor = Color.Transparent,
+                        size = 36.dp, iconSize = 18.dp
                     )
                 }
             }
@@ -657,73 +667,69 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             )
 
             if (errorMessage != null) {
+                val glow = MaterialTheme.colorScheme.primary
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
+                        .background(MaterialTheme.colorScheme.background)
+                        .drawBehind {
+                            drawRect(
+                                Brush.radialGradient(
+                                    listOf(glow.copy(alpha = 0.16f), Color.Transparent),
+                                    center = center,
+                                    radius = size.minDimension * 0.62f
+                                )
+                            )
+                        }
+                        .padding(horizontal = HermesSpacing.lg),
                     contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(HermesRadius.xl),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                        ),
-                        modifier = Modifier
+                    Column(
+                        Modifier
+                            .widthIn(max = 320.dp)
                             .fillMaxWidth()
-                            .padding(horizontal = HermesSpacing.lg)
+                            .offset(y = (-24).dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
                     ) {
-                        Column(
-                            Modifier.padding(HermesSpacing.lg),
-                            verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                        Box(
+                            Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    MaterialTheme.semanticColors.warning.copy(alpha = 0.12f)
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(HermesRadius.md))
-                                        .background(
-                                            MaterialTheme.semanticColors.warning.copy(alpha = 0.12f)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    HermesIcon(
-                                        HermesIcons.Warning,
-                                        null,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.semanticColors.warning
-                                    )
-                                }
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        "تعذّر فتح الصفحة",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        errorMessage ?: "",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            PrimaryAction("إعادة المحاولة", Modifier.fillMaxWidth()) {
-                                errorMessage = null
-                                webView?.loadUrl(url)
-                            }
-                            IconOutlinedButton(
-                                HermesIcons.Bot,
-                                "اطلب من الوكيل إصلاحه",
-                                Modifier.fillMaxWidth()
-                            ) {
-                                onAskAgent("المعاينة على $url لا تعمل. افحص الخادم وأصلحه ثم أعد تشغيله.")
-                            }
+                            HermesIcon(
+                                HermesIcons.Warning,
+                                null,
+                                modifier = Modifier.size(26.dp),
+                                tint = MaterialTheme.semanticColors.warning
+                            )
+                        }
+                        Text(
+                            "تعذّر فتح الصفحة",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            errorMessage ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        PrimaryAction("إعادة المحاولة", Modifier.fillMaxWidth()) {
+                            errorMessage = null
+                            webView?.loadUrl(url)
+                        }
+                        IconOutlinedButton(
+                            HermesIcons.Bot,
+                            "اطلب من الوكيل إصلاحه",
+                            Modifier.fillMaxWidth()
+                        ) {
+                            onAskAgent("المعاينة على $url لا تعمل. افحص الخادم وأصلحه ثم أعد تشغيله.")
                         }
                     }
                 }

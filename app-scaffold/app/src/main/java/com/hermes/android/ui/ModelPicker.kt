@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -51,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -118,7 +118,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
         models.none { it.equals(trimmedQuery, true) }
     val mismatch = state.modelName.isNotBlank() && provider.id != state.providerId() && !providerMode
     val needsKey = provider.keyRequired && !hasKey
-    val fullHeight = providerMode || offerManual || fetching || filteredModels.isNotEmpty()
+    val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.88f
     val emptyMessage = when {
         provider.keyRequired && !hasKey -> "أضف مفتاح API لهذا المزوّد لتُجلب نماذجه تلقائياً."
         fetchError != null -> fetchError ?: ""
@@ -137,7 +137,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     ) {
         Column(
             Modifier.fillMaxWidth()
-                .then(if (fullHeight) Modifier.fillMaxHeight(0.88f) else Modifier)
+                .heightIn(max = maxSheetHeight)
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
         ) {
@@ -240,7 +240,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                 }
             }
             LazyColumn(
-                Modifier.weight(1f, fill = fullHeight),
+                Modifier.weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (providerMode) {
