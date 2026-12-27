@@ -348,7 +348,12 @@ object DebugVerification {
     fun seedAttachments(state: HermesUiState) {
         state.markDebugSeeded()
         val bmp = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
-        bmp.eraseColor(android.graphics.Color.rgb(124, 124, 240))
+        val cv = android.graphics.Canvas(bmp)
+        val grad = android.graphics.LinearGradient(0f, 0f, 96f, 96f,
+            android.graphics.Color.rgb(124, 124, 240), android.graphics.Color.rgb(52, 211, 153),
+            android.graphics.Shader.TileMode.CLAMP)
+        cv.drawRect(0f, 0f, 96f, 96f, android.graphics.Paint().apply { shader = grad })
+        cv.drawCircle(68f, 30f, 14f, android.graphics.Paint().apply { color = android.graphics.Color.WHITE })
         state.pendingAttachments.clear()
         state.pendingAttachments.add(
             PendingAttachment("seed-img", android.net.Uri.EMPTY, "صورة-تجريبية.png", 48213, "image/png", true,

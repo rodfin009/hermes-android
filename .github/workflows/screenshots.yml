@@ -35,8 +35,8 @@ jobs:
         run: >-
           gradle assembleDebug --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=206
-          -PhermesVersionName=1.0.106
+          -PhermesVersionCode=207
+          -PhermesVersionName=1.0.107
       - name: Capture screens on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

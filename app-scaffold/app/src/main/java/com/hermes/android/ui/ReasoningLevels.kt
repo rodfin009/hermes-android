@@ -291,7 +291,7 @@ fun ReasoningOptionsSection(
                     onCheckedChange = { on -> state.setThinkingEnabled(on) },
                     colors = SwitchDefaults.colors(
                         checkedTrackColor = c.primary,
-                        checkedThumbColor = c.onPrimary,
+                        checkedThumbColor = Color.White,
                         checkedBorderColor = Color.Transparent,
                         uncheckedTrackColor = c.surfaceContainerHighest,
                         uncheckedThumbColor = c.onSurfaceVariant,

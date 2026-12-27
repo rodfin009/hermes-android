@@ -441,7 +441,7 @@ fun ChatOptionsSheet(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
-                .height(300.dp)
+                .height(264.dp)
         ) {
             AnimatedContent(
                 targetState = page,

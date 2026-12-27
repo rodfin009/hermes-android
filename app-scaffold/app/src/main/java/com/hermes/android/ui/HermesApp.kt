@@ -619,8 +619,7 @@ private fun HermesHeader(
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-                    .semantics { contentDescription = "الشاشة الحالية: ${route.labelAr()}" }
+                modifier = Modifier.semantics { contentDescription = "الشاشة الحالية: ${route.labelAr()}" }
             )
         }
         Spacer(Modifier.weight(1f))
