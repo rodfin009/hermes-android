@@ -223,6 +223,21 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
     fun seedDebugDiscovery() { DebugVerification.seedModelDiscoveryBanner(this) }
 
+    var debugModelsSeeded by mutableStateOf(false)
+        private set
+    var debugModelsProviderId by mutableStateOf<String?>(null)
+        private set
+    var debugModels by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    fun seedDebugModels() {
+        val p = providerId()
+        debugModelsSeeded = true
+        debugModelsProviderId = p
+        debugModels = DebugVerification.seedModelsForProvider(modelName)
+        banner = "حالة تجريبية: قائمة نماذج مزروعة (${debugModels.size}) — بدون مفتاح"
+    }
+
     private fun sessionDirectives(): List<HermesApiClient.ChatTurn> {
         val parts = mutableListOf<String>()
         if (subagentLimit.roundToInt() != 3) {

@@ -82,10 +82,15 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     var hasKey by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
     val store = remember { ProviderConfigStore(context) }
-    LaunchedEffect(provider.id, refreshTick) {
+    LaunchedEffect(provider.id, refreshTick, state.debugModelsSeeded, state.debugModelsProviderId) {
         hasKey = store.hasSavedKey(provider.envKey)
         models = UiPrefs.discovered(context, provider.id)
         fetchError = null
+        if (state.debugModelsSeeded && state.debugModelsProviderId == provider.id) {
+            models = state.debugModels
+            fetching = false
+            return@LaunchedEffect
+        }
         val base = provider.defaultBaseUrl
         val needsKey = provider.keyRequired && provider.auth != ProviderAuth.LOCAL
         if (base != null && (!needsKey || hasKey)) {
@@ -132,7 +137,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     ) {
         Column(
             Modifier.fillMaxWidth()
-                .fillMaxHeight(if (fullHeight) 0.88f else 0.6f)
+                .then(if (fullHeight) Modifier.fillMaxHeight(0.88f) else Modifier)
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
         ) {
@@ -235,7 +240,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                 }
             }
             LazyColumn(
-                Modifier.weight(1f),
+                Modifier.weight(1f, fill = fullHeight),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (providerMode) {
@@ -459,7 +464,6 @@ fun ChatOptionsSheet(
             )
             OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.fillMaxWidth(), onOpenSkills)
             OptionAction(HermesIcons.System, "حالة النظام", Modifier.fillMaxWidth(), onOpenSystem)
-            Spacer(Modifier.height(HermesSpacing.md))
         }
     }
 }

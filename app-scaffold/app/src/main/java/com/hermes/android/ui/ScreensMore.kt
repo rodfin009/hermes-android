@@ -1,5 +1,6 @@
 package com.hermes.android.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -112,164 +113,180 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(HermesSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = HermesSpacing.screen)
+            .padding(top = HermesSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-
-        PlainSection("المهام المجدولة") {
-            if (state.cronTasks.isEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-                ) {
-                    HermesIcon(
-                        HermesIcons.Tasks, null, modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "لا مهام مجدولة — أضف أول مهمة أدناه.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
+        ) {
+            PlainSection("المهام المجدولة") {
+                if (state.cronTasks.isEmpty()) {
+                    EmptyState(
+                        HermesIcons.Tasks,
+                        "لا مهام مجدولة",
+                        "أضف أول مهمة أدناه."
                     )
                 }
-            }
 
-            state.cronTasks.forEach { task ->
-                fun currentIndex(): Int = state.cronTasks.indexOfFirst {
-                    if (task.hermesId.isNotBlank()) it.hermesId == task.hermesId else it.id == task.id
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconToggleRow(
-                        HermesIcons.Cron,
-                        "أيقونة مهمة مجدولة",
-                        task.name,
-                        "${task.schedule} — آخر تشغيل: ${task.lastRun}",
-                        task.enabled
-                    ) { checked ->
-                        val index = currentIndex()
-                        if (index >= 0) {
-                            val updated = state.cronTasks[index].copy(enabled = checked)
-                            state.cronTasks[index] = updated
-                            state.cronAction(updated, "toggle")
-                        }
+                state.cronTasks.forEach { task ->
+                    fun currentIndex(): Int = state.cronTasks.indexOfFirst {
+                        if (task.hermesId.isNotBlank()) it.hermesId == task.hermesId else it.id == task.id
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconOutlinedButton(HermesIcons.Play, "تشغيل الآن") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconToggleRow(
+                            HermesIcons.Cron,
+                            "أيقونة مهمة مجدولة",
+                            task.name,
+                            "${task.schedule} — آخر تشغيل: ${task.lastRun}",
+                            task.enabled
+                        ) { checked ->
                             val index = currentIndex()
                             if (index >= 0) {
-                                val current = state.cronTasks[index]
-                                state.cronTasks[index] = current.copy(lastRun = "الآن")
-                                state.cronAction(current, "run")
+                                val updated = state.cronTasks[index].copy(enabled = checked)
+                                state.cronTasks[index] = updated
+                                state.cronAction(updated, "toggle")
                             }
                         }
-                        IconOutlinedButton(HermesIcons.Delete, "حذف") {
-                            pendingDelete = task
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconOutlinedButton(HermesIcons.Play, "تشغيل الآن") {
+                                val index = currentIndex()
+                                if (index >= 0) {
+                                    val current = state.cronTasks[index]
+                                    state.cronTasks[index] = current.copy(lastRun = "الآن")
+                                    state.cronAction(current, "run")
+                                }
+                            }
+                            IconOutlinedButton(HermesIcons.Delete, "حذف") {
+                                pendingDelete = task
+                            }
                         }
                     }
                 }
             }
-        }
 
-        PlainSection("مهمة جديدة") {
-            OutlinedTextField(
-                value = newName,
-                onValueChange = {
-                    nameError = false
-                    newName = it
-                },
-                label = { Text("ماذا تريد أن يفعل Hermes؟") },
-                leadingIcon = {
-                    HermesIcon(HermesIcons.Add, null, modifier = Modifier.size(22.dp))
-                },
-                isError = nameError,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                shape = RoundedCornerShape(HermesRadius.md),
-                singleLine = true
-            )
-
-            if (nameError) {
-                Text(
-                    "اكتب وصفاً قصيراً للمهمة أولاً.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(start = HermesSpacing.sm)
-                )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                scheduleOptions.forEach { option ->
-                    val selected = newSchedule == option
-                    FilterChip(
-                        selected = selected,
-                        onClick = { newSchedule = option },
-                        label = { Text(option) },
-                        shape = RoundedCornerShape(HermesRadius.md),
-                        modifier = Modifier
-                            .heightIn(min = 36.dp)
-                            .semantics {
-                                contentDescription = "جدولة: $option"
-                                stateDescription = if (selected) "محدد" else "غير محدد"
-                            }
+            PlainSection("الوكلاء الفرعيون") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                ) {
+                    RowIconBox(HermesIcons.Workflow, "أيقونة الوكلاء الفرعيين")
+                    Text(
+                        "الحد الأقصى المتزامن: ${state.subagentLimit.roundToInt()}",
+                        style = MaterialTheme.typography.bodyLarge
                     )
                 }
-            }
 
-            PrimaryAction("إضافة مهمة", Modifier.fillMaxWidth()) {
-                val cleanName = newName.filter { !it.isISOControl() }.trim()
-                if (cleanName.isBlank()) {
-                    nameError = true
-                } else {
-                    nameError = false
-                    val nextId = (state.cronTasks.maxOfOrNull { it.id } ?: 0) + 1
-                    state.cronTasks.add(
-                        CronTask(nextId, cleanName, newSchedule, true, "لم يعمل بعد")
-                    )
-                    state.cronAdd(cleanName, newSchedule)
-                    newName = ""
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items((1..6).toList()) { n ->
+                        val selected = state.subagentLimit.roundToInt() == n
+                        FilterChip(
+                            selected = selected,
+                            onClick = { state.updateSubagentLimit(n.toFloat()) },
+                            label = { Text(n.toString()) },
+                            shape = RoundedCornerShape(HermesRadius.md),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .semantics {
+                                    contentDescription = "الحد الأقصى للوكلاء الفرعيين: $n"
+                                    stateDescription = if (selected) "محدد" else "غير محدد"
+                                }
+                        )
+                    }
+                }
+
+                IconOutlinedButton(HermesIcons.Bot, "مراقبة الوكلاء", Modifier.fillMaxWidth()) {
+                    onAskAgent("اعرض حالة الوكلاء الفرعيين الآن، وأوقف أي وكيل عالق أو زائد عن الحد.")
                 }
             }
         }
 
-        PlainSection("الوكلاء الفرعيون") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+        Surface(
+            shape = RoundedCornerShape(HermesRadius.xl),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = HermesSpacing.screen)
+        ) {
+            Column(
+                Modifier.padding(HermesSpacing.card),
+                verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
             ) {
-                RowIconBox(HermesIcons.Workflow, "أيقونة الوكلاء الفرعيين")
                 Text(
-                    "الحد الأقصى المتزامن: ${state.subagentLimit.roundToInt()}",
-                    style = MaterialTheme.typography.bodyLarge
+                    "مهمة جديدة",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
-            }
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = {
+                        nameError = false
+                        newName = it
+                    },
+                    label = { Text("ماذا تريد أن يفعل Hermes؟") },
+                    leadingIcon = {
+                        HermesIcon(HermesIcons.Add, null, modifier = Modifier.size(22.dp))
+                    },
+                    isError = nameError,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(HermesRadius.md),
+                    singleLine = true
+                )
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items((1..6).toList()) { n ->
-                    val selected = state.subagentLimit.roundToInt() == n
-                    FilterChip(
-                        selected = selected,
-                        onClick = { state.updateSubagentLimit(n.toFloat()) },
-                        label = { Text(n.toString()) },
-                        shape = RoundedCornerShape(HermesRadius.md),
-                        modifier = Modifier
-                            .heightIn(min = 36.dp)
-                            .semantics {
-                                contentDescription = "الحد الأقصى للوكلاء الفرعيين: $n"
-                                stateDescription = if (selected) "محدد" else "غير محدد"
-                            }
+                if (nameError) {
+                    Text(
+                        "اكتب وصفاً قصيراً للمهمة أولاً.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(start = HermesSpacing.sm)
                     )
                 }
-            }
 
-            IconOutlinedButton(HermesIcons.Bot, "مراقبة الوكلاء") {
-                onAskAgent("اعرض حالة الوكلاء الفرعيين الآن، وأوقف أي وكيل عالق أو زائد عن الحد.")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    scheduleOptions.forEach { option ->
+                        val selected = newSchedule == option
+                        FilterChip(
+                            selected = selected,
+                            onClick = { newSchedule = option },
+                            label = { Text(option) },
+                            shape = RoundedCornerShape(HermesRadius.md),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .semantics {
+                                    contentDescription = "جدولة: $option"
+                                    stateDescription = if (selected) "محدد" else "غير محدد"
+                                }
+                        )
+                    }
+                }
+
+                PrimaryAction("إضافة مهمة", Modifier.fillMaxWidth()) {
+                    val cleanName = newName.filter { !it.isISOControl() }.trim()
+                    if (cleanName.isBlank()) {
+                        nameError = true
+                    } else {
+                        nameError = false
+                        val nextId = (state.cronTasks.maxOfOrNull { it.id } ?: 0) + 1
+                        state.cronTasks.add(
+                            CronTask(nextId, cleanName, newSchedule, true, "لم يعمل بعد")
+                        )
+                        state.cronAdd(cleanName, newSchedule)
+                        newName = ""
+                    }
+                }
             }
         }
     }
@@ -312,7 +329,7 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
 
-        PlainSection("المهارات") {
+        Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
             SearchField(
                 value = query,
                 onValueChange = { query = it },
@@ -382,9 +399,7 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 value = state.userText,
                 onValueChange = { state.userText = it }
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                PrimaryAction("حفظ الذاكرة") { state.saveMemory() }
-            }
+            PrimaryAction("حفظ الذاكرة", Modifier.fillMaxWidth()) { state.saveMemory() }
         }
 
         PlainSection("بحث الجلسات") {

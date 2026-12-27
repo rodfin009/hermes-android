@@ -119,15 +119,10 @@ fun Modifier.hermesBackdrop(): Modifier {
     val glowA = c.primary
     return this.drawBehind {
         drawRect(c.background)
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(glowA.copy(alpha = 0.05f), Color.Transparent),
-                center = Offset(size.width * 0.14f, 0f),
-                radius = size.width * 0.9f
-            ),
-            radius = size.width * 0.9f,
-            center = Offset(size.width * 0.14f, 0f)
-        )
+        val mid = Offset(size.width * 0.5f, size.height * 0.42f)
+        drawRect(Brush.radialGradient(listOf(c.outline.copy(alpha = 0.22f), Color.Transparent), center = mid, radius = size.width * 0.95f))
+        val top = Offset(size.width * 0.85f, 0f)
+        drawRect(Brush.radialGradient(listOf(glowA.copy(alpha = 0.09f), Color.Transparent), center = top, radius = size.width * 1.1f))
     }
 }
 
@@ -490,21 +485,23 @@ fun ScreenTitle(title: String, subtitle: String) {
     }
 }
 
-/** زر رئيسي: نص أبيض على تدرّج الهوية؛ التعطيل رمادي مقروء لا غسيل شفاف. */
+/** زر رئيسي موحّد: ارتفاع صفوف الواجهة ونصف قطر الحقول؛ التعطيل رمادي مقروء لا غسيل شفاف. */
 @Composable
 fun PrimaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(HermesRadius.md)
     Surface(
         onClick = onClick, enabled = enabled,
-        modifier = modifier.pressScale(interaction).clip(CircleShape)
+        modifier = modifier.pressScale(interaction).clip(shape)
             .then(if (enabled) Modifier.background(hermesAccentBrush()) else Modifier),
-        shape = CircleShape,
+        shape = shape,
         color = if (enabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
         interactionSource = interaction
     ) {
         Box(
-            Modifier.defaultMinSize(minHeight = 52.dp).padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
+            Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget)
+                .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
             contentAlignment = Alignment.Center
         ) {
             Text(

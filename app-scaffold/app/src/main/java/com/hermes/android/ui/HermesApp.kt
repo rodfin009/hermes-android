@@ -132,6 +132,11 @@ fun HermesApp() {
         if (intent?.getBooleanExtra("hermes_seed_discovery", false) == true) {
             state.seedDebugDiscovery()
         }
+        if (intent?.getBooleanExtra("seedDebugModels", false) == true ||
+            intent?.getBooleanExtra("hermes_seed_models", false) == true
+        ) {
+            state.seedDebugModels()
+        }
     }
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
     var backStack by rememberSaveable(

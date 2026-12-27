@@ -84,6 +84,17 @@ object DebugVerification {
         state.banner = "حالة تجريبية: تفكير داخل الدور + نموذج بلا مفتاح"
     }
 
+    fun seedModelsForProvider(selectedModel: String): List<String> {
+        val base = listOf(
+            "thinkingmachines/inkling-2-mini",
+            "meta/llama-3.1-405b-instruct",
+            "nvidia/llama-3.1-nemotron-70b-instruct",
+            "mistralai/mixtral-8x22b-instruct-v0.1",
+            "google/gemma-2-27b-it"
+        )
+        return (listOf(selectedModel).filter { it.isNotBlank() } + base).distinct()
+    }
+
     fun seedModelDiscoveryBanner(state: HermesUiState) {
         state.banner = "اكتشاف النماذج التجريبي: 41 مزوّداً + Custom (بدون مفتاح)"
     }

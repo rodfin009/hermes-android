@@ -163,5 +163,60 @@ if [ "$SEEDED_OK" != "1" ]; then
 fi
 echo "SEEDED THINKING VERIFIED"
 
+# ---- 12: seeded model sheet (debug intent extra; in-memory seed, no API key) ----
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugModels true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "النموذج الحالي" desc
+sleep 2
+shot 12-model-sheet-filled
+back
+
+# ---- 13: light theme chat (existing shared_prefs themeMode seed) ----
+cat > /tmp/hermes_prefs_light.xml <<'XML'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="provider">NVIDIA Build</string>
+    <string name="model">thinkingmachines/inkling-2-mini</string>
+    <string name="themeMode">LIGHT</string>
+    <boolean name="gatewayWanted" value="false" />
+    <boolean name="rtl" value="true" />
+</map>
+XML
+adb push /tmp/hermes_prefs_light.xml /data/local/tmp/hermes_prefs_light.xml >/dev/null
+adb shell run-as $PKG cp /data/local/tmp/hermes_prefs_light.xml shared_prefs/hermes_prefs.xml
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugThinking true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+shot 13-light-chat
+
+# restore the original dark prefs used by earlier shots
+adb shell run-as $PKG cp /data/local/tmp/hermes_prefs.xml shared_prefs/hermes_prefs.xml
+
+FAIL=0
+assert_xml_grep() {
+  if ! grep -q -- "$2" "shots/$1"; then
+    echo "ASSERTION FAILED: shots/$1 missing: $2"
+    FAIL=1
+  fi
+}
+assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
+assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
+assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
+assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بقي ظاهراً"
+if [ "$FAIL" -ne 0 ]; then
+  echo "ERROR: seeded model / light-theme assertions failed"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "SEEDED MODEL SHEET + LIGHT CHAT VERIFIED"
+
 adb logcat -d > shots/logcat.txt || true
 ls -lh shots/
