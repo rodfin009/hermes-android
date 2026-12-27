@@ -85,7 +85,7 @@ private fun SimpleScreenTitle(title: String) {
 
 /** قسم بسيط بلا بطاقة داخل بطاقة، وبلا شريط بنفسجي وبلا وصف شرحي افتراضي. */
 @Composable
-private fun PlainSection(
+internal fun PlainSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -830,7 +830,7 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
 }
 
 @Composable
-private fun GatewayBadge(label: String, active: Boolean) {
+internal fun GatewayBadge(label: String, active: Boolean) {
     val bg = if (active) {
         MaterialTheme.semanticColors.success.copy(alpha = 0.14f)
     } else {

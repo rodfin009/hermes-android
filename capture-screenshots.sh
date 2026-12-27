@@ -321,6 +321,62 @@ sleep 2
 shot 18-gateways
 grep -q "بوابات المراسلة" shots/18-gateways.xml && echo "GATEWAYS SCREEN VERIFIED" || echo "WARNING: gateways heading absent in 18-gateways.xml"
 
+# ---- 19: links screen (seeded connected/disconnected/error/unavailable) ----
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugLinks true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true
+sleep 2
+shot 19-drawer-links
+if ! tap "الروابط" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "الروابط" exact || tap "الروابط" contains
+fi
+sleep 2
+shot 19-links
+LINKS_OK=1
+for needle in "الخدمات المرتبطة" "GitHub" "demo-user" "غير متصل" "MCP مفعّل"; do
+  grep -q "$needle" shots/19-links.xml || { echo "MISSING LINKS TEXT: $needle"; LINKS_OK=0; }
+done
+grep -q "الروابط" shots/19-drawer-links.xml || { echo "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
+if [ "$LINKS_OK" != "1" ]; then
+  echo "ERROR: seeded links screen absent/incomplete in 19-links.xml"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "SEEDED LINKS VERIFIED"
+
+# ---- 20-22: seeded long conversation scroll up then back down (bug3) ----
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugLongConversation true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+shot 20-long-bottom
+# Scroll up to older turns (finger swipes down) x3
+for i in 1 2 3; do adb shell input swipe 540 700 540 1800 350; sleep 1; done
+shot 21-long-scrolled-up
+# Scroll back down to the tail (finger swipes up) x3
+for i in 1 2 3; do adb shell input swipe 540 1800 540 700 350; sleep 1; done
+sleep 2
+shot 22-long-back-down
+LONG_OK=1
+for needle in "ذيل المحادثة الطويلة" "اكتملت" "قيد التنفيذ"; do
+  grep -q "$needle" shots/22-long-back-down.xml || { echo "MISSING LONG-CHAT TEXT AFTER SCROLL BACK: $needle"; LONG_OK=0; }
+done
+if [ "$LONG_OK" != "1" ]; then
+  echo "ERROR: long conversation tail/tools absent after scrolling up then down (bug3 regression)"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "SEEDED LONG CONVERSATION SCROLL VERIFIED"
+
 FAIL=0
 assert_xml_grep() {
   if ! grep -q -- "$2" "shots/$1"; then

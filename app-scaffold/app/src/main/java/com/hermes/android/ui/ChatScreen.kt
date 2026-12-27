@@ -24,6 +24,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -137,6 +140,16 @@ data class ChatActivityStep(
     val running: Boolean = false
 ) { enum class Kind { REASONING, TOOL, STATUS } }
 
+/** يغلق كل أداة ما تزال «قيد التنفيذ» — عودة التفكير/حالة/أداة جديدة تعني أن السابقة انتهت. */
+fun MutableList<ChatActivityStep>.closeRunningTools(exceptId: String? = null) {
+    for (i in indices) {
+        val step = this[i]
+        if (step.kind == ChatActivityStep.Kind.TOOL && step.running && step.id != exceptId) {
+            this[i] = step.copy(running = false)
+        }
+    }
+}
+
 fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
     fun closeReasoning() {
         val i = indexOfLast { it.kind == ChatActivityStep.Kind.REASONING && it.running }
@@ -144,6 +157,7 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
     }
     when (event) {
         is ChatActivity.Reasoning -> {
+            closeRunningTools()
             val last = lastOrNull()
             if (last?.kind == ChatActivityStep.Kind.REASONING && last.running)
                 this[lastIndex] = last.copy(detail = (last.detail + event.delta).takeLast(4_000))
@@ -151,6 +165,7 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
         }
         is ChatActivity.ToolCallStarted -> {
             closeReasoning()
+            closeRunningTools(exceptId = event.id)
             val dup = any {
                 it.kind == ChatActivityStep.Kind.TOOL && it.running &&
                     ((event.id != null && it.id == event.id) || (event.id == null && it.title == event.name))
@@ -158,6 +173,7 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
             if (!dup) add(ChatActivityStep(event.id ?: "tool-$size-${event.name}", ChatActivityStep.Kind.TOOL, event.name, running = true))
         }
         is ChatActivity.ToolCallArguments -> {
+            if (event.id != null) closeRunningTools(exceptId = event.id)
             val i = indexOfLast { it.kind == ChatActivityStep.Kind.TOOL && (event.id == null || it.id == event.id) }
             if (i >= 0) {
                 val s = this[i]; this[i] = s.copy(detail = (s.detail + event.delta).take(1_200))
@@ -165,11 +181,13 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
         }
         is ChatActivity.ToolResult -> {
             closeReasoning()
-            val i = indexOfLast {
+            var i = indexOfLast {
                 it.kind == ChatActivityStep.Kind.TOOL && it.running &&
                     ((event.id != null && it.id == event.id) || (event.name != null && it.title == event.name) ||
                         (event.id == null && event.name == null))
             }
+            // معرّف/اسم غير مطابق: أغلق آخر أداة جارية بدل تركها تدور وإضافة خطوة يتيمة.
+            if (i < 0) i = indexOfLast { it.kind == ChatActivityStep.Kind.TOOL && it.running }
             if (i >= 0) this[i] = this[i].copy(running = false, result = event.preview.take(2_000))
             else if (event.preview.isNotBlank()) add(
                 ChatActivityStep("result-$size", ChatActivityStep.Kind.TOOL, event.name ?: "أداة", result = event.preview.take(2_000))
@@ -177,11 +195,13 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
         }
         is ChatActivity.Status -> {
             closeReasoning()
+            closeRunningTools()
             if (lastOrNull()?.title != event.text)
                 add(ChatActivityStep("status-$size", ChatActivityStep.Kind.STATUS, event.text))
         }
         is ChatActivity.Event -> {
             closeReasoning()
+            closeRunningTools()
             val t = event.detail ?: event.name
             if (lastOrNull()?.title != t)
                 add(ChatActivityStep("event-$size", ChatActivityStep.Kind.STATUS, t, if (event.detail != null) event.name else ""))
@@ -417,7 +437,7 @@ fun ChatPanel(
     LaunchedEffect(totalItems, lastTextLength, lastStepsSize, lastDetailLength) {
         if (totalItems == 0) stickToBottom = true
         else if (stickToBottom && !userDragging) {
-            listState.scrollToItem(totalItems - 1); listState.scrollBy(Float.MAX_VALUE)
+            listState.scrollToItem(totalItems - 1); listState.scrollBy(1_000_000f)
         }
     }
     Column(
@@ -439,7 +459,7 @@ fun ChatPanel(
                         val prev = messages.getOrNull(index - 1)
                         val grouped = prev != null && prev.fromUser == msg.fromUser
                         Box(
-                            Modifier.animateItem(fadeInSpec = tween(220), placementSpec = tween(220), fadeOutSpec = tween(180))
+                            Modifier.animateItem(fadeInSpec = tween(220), placementSpec = null, fadeOutSpec = tween(180))
                                 .padding(top = if (index == 0) 0.dp else if (grouped) 6.dp else 18.dp)
                         ) {
                             if (msg.fromUser) UserBubble(msg)
@@ -449,7 +469,7 @@ fun ChatPanel(
                     if (previewCard != null) {
                         item(key = "preview-card-${previewCard.port}") {
                             Box(
-                                Modifier.animateItem(fadeInSpec = tween(220), placementSpec = tween(220), fadeOutSpec = tween(180))
+                                Modifier.animateItem(fadeInSpec = tween(220), placementSpec = null, fadeOutSpec = tween(180))
                                     .padding(top = 14.dp)
                             ) {
                                 PreviewInlineCard(previewCard, previewOpen, previewReloads, onPreviewExpand, onPreviewDismiss, onPreviewRefresh)
@@ -465,7 +485,7 @@ fun ChatPanel(
                                 scope.launch {
                                     if (totalItems > 0) {
                                         listState.animateScrollToItem(totalItems - 1)
-                                        if (stickToBottom) listState.scrollBy(Float.MAX_VALUE)
+                                        if (stickToBottom) listState.animateScrollBy(1_000_000f)
                                     }
                                 }
                             },
@@ -538,7 +558,7 @@ private fun WelcomeEmpty(
                 suggestions.chunked(2).forEachIndexed { rowIndex, row ->
                     Appear(140 + rowIndex * 60) {
                         Row(
-                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val first = row.getOrNull(0)
@@ -628,7 +648,7 @@ private fun SuggestionCell(
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         ),
         shadowElevation = rememberPressElevation(interaction, rest = 6.dp, pressed = 1.dp),
-        modifier = modifier.height(64.dp).pressScale(interaction)
+        modifier = modifier.fillMaxHeight().heightIn(min = 64.dp).pressScale(interaction)
             .semantics { contentDescription = s; role = Role.Button }
     ) {
         Row(
@@ -1086,8 +1106,8 @@ private fun ToolStepRow(step: ChatActivityStep) {
             )
             Spacer(Modifier.width(6.dp))
             // الحالة إلى جانب الأيقونة لا فوقها: دوران أثناء العمل، نجاح عند الاكتمال
-            if (step.running) SpinningIcon(HermesIcons.Loading, "قيد التنفيذ", modifier = Modifier.size(13.dp), tint = c.primary)
-            else HermesIcon(HermesIcons.Selected, "اكتملت", modifier = Modifier.size(13.dp), tint = MaterialTheme.semanticColors.success)
+            if (step.running) SpinningIcon(HermesIcons.Loading, "قيد التنفيذ", modifier = Modifier.size(15.dp), tint = c.primary)
+            else SuccessCheck(contentDescription = "اكتملت", modifier = Modifier.size(16.dp))
             if (hasDetail) {
                 Spacer(Modifier.width(4.dp))
                 HermesIcon(

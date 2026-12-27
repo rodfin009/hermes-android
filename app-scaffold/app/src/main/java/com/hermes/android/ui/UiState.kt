@@ -194,6 +194,116 @@ object HermesGatewayCatalog {
     fun byId(id: String): GatewayPlatformSpec? =
         all.firstOrNull { it.id.equals(id, ignoreCase = true) || it.displayName.equals(id, ignoreCase = true) }
 }
+
+enum class LinkStatus { DISCONNECTED, CHECKING, CONNECTED, ERROR, UNAVAILABLE }
+
+data class LinkMcpTemplate(
+    val serverName: String,
+    val command: String,
+    val args: List<String> = emptyList(),
+    val env: Map<String, String> = emptyMap()
+)
+
+data class LinkServiceSpec(
+    val id: String,
+    val displayName: String,
+    val descriptionAr: String,
+    val envKey: String,
+    val tokenLabelAr: String,
+    val placeholder: String,
+    val scopes: List<String> = emptyList(),
+    val mcp: LinkMcpTemplate? = null,
+    val noteAr: String = "",
+    val available: Boolean = true
+)
+
+data class LinkConnectionState(
+    val status: LinkStatus = LinkStatus.DISCONNECTED,
+    val account: String = "",
+    val detail: String = "",
+    val mcpEnabled: Boolean = false
+)
+
+object HermesLinksCatalog {
+    val all: List<LinkServiceSpec> = listOf(
+        LinkServiceSpec(
+            id = "github", displayName = "GitHub",
+            descriptionAr = "المستودعات والقضايا وطلبات السحب عبر MCP",
+            envKey = "GITHUB_PERSONAL_ACCESS_TOKEN",
+            tokenLabelAr = "رمز الوصول الشخصي (PAT)",
+            placeholder = "ghp_… أو github_pat_…",
+            scopes = listOf("repo", "read:org"),
+            mcp = LinkMcpTemplate(
+                serverName = "github", command = "github-mcp-server",
+                args = listOf("stdio"),
+                env = mapOf("GITHUB_PERSONAL_ACCESS_TOKEN" to "\${GITHUB_PERSONAL_ACCESS_TOKEN}")
+            ),
+            noteAr = "يُكتب خادم MCP الرسمي github-mcp-server (stdio) في config.yaml؛ يحتاج الثنائي داخل Ubuntu."
+        ),
+        LinkServiceSpec(
+            id = "gitlab", displayName = "GitLab",
+            descriptionAr = "المشاريع والقضايا وطلبات الدمج عبر MCP",
+            envKey = "GITLAB_PERSONAL_ACCESS_TOKEN",
+            tokenLabelAr = "رمز الوصول الشخصي",
+            placeholder = "glpat-…",
+            scopes = listOf("api", "read_repository"),
+            mcp = LinkMcpTemplate(
+                serverName = "gitlab", command = "npx",
+                args = listOf("-y", "@zereight/mcp-gitlab"),
+                env = mapOf("GITLAB_PERSONAL_ACCESS_TOKEN" to "\${GITLAB_PERSONAL_ACCESS_TOKEN}")
+            ),
+            noteAr = "يُكتب خادم @zereight/mcp-gitlab (stdio عبر npx) في config.yaml."
+        ),
+        LinkServiceSpec(
+            id = "notion", displayName = "Notion",
+            descriptionAr = "الصفحات وقواعد البيانات عبر MCP",
+            envKey = "NOTION_TOKEN",
+            tokenLabelAr = "رمز التكامل الداخلي",
+            placeholder = "ntn_… أو secret_…",
+            scopes = listOf("read", "update", "insert"),
+            mcp = LinkMcpTemplate(
+                serverName = "notion", command = "npx",
+                args = listOf("-y", "@notionhq/notion-mcp-server"),
+                env = mapOf("NOTION_TOKEN" to "\${NOTION_TOKEN}")
+            ),
+            noteAr = "يُكتب خادم @notionhq/notion-mcp-server (stdio عبر npx)؛ شارك الصفحات مع التكامل في Notion."
+        ),
+        LinkServiceSpec(
+            id = "slack", displayName = "Slack",
+            descriptionAr = "التحقق من مساحة العمل وحفظ الرمز للوكيل",
+            envKey = "LINK_SLACK_TOKEN",
+            tokenLabelAr = "رمز البوت (xoxb)",
+            placeholder = "xoxb-…",
+            scopes = listOf("channels:read", "chat:write"),
+            mcp = null,
+            noteAr = "ربط بالرمز فقط حالياً: يُتحقق منه ويُحفظ، بلا خادم MCP مدمج بعد. بوابة المراسلة منفصلة في «البوابات»."
+        ),
+        LinkServiceSpec(
+            id = "linear", displayName = "Linear",
+            descriptionAr = "التحقق من الحساب وحفظ مفتاح API للوكيل",
+            envKey = "LINEAR_API_KEY",
+            tokenLabelAr = "مفتاح API",
+            placeholder = "lin_api_…",
+            scopes = listOf("read", "write"),
+            mcp = null,
+            noteAr = "ربط بالمفتاح فقط حالياً: يُتحقق منه ويُحفظ، بلا خادم MCP مدمج بعد."
+        ),
+        LinkServiceSpec(
+            id = "drive", displayName = "Google Drive",
+            descriptionAr = "الملفات والمستندات",
+            envKey = "",
+            tokenLabelAr = "",
+            placeholder = "",
+            scopes = listOf("drive.readonly"),
+            mcp = null,
+            noteAr = "يتطلب تسجيل دخول Google (OAuth) من المتصفح — غير متاح داخل التطبيق بعد، فلا زر ربط وهمي هنا.",
+            available = false
+        )
+    )
+
+    fun byId(id: String): LinkServiceSpec? = all.firstOrNull { it.id == id }
+}
+
 data class PreviewCard(val port: String, val title: String, val url: String)
 
 object HermesToolConfig {
@@ -617,6 +727,31 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var mcpBusy by mutableStateOf(false)
     var mcpError by mutableStateOf<String?>(null)
 
+    val linkStates = mutableStateMapOf<String, LinkConnectionState>().apply {
+        HermesLinksCatalog.all.forEach {
+            put(it.id, LinkConnectionState(
+                status = if (it.available) LinkStatus.DISCONNECTED else LinkStatus.UNAVAILABLE
+            ))
+        }
+    }
+    var linksBusyId by mutableStateOf<String?>(null)
+    var linksError by mutableStateOf<String?>(null)
+    var debugLinksSeeded by mutableStateOf(false)
+        private set
+
+    fun connectedLinksCount(): Int =
+        linkStates.values.count { it.status == LinkStatus.CONNECTED }
+
+    fun seedDebugLinks() { DebugVerification.seedLinks(this) }
+    fun seedDebugLongConversation() { DebugVerification.seedLongConversation(this) }
+
+    internal fun applySeededLinks(states: Map<String, LinkConnectionState>) {
+        debugLinksSeeded = true
+        markDebugSeeded()
+        states.forEach { (id, st) -> linkStates[id] = st }
+        banner = "حالة تجريبية: روابط مزروعة للتحقق البصري"
+    }
+
     var themeMode by mutableStateOf(HermesThemeMode.SYSTEM)
     var rtl by mutableStateOf(true)
     var backgroundAlways by mutableStateOf(Prefs.backgroundAlways(appContext))
@@ -888,7 +1023,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         }
                         sb.append(delta)
                         detectPreview(delta)
-                        updateReply { it.copy(text = sb.toString(), thinkingMs = thoughtMs) }
+                        // بدء نص الرد يعني انتهاء الأدوات: لا دوران بعد الاكتمال.
+                        steps.closeRunningTools()
+                        updateReply { it.copy(text = sb.toString(), steps = steps.toList(), thinkingMs = thoughtMs) }
                     }
                 }
                 if (sb.isEmpty()) {
@@ -1706,6 +1843,257 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     mcpServers[idx] = mcpServers[idx].copy(lastTestOk = ok, lastTestOutput = text.take(220))
                 }
                 banner = if (ok) "اختبار MCP «$name» ناجح." else "فشل اختبار MCP «$name»."
+            }
+        }
+    }
+
+
+    // ---------- الروابط (Links): ربط آمن بالرمز + MCP فعلي ----------
+    // الرمز يعيش فقط في ~/.hermes/.env (600) داخل Ubuntu؛ لا يبقى في حالة
+    // الواجهة ولا يُسجَّل. التحقق يقرأه داخل proot ولا يعيده أبداً.
+
+    private val envHasKeysScript get() = """
+        import base64, json, os, sys
+        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        path = os.path.expanduser(p['env_path'])
+        wanted = p.get('keys', [])
+        present = {k: False for k in wanted}
+        if os.path.exists(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    s = line.strip()
+                    if not s or s.startswith('#') or '=' not in line:
+                        continue
+                    k, v = line.split('=', 1)
+                    k = k.strip()
+                    if k in present and v.strip():
+                        present[k] = True
+        print(json.dumps({'present': present}))
+    """.trimIndent()
+
+    private val verifyLinkScript get() = """
+        import base64, json, os, sys, urllib.request, urllib.error
+        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        path = os.path.expanduser(p['env_path'])
+        service = p['service']
+        env_key = p['env_key']
+        token = ''
+        if os.path.exists(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    if '=' in line and line.split('=', 1)[0].strip() == env_key:
+                        token = line.split('=', 1)[1].strip().strip('"').strip("'")
+        if not token:
+            print(json.dumps({'ok': False, 'account': '', 'detail': 'no-token'}))
+            sys.exit(0)
+        def call(url, headers, data=None):
+            req = urllib.request.Request(url, data=data, headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return json.loads(r.read().decode('utf-8', 'ignore') or '{}')
+        ua = {'User-Agent': 'Hermes-Android', 'Accept': 'application/json'}
+        try:
+            if service == 'github':
+                d = call('https://api.github.com/user', {**ua, 'Authorization': 'Bearer ' + token})
+                account = str(d.get('login') or '')
+            elif service == 'gitlab':
+                d = call('https://gitlab.com/api/v4/user', {**ua, 'PRIVATE-TOKEN': token})
+                account = str(d.get('username') or '')
+            elif service == 'notion':
+                d = call('https://api.notion.com/v1/users/me',
+                         {**ua, 'Authorization': 'Bearer ' + token, 'Notion-Version': '2022-06-28'})
+                account = str(d.get('name') or (d.get('bot') or {}).get('workspace_name') or '')
+            elif service == 'slack':
+                d = call('https://slack.com/api/auth.test',
+                         {**ua, 'Authorization': 'Bearer ' + token}, data=b'')
+                if not d.get('ok'):
+                    print(json.dumps({'ok': False, 'account': '', 'detail': str(d.get('error') or 'slack-error')}))
+                    sys.exit(0)
+                account = str(d.get('user') or d.get('team') or '')
+            elif service == 'linear':
+                body = json.dumps({'query': '{ viewer { id name email } }'}).encode('utf-8')
+                d = call('https://api.linear.app/graphql',
+                         {**ua, 'Authorization': token, 'Content-Type': 'application/json'}, data=body)
+                viewer = ((d.get('data') or {}).get('viewer') or {})
+                account = str(viewer.get('name') or viewer.get('email') or '')
+                if not account:
+                    print(json.dumps({'ok': False, 'account': '', 'detail': 'linear-error'}))
+                    sys.exit(0)
+            else:
+                print(json.dumps({'ok': False, 'account': '', 'detail': 'unavailable'}))
+                sys.exit(0)
+            print(json.dumps({'ok': True, 'account': account, 'detail': ''}))
+        except urllib.error.HTTPError as e:
+            print(json.dumps({'ok': False, 'account': '', 'detail': 'HTTP ' + str(e.code)}))
+        except Exception as e:
+            print(json.dumps({'ok': False, 'account': '', 'detail': type(e).__name__}))
+    """.trimIndent()
+
+    private fun setLinkState(spec: LinkServiceSpec, transform: (LinkConnectionState) -> LinkConnectionState) {
+        val current = linkStates[spec.id] ?: LinkConnectionState()
+        linkStates[spec.id] = transform(current)
+    }
+
+    fun loadLinksStatus() {
+        if (debugLinksSeeded) return
+        if (!installer.isInstalled) {
+            HermesLinksCatalog.all.forEach { spec ->
+                if (spec.available) setLinkState(spec) { it.copy(status = LinkStatus.DISCONNECTED) }
+            }
+            return
+        }
+        val keys = HermesLinksCatalog.all.filter { it.available }.map { it.envKey }
+        scope.launch(Dispatchers.IO) {
+            val presentRes = runPythonJson(
+                envHasKeysScript,
+                JSONObject().put("env_path", "~/.hermes/.env").put("keys", JSONArray(keys))
+            )
+            val cfgRes = runPythonJson(
+                configScript,
+                JSONObject().put("cfg_path", "~/.hermes/config.yaml").put("op", "read_all")
+            )
+            val presentObj = presentRes.getOrNull()?.let {
+                runCatching { JSONObject(it).optJSONObject("present") }.getOrNull()
+            }
+            val mcpNames = mutableSetOf<String>()
+            cfgRes.getOrNull()?.let { raw ->
+                val arr = runCatching { JSONObject(raw).optJSONArray("mcp_servers") }.getOrNull()
+                if (arr != null) for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.optString("name")?.takeIf { n -> n.isNotBlank() }
+                        ?.let { n -> mcpNames.add(n) }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (presentRes.isFailure) {
+                    linksError = presentRes.exceptionOrNull()?.message
+                    return@withContext
+                }
+                linksError = null
+                HermesLinksCatalog.all.forEach { spec ->
+                    if (!spec.available) return@forEach
+                    val has = presentObj?.optBoolean(spec.envKey, false) == true
+                    val mcpOn = spec.mcp != null && spec.mcp.serverName in mcpNames
+                    if (has) {
+                        setLinkState(spec) {
+                            it.copy(status = LinkStatus.CHECKING, mcpEnabled = mcpOn)
+                        }
+                        verifyLink(spec)
+                    } else {
+                        setLinkState(spec) {
+                            LinkConnectionState(LinkStatus.DISCONNECTED, mcpEnabled = mcpOn)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun connectLink(spec: LinkServiceSpec, token: String) {
+        val cleaned = token.replace("\r", "").replace("\n", "").trim()
+        if (!spec.available || cleaned.isEmpty()) return
+        if (!installer.isInstalled) {
+            linksError = "التثبيت لم يكتمل بعد — أكمل تثبيت Ubuntu أولاً."
+            return
+        }
+        linksBusyId = spec.id
+        linksError = null
+        setLinkState(spec) { it.copy(status = LinkStatus.CHECKING, detail = "") }
+        scope.launch(Dispatchers.IO) {
+            val envRes = runPythonJson(
+                envUpsertScript,
+                JSONObject()
+                    .put("env_path", "~/.hermes/.env")
+                    .put("set", JSONObject().put(spec.envKey, cleaned))
+                    .put("remove", JSONArray())
+            )
+            withContext(Dispatchers.Main) {
+                linksBusyId = null
+                if (envRes.isFailure) {
+                    setLinkState(spec) {
+                        it.copy(status = LinkStatus.ERROR, detail = "تعذّر حفظ الرمز")
+                    }
+                    linksError = envRes.exceptionOrNull()?.message
+                    return@withContext
+                }
+                // قالب MCP فعلي عبر نفس مسار حفظ خوادم MCP في الواجهة.
+                spec.mcp?.let { tpl ->
+                    saveMcpServer(
+                        McpServerItem(
+                            name = tpl.serverName, transport = "stdio",
+                            command = tpl.command, args = tpl.args,
+                            env = tpl.env, enabled = true
+                        )
+                    )
+                    setLinkState(spec) { it.copy(mcpEnabled = true) }
+                }
+                banner = "حُفظ رمز ${spec.displayName} بأمان — جارٍ التحقق…"
+                verifyLink(spec)
+            }
+        }
+    }
+
+    fun verifyLink(spec: LinkServiceSpec) {
+        if (!spec.available || debugLinksSeeded) return
+        if (!installer.isInstalled) return
+        setLinkState(spec) { it.copy(status = LinkStatus.CHECKING) }
+        scope.launch(Dispatchers.IO) {
+            val res = runPythonJson(
+                verifyLinkScript,
+                JSONObject()
+                    .put("env_path", "~/.hermes/.env")
+                    .put("service", spec.id)
+                    .put("env_key", spec.envKey)
+            )
+            withContext(Dispatchers.Main) {
+                val obj = res.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
+                if (obj != null && obj.optBoolean("ok", false)) {
+                    setLinkState(spec) {
+                        it.copy(
+                            status = LinkStatus.CONNECTED,
+                            account = obj.optString("account", ""),
+                            detail = ""
+                        )
+                    }
+                } else {
+                    val detail = obj?.optString("detail", "")?.takeIf { d -> d.isNotBlank() }
+                        ?: res.exceptionOrNull()?.message ?: "تعذّر التحقق"
+                    setLinkState(spec) {
+                        it.copy(
+                            status = if (detail == "no-token") LinkStatus.DISCONNECTED else LinkStatus.ERROR,
+                            account = "",
+                            detail = if (detail == "no-token") "" else detail
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun disconnectLink(spec: LinkServiceSpec) {
+        if (!spec.available) return
+        if (debugLinksSeeded) {
+            setLinkState(spec) { LinkConnectionState(LinkStatus.DISCONNECTED) }
+            return
+        }
+        if (!installer.isInstalled) return
+        linksBusyId = spec.id
+        linksError = null
+        scope.launch(Dispatchers.IO) {
+            val envRes = runPythonJson(
+                envUpsertScript,
+                JSONObject()
+                    .put("env_path", "~/.hermes/.env")
+                    .put("set", JSONObject())
+                    .put("remove", JSONArray(listOf(spec.envKey)))
+            )
+            withContext(Dispatchers.Main) {
+                linksBusyId = null
+                if (envRes.isSuccess) {
+                    spec.mcp?.let { deleteMcpServer(it.serverName) }
+                    setLinkState(spec) { LinkConnectionState(LinkStatus.DISCONNECTED) }
+                    banner = "فُصل ${spec.displayName} وحُذف رمزه وخادم MCP الخاص به."
+                } else {
+                    linksError = envRes.exceptionOrNull()?.message
+                }
             }
         }
     }

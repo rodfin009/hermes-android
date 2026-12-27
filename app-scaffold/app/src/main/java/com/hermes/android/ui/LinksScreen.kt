@@ -1,0 +1,392 @@
+package com.hermes.android.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+private fun linkIcon(id: String): Int = when (id) {
+    "github" -> HermesIcons.Git
+    "gitlab" -> HermesIcons.Workflow
+    "notion" -> HermesIcons.FileRead
+    "slack" -> HermesIcons.Chat
+    "linear" -> HermesIcons.Tasks
+    "drive" -> HermesIcons.Folder
+    else -> HermesIcons.Providers
+}
+
+/** شارة حالة بنقطة + تسمية، بلغة لونية واحدة مع بقية التطبيق. */
+@Composable
+private fun LinkStatusBadge(status: LinkStatus) {
+    val success = MaterialTheme.semanticColors.success
+    val warning = MaterialTheme.semanticColors.warning
+    val error = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val (label, color) = when (status) {
+        LinkStatus.CONNECTED -> "متصل" to success
+        LinkStatus.CHECKING -> "جارٍ التحقق…" to warning
+        LinkStatus.ERROR -> "خطأ في الربط" to error
+        LinkStatus.UNAVAILABLE -> "غير متاح بعد" to muted
+        LinkStatus.DISCONNECTED -> "غير متصل" to muted
+    }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = color.copy(alpha = 0.13f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.32f))
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScopeChip(label: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LinksScreen(state: HermesUiState) {
+    var connecting by remember { mutableStateOf<LinkServiceSpec?>(null) }
+    var pendingDisconnect by remember { mutableStateOf<LinkServiceSpec?>(null) }
+
+    LaunchedEffect(Unit) { state.loadLinksStatus() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(HermesSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
+    ) {
+        PlainSection("الخدمات المرتبطة") {
+            Text(
+                "اربط حساباتك برمز وصول من الواجهة؛ يُحفظ الرمز محلياً في ~/.hermes/.env بصلاحية 600، " +
+                    "وتُفعَّل أدوات MCP الفعلية حيث تتوفر.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            state.linksError?.let { err ->
+                Text(
+                    err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            HermesLinksCatalog.all.forEach { spec ->
+                val link = state.linkStates[spec.id] ?: LinkConnectionState(
+                    status = if (spec.available) LinkStatus.DISCONNECTED else LinkStatus.UNAVAILABLE
+                )
+                val busy = state.linksBusyId == spec.id || link.status == LinkStatus.CHECKING
+                Surface(
+                    shape = RoundedCornerShape(HermesRadius.xl),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        if (link.status == LinkStatus.CONNECTED)
+                            MaterialTheme.semanticColors.success.copy(alpha = 0.40f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        Modifier.padding(HermesSpacing.card),
+                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                        ) {
+                            RowIconBox(linkIcon(spec.id), spec.displayName)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        spec.displayName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (link.status == LinkStatus.CONNECTED) {
+                                        SuccessCheck(
+                                            contentDescription = "متصل",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    spec.descriptionAr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            LinkStatusBadge(link.status)
+                        }
+
+                        if (link.account.isNotBlank()) {
+                            Text(
+                                "الحساب: ${link.account}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (link.status == LinkStatus.ERROR && link.detail.isNotBlank()) {
+                            Text(
+                                "تعذّر التحقق (${link.detail}) — تحقق من الرمز وصلاحياته ثم أعد المحاولة.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        if (spec.scopes.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                spec.scopes.forEach { ScopeChip(it) }
+                                if (spec.mcp != null) {
+                                    GatewayBadge(
+                                        if (link.mcpEnabled) "MCP مفعّل" else "MCP عند الربط",
+                                        active = link.mcpEnabled
+                                    )
+                                }
+                            }
+                        }
+                        if (spec.noteAr.isNotBlank()) {
+                            Text(
+                                spec.noteAr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        when {
+                            !spec.available -> {
+                                // بلا زر وهمي: OAuth غير متاح داخل التطبيق بعد.
+                            }
+                            link.status == LinkStatus.CONNECTED -> {
+                                Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                                    IconOutlinedButton(
+                                        HermesIcons.Refresh, "إعادة التحقق",
+                                        Modifier.weight(1f), enabled = !busy
+                                    ) { state.verifyLink(spec) }
+                                    IconOutlinedButton(
+                                        HermesIcons.Close, "فصل",
+                                        Modifier.weight(1f), enabled = !busy
+                                    ) { pendingDisconnect = spec }
+                                }
+                            }
+                            busy -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Text(
+                                        "جارٍ التحقق من ${spec.displayName}…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            else -> {
+                                PrimaryAction(
+                                    if (link.status == LinkStatus.ERROR) "إعادة ربط ${spec.displayName}"
+                                    else "ربط ${spec.displayName}",
+                                    Modifier.fillMaxWidth()
+                                ) { connecting = spec }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(HermesSpacing.sm))
+    }
+
+    connecting?.let { spec ->
+        LinkTokenDialog(
+            spec = spec,
+            onDismiss = { connecting = null },
+            onSubmit = { token ->
+                connecting = null
+                state.connectLink(spec, token)
+            }
+        )
+    }
+
+    pendingDisconnect?.let { spec ->
+        ConfirmDialog(
+            title = "فصل ${spec.displayName}؟",
+            text = "سيُحذف الرمز من ~/.hermes/.env" +
+                (if (spec.mcp != null) " ويُحذف خادم MCP «${spec.mcp.serverName}» من config.yaml." else "."),
+            confirmLabel = "فصل",
+            onConfirm = {
+                state.disconnectLink(spec)
+                pendingDisconnect = null
+            },
+            onDismiss = { pendingDisconnect = null }
+        )
+    }
+}
+
+@Composable
+private fun LinkTokenDialog(
+    spec: LinkServiceSpec,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    var token by remember(spec.id) { mutableStateOf("") }
+    var visible by remember(spec.id) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(HermesRadius.xl),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text("ربط ${spec.displayName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                Text(
+                    "الصق ${spec.tokenLabelAr}. يُحفظ فقط في ~/.hermes/.env بصلاحية 600 " +
+                        "داخل Ubuntu، ولا يبقى في الواجهة بعد الإرسال.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    label = { Text(spec.tokenLabelAr) },
+                    placeholder = { Text(spec.placeholder, style = MaterialTheme.typography.bodySmall) },
+                    singleLine = true,
+                    visualTransformation = if (visible) VisualTransformation.None
+                    else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { visible = !visible },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (visible) "إخفاء الرمز" else "إظهار الرمز"
+                            }
+                        ) {
+                            HermesIcon(
+                                if (visible) HermesIcons.EyeOff else HermesIcons.Eye,
+                                null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (spec.scopes.isNotEmpty()) {
+                    Text(
+                        "الصلاحيات المقترحة: ${spec.scopes.joinToString("، ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = token.isNotBlank(),
+                onClick = {
+                    val submitted = token
+                    token = ""
+                    onSubmit(submitted)
+                },
+                modifier = Modifier.heightIn(min = 44.dp)
+            ) { Text("ربط والتحقق") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { token = ""; onDismiss() },
+                modifier = Modifier.heightIn(min = 44.dp)
+            ) { Text("إلغاء") }
+        }
+    )
+}
