@@ -22,6 +22,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
@@ -400,13 +401,14 @@ private fun WelcomeEmpty(
         MaterialTheme.colorScheme.secondary,
         MaterialTheme.colorScheme.primary
     )
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
-            Modifier.align(Alignment.Center).fillMaxWidth()
+            Modifier.fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Spacer(Modifier.height(maxHeight * 0.16f))
             Appear { WelcomeLogo() }
             Spacer(Modifier.height(16.dp))
             Appear(60) {
@@ -443,6 +445,7 @@ private fun WelcomeEmpty(
                     }
                 }
             }
+            Spacer(Modifier.height(maxHeight * 0.18f))
         }
     }
 }
@@ -458,11 +461,17 @@ private fun SuggestionCell(
         onClick = { onPick(s) },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        shadowElevation = rememberPressElevation(interaction, rest = 1.dp, pressed = 4.dp),
-        modifier = modifier.height(44.dp).pressScale(interaction)
+        shadowElevation = rememberPressElevation(interaction, rest = 3.dp, pressed = 8.dp),
+        modifier = modifier.height(52.dp).pressScale(interaction)
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(tint.copy(alpha = 0.55f), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                ),
+                RoundedCornerShape(16.dp)
+            )
             .semantics { contentDescription = s; role = Role.Button }
     ) {
         Row(
@@ -498,7 +507,8 @@ private fun WelcomeLogo() {
                     ),
                     radius = size.minDimension / 2f, center = center
                 )
-            }
+            },
+            contentAlignment = Alignment.Center
         ) {
             HermesMark(size = 64.dp)
         }

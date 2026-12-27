@@ -114,7 +114,6 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        SimpleScreenTitle("المهام")
 
         PlainSection("المهام المجدولة") {
             if (state.cronTasks.isEmpty()) {
@@ -302,7 +301,6 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        SimpleScreenTitle("المهارات والذاكرة")
 
         PlainSection("المهارات") {
             SearchField(
@@ -479,7 +477,6 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        SimpleScreenTitle("بوابات مراسلة")
 
         PlainSection("حالة Gateway") {
             Row(

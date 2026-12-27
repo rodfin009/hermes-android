@@ -73,6 +73,7 @@ object HermesIcons {
     @DrawableRes val History: Int = LucideR.drawable.lucide_ic_history
     @DrawableRes val Notifications: Int = LucideR.drawable.lucide_ic_bell
     @DrawableRes val Globe: Int = LucideR.drawable.lucide_ic_globe
+    @DrawableRes val Layers: Int = LucideR.drawable.lucide_ic_layers
     @DrawableRes val Collapse: Int = LucideR.drawable.lucide_ic_chevron_up
     @DrawableRes val Expand: Int = LucideR.drawable.lucide_ic_chevron_down
     @DrawableRes val ChevronLeft: Int = LucideR.drawable.lucide_ic_chevron_left

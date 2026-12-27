@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -82,14 +81,14 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
- * Press feedback: soft spring scale (0.965) instead of a stiff tween —
+ * Press feedback: soft spring scale (0.94) instead of a stiff tween —
  * the tile "breathes" under the finger rather than snapping.
  */
 @Composable
 fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
+        targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f), label = "pressScale"
     )
     return this.graphicsLayer(scaleX = scale, scaleY = scale)
@@ -112,7 +111,7 @@ fun rememberPressElevation(
 /**
  * App backdrop: a subtle vertical gradient over the flat background plus two
  * soft radial glows (primary top-start, tertiary bottom-end). Never loud —
- * alpha stays under 0.09 so text contrast is untouched.
+ * visible gradient, alpha up to 0.16 so text contrast is untouched.
  */
 @Composable
 fun Modifier.hermesBackdrop(): Modifier {
@@ -124,14 +123,14 @@ fun Modifier.hermesBackdrop(): Modifier {
             brush = Brush.verticalGradient(
                 listOf(
                     c.background,
-                    c.surfaceContainerLow.copy(alpha = 0.55f),
+                    c.surfaceContainerLow.copy(alpha = 0.85f),
                     c.background
                 )
             )
         )
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(glowA.copy(alpha = 0.085f), Color.Transparent),
+                listOf(glowA.copy(alpha = 0.16f), Color.Transparent),
                 center = Offset(size.width * 0.14f, 0f),
                 radius = size.width * 0.95f
             ),
@@ -140,7 +139,7 @@ fun Modifier.hermesBackdrop(): Modifier {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(glowB.copy(alpha = 0.06f), Color.Transparent),
+                listOf(glowB.copy(alpha = 0.12f), Color.Transparent),
                 center = Offset(size.width * 0.92f, size.height),
                 radius = size.width * 0.85f
             ),
@@ -200,9 +199,8 @@ fun HermesIconButton(
 }
 
 /**
- * Back button clamped to 40–44dp so it can never outweigh the 40dp menu icon
- * above it (defect round-7/5), even if a caller passes a larger size.
- * Transparent container by default — same visual weight as the header menu.
+ * Back button fixed at 40dp so it can never outweigh the 40dp menu icon
+ * above it (defect round-7/5). Transparent container by default.
  */
 @Composable
 fun BackIconButton(
@@ -215,10 +213,7 @@ fun BackIconButton(
     HermesIconButton(
         icon = if (rtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
         contentDescription = "رجوع", onClick = onClick,
-        modifier = modifier.sizeIn(
-            minWidth = 40.dp, minHeight = 40.dp,
-            maxWidth = 44.dp, maxHeight = 44.dp
-        ),
+        modifier = modifier.size(40.dp),
         containerColor = containerColor, contentColor = contentColor
     )
 }

@@ -182,11 +182,7 @@ private fun ProvidersList(
             BackIconButton(onClick = onBack)
             Spacer(Modifier.width(HermesSpacing.sm))
             Column(Modifier.weight(1f)) {
-                Text(
-                    "المزوّدون والنماذج",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+                // العنوان في ترويسة التطبيق — هنا العدد فقط، بلا تكرار.
                 Text(
                     "${hermesProviders.size - 1} مزوّداً + Custom",
                     style = MaterialTheme.typography.bodySmall,

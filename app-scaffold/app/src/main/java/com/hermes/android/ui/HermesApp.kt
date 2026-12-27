@@ -75,8 +75,8 @@ fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.SKILLS -> HermesIcons.Skills
     HermesRoute.MORE -> HermesIcons.System
     HermesRoute.SETTINGS -> HermesIcons.Settings
-    // القابس العام استُبدل بالكرة الأرضية: مزوّدون سحابيون بنقاط نهاية API — معنى واضح.
-    HermesRoute.PROVIDERS -> HermesIcons.Globe
+    // أيقونة الطبقات للمزوّدين والنماذج — لا قابس عام.
+    HermesRoute.PROVIDERS -> HermesIcons.Layers
     HermesRoute.GATEWAYS -> HermesIcons.Gateways
     HermesRoute.TERMINAL -> HermesIcons.Terminal
 }
@@ -252,7 +252,8 @@ fun HermesApp() {
                             LocalLayoutDirection provides contentDirection
                         ) {
                             Scaffold(
-                                containerColor = MaterialTheme.colorScheme.background,
+                                modifier = Modifier.hermesBackdrop(),
+                                containerColor = Color.Transparent,
                                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                                 topBar = {
                                     HermesHeader(
@@ -267,7 +268,6 @@ fun HermesApp() {
                                     Modifier
                                         .fillMaxSize()
                                         .padding(padding)
-                                        .hermesBackdrop()
                                 ) {
                                     Banner(state.banner) { state.banner = null }
                                     AnimatedContent(

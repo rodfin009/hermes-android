@@ -516,64 +516,30 @@ fun ChatOptionsSheet(
                 OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.weight(1f), onOpenSkills)
                 OptionAction(HermesIcons.System, "حالة النظام", Modifier.weight(1f), onOpenSystem)
             }
-            Spacer(Modifier.height(HermesSpacing.md))
-            // سطر Gateway المدمج: نقطة + تسمية + إجراء، بلا تكرار في الدرج.
-            Surface(
-                shape = RoundedCornerShape(HermesRadius.md),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.xs)
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatusDot(state.gatewayState)
-                    Spacer(Modifier.width(HermesSpacing.sm))
-                    Text(
-                        "Gateway · ${state.gatewayState.label}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    val running = state.gatewayState == RunState.RUNNING || state.gatewayState == RunState.STARTING
-                    TextButton(
-                        onClick = { state.toggleGateway() },
-                        modifier = Modifier.heightIn(min = 36.dp).semantics {
-                            contentDescription = if (running) "إيقاف Gateway" else "تشغيل Gateway"
-                        }
-                    ) {
-                        Text(
-                            if (running) "إيقاف" else "تشغيل",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (running) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
             Spacer(Modifier.height(HermesSpacing.xxl))
         }
     }
 }
 
-/** بلاطة إجراء بظل ناعم يرتفع عند الضغط + نبضة مقياس — لا مربعات بدائية. */
+/** صف إجراء نحيف بظل ناعم يرتفع عند الضغط + نبضة مقياس. */
 @Composable
 private fun OptionAction(icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick, shape = RoundedCornerShape(HermesRadius.lg),
+        onClick = onClick, shape = RoundedCornerShape(HermesRadius.md),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        shadowElevation = rememberPressElevation(interaction, rest = 1.dp, pressed = 5.dp),
+        shadowElevation = rememberPressElevation(interaction, rest = 2.dp, pressed = 6.dp),
         interactionSource = interaction,
-        modifier = modifier.heightIn(min = 72.dp).pressScale(interaction)
+        modifier = modifier.heightIn(min = 48.dp).pressScale(interaction)
             .semantics { contentDescription = label; role = Role.Button }
     ) {
-        Column(Modifier.padding(HermesSpacing.md), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-            HermesIcon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Row(
+            Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+        ) {
+            HermesIcon(icon, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

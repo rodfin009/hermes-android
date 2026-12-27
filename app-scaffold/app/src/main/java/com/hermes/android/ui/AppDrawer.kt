@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -198,9 +200,9 @@ private fun messageCountLabel(n: Int): String = when {
 }
 
 /**
- * الدرج المثبّت (عيب الجولة 7/4): هوية + محادثة جديدة + تنقّل + جلسات،
- * ثم تذييل مفيد مثبّت أسفل الدرج (حالة Gateway + النموذج الحالي) يلغي
- * الفراغ الميت، وسطر Placeholder واحد عند عدم وجود جلسات بعد.
+ * الدرج المثبّت (عيب الجولة 7/4): هوية + محادثة جديدة + تنقّل + جلسات أخيرة
+ * ظاهرة دائماً (وسطر Placeholder واحد عند عدم وجود جلسات بعد).
+ * بلا أي تذييل أسفل الدرج: لا حالة Gateway ولا اسم نموذج (رفض صريح من رياض).
  */
 @Composable
 fun AppDrawerContent(
@@ -258,90 +260,62 @@ fun AppDrawerContent(
                 }
             }
             Spacer(Modifier.height(HermesSpacing.md))
-            Column(
+            BoxWithConstraints(
                 Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    .padding(horizontal = HermesSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                DrawerSectionTitle("الأقسام")
-                MAIN_ENTRIES.map(::spec).forEach { entry ->
-                    DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
-                }
-                Spacer(Modifier.height(HermesSpacing.sm))
-                DrawerSectionTitle("الضبط والأدوات")
-                TOOL_ENTRIES.map(::spec).forEach { entry ->
-                    DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
-                }
-                if (recentSessions.isNotEmpty()) {
-                    Spacer(Modifier.height(HermesSpacing.sm))
-                    DrawerSectionTitle("الجلسات الأخيرة")
-                    recentSessions.take(6).forEach { session ->
-                        RecentSessionRow(
-                            session = session,
-                            isCurrent = session.id == currentSessionId,
-                            onOpen = {
-                                if (state.chatBusy) {
-                                    state.banner = "أوقف الرد الحالي قبل فتح جلسة أخرى."
-                                } else if (ChatSessions.restore(context, state, session.id)) {
-                                    onNavigate(HermesRoute.CHAT)
-                                } else {
-                                    state.banner = "تعذّر فتح هذه الجلسة."
-                                }
-                            }
-                        )
-                    }
-                } else {
-                    // سطر واحد يملأ فراغ الجلسات قبل وجودها — بلا بطاقة ضخمة.
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(start = HermesSpacing.md, top = HermesSpacing.sm, bottom = HermesSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-                    ) {
-                        HermesIcon(
-                            HermesIcons.History, null, modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
-                        Text(
-                            "تُحفظ جلساتك هنا بعد أول محادثة.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(HermesSpacing.md))
-            }
-            // تذييل مثبّت: حالة Gateway + النموذج الحالي — يلغي النصف الميت أسفل الدرج.
-            Surface(
-                shape = RoundedCornerShape(HermesRadius.lg),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm)
+                    .padding(horizontal = HermesSpacing.md)
             ) {
                 Column(
-                    Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                    Modifier.heightIn(min = maxHeight),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-                    ) {
-                        StatusDot(state.gatewayState)
-                        Text(
-                            "Gateway · ${state.gatewayState.label}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
+                    DrawerSectionTitle("الجلسات الأخيرة")
+                    if (recentSessions.isNotEmpty()) {
+                        recentSessions.take(6).forEach { session ->
+                            RecentSessionRow(
+                                session = session,
+                                isCurrent = session.id == currentSessionId,
+                                onOpen = {
+                                    if (state.chatBusy) {
+                                        state.banner = "أوقف الرد الحالي قبل فتح جلسة أخرى."
+                                    } else if (ChatSessions.restore(context, state, session.id)) {
+                                        onNavigate(HermesRoute.CHAT)
+                                    } else {
+                                        state.banner = "تعذّر فتح هذه الجلسة."
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        // سطر واحد يملأ فراغ الجلسات قبل وجودها — بلا بطاقة ضخمة.
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(start = HermesSpacing.md, top = HermesSpacing.sm, bottom = HermesSpacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                        ) {
+                            HermesIcon(
+                                HermesIcons.History, null, modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
+                            Text(
+                                "تُحفظ جلساتك هنا بعد أول محادثة.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
+                        }
                     }
-                    val modelShort = state.modelName.substringAfterLast('/').ifBlank { "لا نموذج محدداً" }
-                    Text(
-                        modelShort,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(Modifier.height(HermesSpacing.sm))
+                    DrawerSectionTitle("الأقسام")
+                    MAIN_ENTRIES.map(::spec).forEach { entry ->
+                        DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
+                    }
+                    Spacer(Modifier.height(HermesSpacing.sm))
+                    DrawerSectionTitle("الضبط والأدوات")
+                    TOOL_ENTRIES.map(::spec).forEach { entry ->
+                        DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(HermesSpacing.md))
                 }
             }
         }

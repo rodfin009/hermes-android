@@ -50,7 +50,7 @@ object ReasoningCatalog {
 
     /** احتياطي فقط — المصدر الأساسي هو [ReasoningBridge.resolveSpec]. */
     fun specFor(model: String): ReasoningSpec {
-        val m = model.lowercase().trim()
+        val m = model.lowercase().trim().substringAfterLast('/')
         if (m.isBlank()) return ReasoningSpec.None
         fun has(vararg s: String) = s.any { m.contains(it) }
         return when {
@@ -154,9 +154,10 @@ object ReasoningBridge {
         withContext(Dispatchers.IO) {
             if (level.isBlank()) return@withContext false
             val runner = ProotRunner(context)
+            val effort = when (level) { "on" -> "medium"; "off" -> "none"; else -> level }
             val ok = runCatching {
                 runner.runShellCapture(
-                    "hermes config set reasoning_effort ${q(level)} 2>&1 | tail -2"
+                    "hermes config set agent.reasoning_effort ${q(effort)} 2>&1 | tail -2"
                 ).exitCode == 0
             }.getOrDefault(false)
             // احتياطي طبقتنا: لا يعدّل مصدر Hermes.
