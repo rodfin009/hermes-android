@@ -245,6 +245,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         reasoningError = null
     }
     fun seedDebugDiscovery() { DebugVerification.seedModelDiscoveryBanner(this) }
+    fun seedDebugMemorySaved() { DebugVerification.seedMemorySaved(this) }
+    internal fun applySeededMemorySaved(mem: String, usr: String) {
+        memoryText = mem; userText = usr
+        memoryBaselineText = mem; memoryBaselineUser = usr
+        memorySaving = false; memorySaved = true; memoryError = null
+        banner = "حالة تجريبية: الذاكرة محفوظة"
+    }
 
     var debugModelsSeeded by mutableStateOf(false)
         private set

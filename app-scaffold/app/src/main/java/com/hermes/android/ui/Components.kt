@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -447,12 +448,19 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
     ) {
         val shown = message ?: lastMessage
         if (shown != null) {
+            val c = MaterialTheme.colorScheme
+            val light = c.background.luminance() > 0.5f
+            val info = MaterialTheme.semanticColors.info
+            val container = if (light) info.copy(alpha = 0.10f).compositeOver(c.surface)
+                else c.secondaryContainer
+            val content = if (light) c.onSurface else c.onSecondaryContainer
+            val accent = if (light) info else c.secondary
             Card(
                 Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
                 shape = RoundedCornerShape(HermesRadius.lg),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                colors = CardDefaults.cardColors(containerColor = container),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
             ) {
                 Row(
                     Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.xs, top = HermesSpacing.xs, bottom = HermesSpacing.xs),
@@ -462,12 +470,12 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                     HermesIcon(
                         HermesIcons.Info, "تنبيه",
                         modifier = Modifier.size(HermesIconSize.compact),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        tint = accent
                     )
-                    Text(shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text(shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = content)
                     HermesIconButton(
                         HermesIcons.Close, "إغلاق التنبيه", onDismiss,
-                        containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        containerColor = Color.Transparent, contentColor = content
                     )
                 }
             }

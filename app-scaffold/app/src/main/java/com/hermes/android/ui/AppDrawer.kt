@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -270,9 +269,7 @@ fun AppDrawerContent(
             ) {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                        .heightIn(min = maxHeight),
-                    // Top flow: no SpaceBetween middle void; remaining space
-                    // stays quietly below the last group.
+                        .height(maxHeight),
                     verticalArrangement = Arrangement.Top
                 ) {
                   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -318,6 +315,7 @@ fun AppDrawerContent(
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
                   }
+                  Spacer(Modifier.weight(1f))
                   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     HorizontalDivider(
                         Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),

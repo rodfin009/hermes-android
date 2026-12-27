@@ -219,6 +219,29 @@ if [ "$STREAM_OK" != "1" ]; then
 fi
 echo "SEEDED STREAMING VERIFIED"
 
+# ---- 15: seeded memory-saved feedback (debug intent extra; UI proof only) ----
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugMemorySaved true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc
+sleep 2
+if ! tap "المهارات" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "المهارات" exact || tap "المهارات" contains
+fi
+sleep 2
+shot 15-memory-saved
+if ! grep -q "تم حفظ الذاكرة" shots/15-memory-saved.xml; then
+  echo "ERROR: seeded memory-saved feedback absent in 15-memory-saved.xml"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "SEEDED MEMORY SAVED VERIFIED"
+
 FAIL=0
 assert_xml_grep() {
   if ! grep -q -- "$2" "shots/$1"; then

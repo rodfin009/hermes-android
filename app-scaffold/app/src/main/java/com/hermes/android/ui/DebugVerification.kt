@@ -151,4 +151,10 @@ object DebugVerification {
     fun seedModelDiscoveryBanner(state: HermesUiState) {
         state.banner = "اكتشاف النماذج التجريبي: 41 مزوّداً + Custom (بدون مفتاح)"
     }
+
+    fun seedMemorySaved(state: HermesUiState) {
+        state.applySeededMemorySaved(
+            mem = "ملاحظة تجريبية: الوكيل يتذكر سياق المشروع.",
+            usr = "تفضيل تجريبي: العربية، إجابات مختصرة.")
+    }
 }

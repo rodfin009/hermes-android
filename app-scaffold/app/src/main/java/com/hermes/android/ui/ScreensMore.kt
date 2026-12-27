@@ -2,7 +2,6 @@ package com.hermes.android.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -43,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -116,30 +113,19 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(horizontal = HermesSpacing.screen)
             .padding(top = HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
-        ) {
             PlainSection("المهام المجدولة") {
                 if (state.cronTasks.isEmpty()) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .height(LocalConfiguration.current.screenHeightDp.dp * 0.24f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        EmptyState(
-                            HermesIcons.Tasks,
-                            "لا مهام مجدولة",
-                            "أضف أول مهمة أدناه."
-                        )
-                    }
+                    EmptyState(
+                        HermesIcons.Tasks,
+                        "لا مهام مجدولة",
+                        "أضف أول مهمة أدناه."
+                    )
                 }
 
                 state.cronTasks.forEach { task ->
@@ -179,7 +165,6 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                     }
                 }
             }
-        }
 
         PlainSection("الوكلاء الفرعيون") {
                 Row(
@@ -335,7 +320,7 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(HermesSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.xl)
     ) {
 
         Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
@@ -346,29 +331,17 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 clearDescription = "مسح بحث المهارات"
             )
             when {
-                state.skills.isEmpty() -> Box(
-                    Modifier.fillMaxWidth()
-                        .height(LocalConfiguration.current.screenHeightDp.dp * 0.16f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    EmptyState(
-                        HermesIcons.Skills,
-                        "لا مهارات بعد",
-                        "يضيفها الوكيل تلقائياً أثناء عمله، أو ثبّتها من المتجر بالأسفل."
-                    )
-                }
-                filtered.isEmpty() -> Box(
-                    Modifier.fillMaxWidth()
-                        .height(LocalConfiguration.current.screenHeightDp.dp * 0.16f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    EmptyState(
-                        HermesIcons.Skills,
-                        "لا نتائج لـ«$query»",
-                        "جرّب كلمة أخرى أو امسح البحث.",
-                        "مسح البحث"
-                    ) { query = "" }
-                }
+                state.skills.isEmpty() -> EmptyState(
+                    HermesIcons.Skills,
+                    "لا مهارات بعد",
+                    "يضيفها الوكيل تلقائياً أثناء عمله، أو ثبّتها من المتجر بالأسفل."
+                )
+                filtered.isEmpty() -> EmptyState(
+                    HermesIcons.Skills,
+                    "لا نتائج لـ«$query»",
+                    "جرّب كلمة أخرى أو امسح البحث.",
+                    "مسح البحث"
+                ) { query = "" }
             }
             filtered.forEach { skill ->
                 IconToggleRow(
@@ -424,7 +397,7 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 state.memorySaving -> "جارٍ حفظ الذاكرة…"
                 state.memoryError != null -> "فشل الحفظ: ${state.memoryError}"
                 state.memoryDirty -> "توجد تغييرات غير محفوظة."
-                state.memorySaved -> "تم حفظ الذاكرة."
+                state.memorySaved -> "✓ تم حفظ الذاكرة."
                 else -> null
             }
             val saveLabel = when {
@@ -442,9 +415,11 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                         state.memoryError != null -> MaterialTheme.colorScheme.error
                         state.memorySaving -> MaterialTheme.colorScheme.onSurfaceVariant
                         state.memoryDirty -> MaterialTheme.colorScheme.primary
+                        state.memorySaved -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     modifier = Modifier.padding(start = HermesSpacing.sm)
+                        .semantics { contentDescription = memoryStatus }
                 )
             }
         }
@@ -502,7 +477,7 @@ private fun MemoryField(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(HermesRadius.md),
             textStyle = MaterialTheme.typography.bodyMedium,
-            minLines = 1,
+            minLines = 3,
             maxLines = 6
         )
     }

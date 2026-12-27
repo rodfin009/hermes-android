@@ -143,6 +143,11 @@ fun HermesApp() {
             state.seedDebugStreaming()
             state.seedDebugReasoning("medium")
         }
+        if (intent?.getBooleanExtra("hermes_seed_memory_saved", false) == true ||
+            intent?.getBooleanExtra("seedDebugMemorySaved", false) == true
+        ) {
+            state.seedDebugMemorySaved()
+        }
     }
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
     var backStack by rememberSaveable(

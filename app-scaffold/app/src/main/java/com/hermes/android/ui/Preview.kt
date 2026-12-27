@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -668,7 +667,7 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
 
             if (errorMessage != null) {
                 val glow = MaterialTheme.colorScheme.primary
-                Box(
+                Column(
                     Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
@@ -681,14 +680,12 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                                 )
                             )
                         }
-                        .padding(horizontal = HermesSpacing.lg),
-                    contentAlignment = Alignment.Center
+                        .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Spacer(Modifier.weight(1f))
                     Column(
-                        Modifier
-                            .widthIn(max = 320.dp)
-                            .fillMaxWidth()
-                            .offset(y = (-24).dp),
+                        Modifier.widthIn(max = 320.dp).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
                     ) {
@@ -720,6 +717,12 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Column(
+                        Modifier.widthIn(max = 320.dp).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                    ) {
                         PrimaryAction("إعادة المحاولة", Modifier.fillMaxWidth()) {
                             errorMessage = null
                             webView?.loadUrl(url)

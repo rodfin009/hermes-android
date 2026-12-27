@@ -265,7 +265,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                 query = ""
                             },
                             shape = RoundedCornerShape(HermesRadius.md),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = p.displayName; role = Role.Button }
                         ) {
                             Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -273,7 +273,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                 Spacer(Modifier.width(HermesSpacing.md))
                                 Text(
                                     p.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text(p.auth.labelAr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -317,8 +317,8 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                         Surface(
                             onClick = { state.updateModel(name); onDismiss() },
                             shape = RoundedCornerShape(HermesRadius.md),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
+                            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                            border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)) else null,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "نموذج $name"; role = Role.Button }
                         ) {
                             Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -326,7 +326,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                     Text(
                                         name, style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
                                     Text(

@@ -86,6 +86,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.Key
@@ -465,32 +466,45 @@ private fun WelcomeEmpty(
 @Composable
 private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit) {
     val warning = MaterialTheme.semanticColors.warning
+    val onWarning = if (warning.luminance() > 0.35f) Color(0xFF0B0D14) else Color.White
     Surface(
-        shape = RoundedCornerShape(HermesRadius.md),
+        shape = RoundedCornerShape(999.dp),
         color = warning.copy(alpha = 0.12f),
         border = BorderStroke(1.dp, warning.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth().semantics {
+        modifier = Modifier.semantics {
             contentDescription = "مفتاح API مطلوب للمزوّد $providerName"
         }
     ) {
         Row(
-            Modifier.padding(start = HermesSpacing.md, end = HermesSpacing.xs, top = 2.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.padding(start = HermesSpacing.md, end = HermesSpacing.xs, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
         ) {
             HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(16.dp), tint = warning)
-            Spacer(Modifier.width(HermesSpacing.sm))
             Text(
                 "مفتاح API مطلوب",
                 style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            TextButton(
+            Surface(
                 onClick = onOpenProviders,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.heightIn(min = 36.dp)
-            ) { Text("إضافة", style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+                shape = RoundedCornerShape(999.dp),
+                color = warning,
+                contentColor = onWarning,
+                modifier = Modifier.heightIn(min = 32.dp).semantics {
+                    contentDescription = "إضافة مفتاح API"; role = Role.Button
+                }
+            ) {
+                Text(
+                    "إضافة",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = onWarning, maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
         }
     }
 }
@@ -650,8 +664,8 @@ private fun SendStopButton(busy: Boolean, canSend: Boolean, onSend: () -> Unit, 
             SendButtonState.STOP -> FilledIconButton(
                 onClick = { onStop?.invoke() }, modifier = Modifier.size(40.dp), shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             ) { HermesIcon(HermesIcons.Stop, "إيقاف الرد", modifier = Modifier.size(17.dp)) }
             SendButtonState.LOADING -> FilledIconButton(
@@ -685,16 +699,22 @@ private fun SpinningIcon(icon: Int, contentDescription: String?, modifier: Modif
 
 @Composable
 private fun UserBubble(msg: ChatMessage) {
+    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val bubbleColor = if (light) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHigh
+    val bubbleContent = if (light) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurface
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMax = maxWidth * 0.85f
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                color = bubbleColor,
+                contentColor = bubbleContent,
                 border = BorderStroke(
                     1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                    if (light) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
                 ),
                 modifier = Modifier.widthIn(max = bubbleMax)
             ) {
@@ -702,7 +722,7 @@ private fun UserBubble(msg: ChatMessage) {
                     Text(
                         msg.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = bubbleContent
                     )
                 }
             }
