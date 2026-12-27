@@ -60,11 +60,16 @@ tap() { python3 /tmp/tap.py "$1" "${2:-exact}"; }
 shot() { dismiss_anr; ensure_app; dismiss_anr; sleep 2; dump_ui "$1"; adb exec-out screencap -p > "shots/$1.png"; echo "SHOT $1 $(stat -c%s "shots/$1.png" 2>/dev/null)"; }
 back() { adb shell input keyevent 4; sleep 2; }
 dismiss_anr() {
-  # Pixel Launcher ANR dialog on the emulator blocks every tap; tap "Wait".
-  if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -q "isn't responding"; then
-    echo "DISMISSING ANR DIALOG"
-    adb shell input tap 320 1390; sleep 3
-  fi
+  # Pixel Launcher ANR dialog blocks every tap; "Wait" re-shows it, so tap
+  # "Close app" (bounds [70,1170][1010,1296] on Pixel 6) to kill the launcher.
+  for _ in 1 2 3; do
+    if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -q "isn't responding"; then
+      echo "DISMISSING ANR DIALOG (Close app)"
+      adb shell input tap 540 1233; sleep 3
+    else
+      break
+    fi
+  done
 }
 ensure_app() {
   if ! adb shell dumpsys window windows 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
@@ -75,6 +80,9 @@ ensure_app() {
 dump_ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "shots/$1.xml" 2>/dev/null; }
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
+# Pixel Launcher ANRs on this emulator and its dialog covers every screen.
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher 2>/dev/null
+adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 # Seed a representative installed state so first launch does not start the
 # multi-GB Ubuntu install and distort the UI screenshots.
