@@ -99,7 +99,7 @@ object HermesIcons {
     @DrawableRes val Eraser: Int = LucideR.drawable.lucide_ic_eraser
     // أدوات الوكيل: أيقونات دلالية حقيقية + مراقبة الوكلاء
     @DrawableRes val FileRead: Int = LucideR.drawable.lucide_ic_file_text
-    @DrawableRes val FileWrite: Int = LucideR.drawable.lucide_ic_file_plus_2
+    @DrawableRes val FileWrite: Int = LucideR.drawable.lucide_ic_file_plus
     @DrawableRes val FileEdit: Int = LucideR.drawable.lucide_ic_file_pen
     @DrawableRes val FileList: Int = LucideR.drawable.lucide_ic_folder_tree
     @DrawableRes val FileSearch: Int = LucideR.drawable.lucide_ic_file_search
