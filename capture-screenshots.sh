@@ -42,7 +42,7 @@ def find(needle, mode):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 needle, mode = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "exact"
-for _ in range(6):
+for _ in range(3):
     pos = find(needle, mode)
     if pos:
         subprocess.run(["adb", "shell", "input", "tap", str(pos[0]), str(pos[1])])
@@ -57,7 +57,7 @@ sys.exit(1)
 PY
 
 tap() { python3 /tmp/tap.py "$1" "${2:-exact}"; }
-shot() { dismiss_anr; ensure_app; dismiss_anr; sleep 2; dump_ui "$1"; adb exec-out screencap -p > "shots/$1.png"; echo "SHOT $1 $(stat -c%s "shots/$1.png" 2>/dev/null)"; }
+shot() { ensure_app; sleep 1; dump_ui "$1"; adb exec-out screencap -p > "shots/$1.png"; echo "SHOT $1 $(stat -c%s "shots/$1.png" 2>/dev/null)"; }
 back() { adb shell input keyevent 4; sleep 2; }
 dismiss_anr() {
   # Pixel Launcher ANR dialog blocks every tap; "Wait" re-shows it, so tap
@@ -110,6 +110,8 @@ sleep 10
 dismiss_anr
 adb shell pidof $PKG || { echo "APP DIED"; adb logcat -d | tail -200; }
 
+PART="${HERMES_SHOT_PART:-all}"
+if [ "$PART" != "2" ]; then
 shot 01-chat
 
 # Keyboard open over the composer (coordinate tap: placeholder is not in hierarchy)
@@ -223,6 +225,8 @@ if [ "$STREAM_OK" != "1" ]; then
 fi
 echo "SEEDED STREAMING VERIFIED"
 
+fi
+if [ "$PART" = "1" ]; then echo "PART1 DONE"; adb logcat -d > shots/logcat.txt || true; ls -lh shots/; exit 0; fi
 # ---- 15: seeded memory-saved feedback (real disk write + read-back markers) ----
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity --ez seedDebugMemorySaved true
@@ -378,6 +382,7 @@ fi
 echo "SEEDED LONG CONVERSATION SCROLL VERIFIED"
 
 FAIL=0
+if [ "$PART" != "2" ]; then
 assert_xml_grep() {
   if ! grep -q -- "$2" "shots/$1"; then
     echo "ASSERTION FAILED: shots/$1 missing: $2"
@@ -396,6 +401,7 @@ if [ "$FAIL" -ne 0 ]; then
   exit 1
 fi
 echo "SEEDED MODEL SHEET + LIGHT CHAT VERIFIED"
+fi
 
 adb logcat -d > shots/logcat.txt || true
 ls -lh shots/
