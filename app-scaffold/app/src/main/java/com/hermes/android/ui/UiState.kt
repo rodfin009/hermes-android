@@ -1504,7 +1504,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         val spec = HermesGatewayCatalog.byId(platform.id)
         if (enabled && spec != null && spec.fields.any { it.required && it.envKey !in gatewaySavedKeys }) {
-            gatewayError = "أدخل بيانات ${platform.displayName} واحفظها قبل التفعيل."
+            gatewayError = "أدخل بيانات ${platform.name} واحفظها قبل التفعيل."
             return
         }
         val idx = gateways.indexOfFirst { it.id == platform.id }
