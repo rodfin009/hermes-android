@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/ModelPicker.kt =====
 package com.hermes.android.ui
 
 import androidx.compose.foundation.BorderStroke
@@ -54,7 +53,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hermes.android.data.HermesProvider
@@ -64,9 +62,9 @@ import com.hermes.android.data.ProviderAuth
 import com.hermes.android.data.ProviderConfigStore
 
 /**
- * ورقة النموذج: قائمة نماذج المزوّد المحدد فقط، حالة تحميل صريحة أثناء الجلب،
- * حالة فارغة صادقة، تحذير عدم تطابق النموذج مع المزوّد، تحديث يدوي،
- * إدخال يدوي دائم، وقسم إعدادات المزوّد بالأسفل.
+ * ورقة النموذج: اكتشاف تلقائي فعلي لنماذج المزوّد المحدد بالمفتاح المحفوظ
+ * (يُقرأ من .env للترويسة فقط ولا يظهر)، بحث عصري واحد بالأعلى يعمل أيضاً
+ * كإدخال يدوي («استخدام …»)، هوية المزوّد مرة واحدة فقط، بلا زر «تم» يتيم.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -77,43 +75,47 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     fun resolve(): HermesProvider =
         all.firstOrNull { it.displayName == state.provider || it.id == state.provider } ?: all.first()
     var provider by remember { mutableStateOf(resolve()) }
-    var showProviders by remember { mutableStateOf(state.provider.isBlank()) }
+    var providerMode by remember { mutableStateOf(state.provider.isBlank()) }
     var query by remember { mutableStateOf("") }
-    var customModel by remember { mutableStateOf("") }
-    var discovered by remember { mutableStateOf<List<String>>(emptyList()) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var fetching by remember { mutableStateOf(false) }
-    var fetchFailed by remember { mutableStateOf(false) }
+    var fetchError by remember { mutableStateOf<String?>(null) }
     var hasKey by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
     val store = remember { ProviderConfigStore(context) }
-    val canAutoFetch = provider.defaultBaseUrl != null && (!provider.keyRequired || provider.auth == ProviderAuth.LOCAL)
 
     LaunchedEffect(provider.id, refreshTick) {
         hasKey = store.hasSavedKey(provider.envKey)
-        discovered = UiPrefs.discovered(context, provider.id)
-        fetchFailed = false
+        models = UiPrefs.discovered(context, provider.id)
+        fetchError = null
         val base = provider.defaultBaseUrl
-        if (base != null && (!provider.keyRequired || provider.auth == ProviderAuth.LOCAL)) {
+        val needsKey = provider.keyRequired && provider.auth != ProviderAuth.LOCAL
+        if (base != null && (!needsKey || hasKey)) {
             fetching = true
-            runCatching { ModelDiscovery.fetchModels(base, "", provider.headerStyle).getOrThrow() }
+            val key = store.readKey(provider.envKey)
+            ModelDiscovery.fetchModels(base, key, provider.headerStyle)
                 .onSuccess {
-                    val merged = (it + discovered).distinct()
-                    discovered = merged
+                    val merged = (it + models).distinct()
+                    models = merged
                     UiPrefs.putDiscovered(context, provider.id, merged)
                 }
-                .onFailure { fetchFailed = true }
+                .onFailure { e -> if (models.isEmpty()) fetchError = e.message }
             fetching = false
         }
     }
-    val models = remember(discovered, query) {
-        discovered.filter { query.isBlank() || it.contains(query, true) }
+
+    val filteredModels = remember(models, query) {
+        models.filter { query.isBlank() || it.contains(query, true) }
     }
-    val shownProviders = remember(query, showProviders) {
-        if (!showProviders) emptyList()
+    val shownProviders = remember(query, providerMode) {
+        if (!providerMode) emptyList()
         else all.filter { query.isBlank() || it.displayName.contains(query, true) || it.id.contains(query, true) }
     }
+    val trimmedQuery = query.trim()
+    val offerManual = !providerMode && trimmedQuery.isNotEmpty() &&
+        models.none { it.equals(trimmedQuery, true) }
     val spec = ReasoningCatalog.specFor(state.modelName)
-    val mismatch = state.modelName.isNotBlank() && provider.id != state.providerId() && !showProviders
+    val mismatch = state.modelName.isNotBlank() && provider.id != state.providerId() && !providerMode
 
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = sheetState,
@@ -126,40 +128,47 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
         }
     ) {
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight(0.9f)
+            Modifier.fillMaxWidth().fillMaxHeight(0.88f)
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
         ) {
+            // هوية المزوّد مرة واحدة: شعار + اسم + حالة المفتاح + تغيير + تحديث.
             Row(
-                Modifier.fillMaxWidth().padding(top = HermesSpacing.md, bottom = HermesSpacing.sm),
+                Modifier.fillMaxWidth().padding(top = HermesSpacing.xs, bottom = HermesSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("اختيار النموذج", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                HermesIconButton(HermesIcons.Close, "إغلاق", onDismiss, containerColor = Color.Transparent)
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = HermesSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
-            ) {
-                ProviderLogo(provider.id, provider.displayName, size = 36.dp)
+                ProviderLogo(provider.id, provider.displayName, size = 34.dp)
+                Spacer(Modifier.width(HermesSpacing.md))
                 Column(Modifier.weight(1f)) {
-                    Text(provider.displayName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (providerMode) "اختر مزوّداً" else provider.displayName,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         when {
+                            providerMode -> "${all.size - 1} مزوّداً + Custom"
                             hasKey -> "مفتاح API محفوظ"
                             provider.auth == ProviderAuth.LOCAL -> "مزوّد محلي"
                             else -> provider.auth.labelAr
                         },
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (fetching) LoadingRow("جلب النماذج…")
-                else if (canAutoFetch) HermesIconButton(
-                    HermesIcons.Refresh, "تحديث قائمة النماذج",
-                    onClick = { refreshTick++ }, containerColor = Color.Transparent
-                )
+                if (!providerMode && provider.defaultBaseUrl != null) {
+                    HermesIconButton(
+                        HermesIcons.Refresh, "تحديث قائمة النماذج",
+                        onClick = { refreshTick++ }, containerColor = Color.Transparent
+                    )
+                }
+                TextButton(
+                    onClick = { providerMode = !providerMode; query = "" },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) { Text(if (providerMode) "إلغاء" else "تغيير") }
+                HermesIconButton(HermesIcons.Close, "إغلاق", onDismiss, containerColor = Color.Transparent)
             }
+            // بحث واحد عصري بالأعلى — وفي وضع النماذج يعمل كإدخال يدوي أيضاً.
             Surface(
                 shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth()
@@ -169,7 +178,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     Spacer(Modifier.width(HermesSpacing.sm))
                     Box(Modifier.weight(1f)) {
                         if (query.isEmpty()) Text(
-                            if (showProviders) "ابحث عن مزوّد…" else "ابحث في نماذج ${provider.displayName}…",
+                            if (providerMode) "ابحث عن مزوّد…" else "ابحث أو اكتب اسم نموذج…",
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
@@ -177,7 +186,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                             value = query, onValueChange = { query = it }, singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "بحث في الورقة" }
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "بحث في النماذج أو إدخال اسم نموذج" }
                         )
                     }
                     if (query.isNotEmpty()) HermesIconButton(HermesIcons.Close, "مسح البحث", onClick = { query = "" }, containerColor = Color.Transparent)
@@ -195,14 +204,14 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                         HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.semanticColors.warning)
                         Spacer(Modifier.width(HermesSpacing.sm))
                         Text(
-                            "النموذج الحالي «${state.modelName}» من مزوّد آخر — اختر نموذجاً من ${provider.displayName} أو أعد المزوّد السابق.",
+                            "النموذج الحالي «${state.modelName}» من مزوّد آخر.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
             }
-            if (showProviders) {
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
+                if (providerMode) {
                     if (shownProviders.isEmpty()) {
                         item {
                             Text(
@@ -218,7 +227,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                             onClick = {
                                 provider = p
                                 state.updateProvider(p.displayName)
-                                showProviders = false
+                                providerMode = false
                                 query = ""
                             },
                             shape = RoundedCornerShape(HermesRadius.md),
@@ -241,45 +250,34 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                             }
                         }
                     }
-                }
-            } else if (fetching && discovered.isEmpty()) {
-                // حالة تحميل صريحة في المتن — لا منطقة فارغة صامتة.
-                Column(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    ProviderLogo(provider.id, provider.displayName, size = 56.dp)
-                    Spacer(Modifier.height(HermesSpacing.md))
-                    LoadingRow("جلب نماذج ${provider.displayName}…")
-                }
-            } else if (!fetching && discovered.isEmpty()) {
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = HermesSpacing.lg),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    ProviderLogo(provider.id, provider.displayName, size = 56.dp)
-                    Spacer(Modifier.height(HermesSpacing.md))
-                    Text("لا نماذج محفوظة لـ${provider.displayName} بعد", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(HermesSpacing.xs))
-                    Text(
-                        when {
-                            fetchFailed -> "تعذّر جلب النماذج من ${provider.defaultBaseUrl ?: "المزوّد"}. تحقق أن الخادم يعمل، أو اكتب اسم النموذج يدوياً بالأسفل."
-                            provider.keyRequired && !hasKey -> "أدخل مفتاح API ثم اكتشف النماذج من إعدادات المزوّد، أو اكتب اسم النموذج يدوياً بالأسفل."
-                            else -> "اكتشف النماذج من إعدادات المزوّد، أو اكتب اسم النموذج يدوياً بالأسفل."
-                        },
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(HermesSpacing.md))
-                    Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                        if (fetchFailed && canAutoFetch) SecondaryAction("إعادة المحاولة") { refreshTick++ }
-                        SecondaryAction("إعدادات المزوّد") { onOpenProviders() }
+                } else {
+                    if (offerManual) {
+                        item(key = "manual-entry") {
+                            Surface(
+                                onClick = { state.updateModel(trimmedQuery); onDismiss() },
+                                shape = RoundedCornerShape(HermesRadius.md),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics {
+                                    contentDescription = "استخدام $trimmedQuery كنموذج"; role = Role.Button
+                                }
+                            ) {
+                                Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                                    HermesIcon(HermesIcons.Add, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary)
+                                    Spacer(Modifier.width(HermesSpacing.md))
+                                    Text(
+                                        "استخدام «$trimmedQuery» كنموذج",
+                                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-            } else {
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
-                    items(models, key = { it }) { name ->
+                    if (fetching) {
+                        item(key = "loading") { LoadingRow("جلب نماذج ${provider.displayName}…") }
+                    }
+                    items(filteredModels, key = { it }) { name ->
                         val selected = name == state.modelName
                         val s = ReasoningCatalog.specFor(name)
                         Surface(
@@ -287,11 +285,9 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                             shape = RoundedCornerShape(HermesRadius.md),
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                             border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { contentDescription = "نموذج $name"; role = Role.Button }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { contentDescription = "نموذج $name"; role = Role.Button }
                         ) {
                             Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                                ProviderLogo(provider.id, provider.displayName, size = 32.dp)
-                                Spacer(Modifier.width(HermesSpacing.md))
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         name, style = MaterialTheme.typography.bodyLarge,
@@ -305,7 +301,8 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                             ReasoningSpec.Toggle -> "تفكير: تشغيل/إيقاف"
                                             is ReasoningSpec.Levels -> "تفكير: " + s.values.joinToString(" / ") { ReasoningCatalog.labelOf(it) }
                                         },
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -313,37 +310,36 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                             }
                         }
                     }
-                    if (models.isEmpty() && !fetching) item {
-                        Text(
-                            "لا نتائج لـ«$query» — اكتب اسم النموذج يدوياً بالأسفل.",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = HermesSpacing.md)
-                        )
+                    if (!fetching && filteredModels.isEmpty() && !offerManual) {
+                        item(key = "empty") {
+                            Column(Modifier.fillMaxWidth().padding(vertical = HermesSpacing.lg)) {
+                                Text(
+                                    when {
+                                        provider.keyRequired && !hasKey -> "أضف مفتاح API لهذا المزوّد لتُجلب نماذجه تلقائياً."
+                                        fetchError != null -> fetchError ?: ""
+                                        provider.defaultBaseUrl == null -> "اكتب اسم النموذج في البحث بالأعلى ثم اضغط «استخدام»."
+                                        else -> "لا نماذج محفوظة بعد — اكتب اسم النموذج بالأعلى أو حدّث القائمة."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(HermesSpacing.sm))
+                                Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                                    if (provider.keyRequired && !hasKey) {
+                                        SecondaryAction("إضافة مفتاح API") { onOpenProviders() }
+                                    } else if (provider.defaultBaseUrl != null) {
+                                        SecondaryAction("إعادة المحاولة") { refreshTick++ }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(HermesRadius.md), color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.weight(1f)
-                ) {
-                    Box(Modifier.padding(horizontal = HermesSpacing.md, vertical = 14.dp)) {
-                        if (customModel.isEmpty()) Text("اسم نموذج يدوي…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        BasicTextField(
-                            value = customModel, onValueChange = { customModel = it }, singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "اسم نموذج مخصص" }
-                        )
-                    }
-                }
-                Spacer(Modifier.width(HermesSpacing.sm))
-                SecondaryAction("استخدام", enabled = customModel.isNotBlank()) {
-                    val m = customModel.trim()
-                    if (m.isNotEmpty()) { state.updateModel(m); customModel = ""; onDismiss() }
-                }
-            }
-            if (spec != ReasoningSpec.None && !showProviders) {
+            if (spec != ReasoningSpec.None && !providerMode) {
+                Spacer(Modifier.height(HermesSpacing.sm))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(HermesSpacing.sm))
                 Text("مستوى التفكير", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(HermesSpacing.xs))
                 FlowRow(
@@ -365,34 +361,14 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                 enabled = true, selected = selected,
                                 borderColor = MaterialTheme.colorScheme.outlineVariant, selectedBorderColor = Color.Transparent
                             ),
-                            modifier = Modifier.heightIn(min = HermesIconSize.touchTarget)
+                            modifier = Modifier.heightIn(min = 40.dp)
                         )
                     }
                 }
-                Spacer(Modifier.height(HermesSpacing.sm))
+                Spacer(Modifier.height(HermesSpacing.lg))
+            } else {
+                Spacer(Modifier.height(HermesSpacing.lg))
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().padding(vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                ProviderLogo(provider.id, provider.displayName, size = 28.dp)
-                Spacer(Modifier.width(HermesSpacing.sm))
-                Column(Modifier.weight(1f)) {
-                    Text("المزوّد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(provider.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                TextButton(onClick = { showProviders = !showProviders; query = "" }) {
-                    Text(if (showProviders) "إغلاق القائمة" else "تغيير المزوّد")
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(bottom = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onOpenProviders) {
-                    HermesIcon(HermesIcons.Key, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(HermesSpacing.xs))
-                    Text("مفاتيح API وإعدادات المزوّد")
-                }
-                Spacer(Modifier.weight(1f))
-                PrimaryAction("تم", onClick = onDismiss)
-            }
-            Spacer(Modifier.height(HermesSpacing.sm))
         }
     }
 }
@@ -525,7 +501,7 @@ private fun OptionAction(icon: Int, label: String, modifier: Modifier = Modifier
         modifier = modifier.heightIn(min = 72.dp).semantics { contentDescription = label; role = Role.Button }
     ) {
         Column(Modifier.padding(HermesSpacing.md), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-            HermesIconTile(icon, null, size = 36.dp, iconSize = 18.dp, active = true)
+            HermesIcon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

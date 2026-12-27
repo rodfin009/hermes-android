@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/Settings.kt =====
 package com.hermes.android.ui
 
 import android.Manifest
@@ -8,6 +7,13 @@ import android.os.Build
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +26,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,8 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -47,10 +52,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -84,30 +91,31 @@ fun SettingsScreen(
             .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.md),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.lg)
     ) {
-        ScreenTitle("الإعدادات", "المزوّدون والأدوات والمظهر — كل شيء من الواجهة")
-        StatusCard(state)
+        ScreenTitle("الإعدادات", "المظهر والتشغيل والأذونات والتحديثات.")
         OnboardingCard()
         SectionCard("المظهر") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-                AppearanceBlock(
-                    "وضع الثيم",
-                    listOf("فاتح" to HermesThemeMode.LIGHT, "داكن" to HermesThemeMode.DARK, "النظام" to HermesThemeMode.SYSTEM),
-                    state.themeMode
-                ) { mode ->
-                    applyThemeMode(mode)
-                    when (mode) {
-                        HermesThemeMode.LIGHT -> onDirection(VisualDirection.PAPER_DAY)
-                        HermesThemeMode.DARK -> if (direction == VisualDirection.PAPER_DAY) onDirection(VisualDirection.NIGHT_INK)
-                        HermesThemeMode.SYSTEM -> Unit
-                    }
+                // متحكم واحد يدمج وضع الثيم والاتجاه البصري — لا ثلاثة متداخلات.
+                val themes = listOf(
+                    Triple("حبر الليل", HermesThemeMode.DARK, VisualDirection.NIGHT_INK),
+                    Triple("ورق النهار", HermesThemeMode.LIGHT, VisualDirection.PAPER_DAY),
+                    Triple("فوسفور", HermesThemeMode.DARK, VisualDirection.PHOSPHOR),
+                    Triple("حسب النظام", HermesThemeMode.SYSTEM, VisualDirection.NIGHT_INK)
+                )
+                val selectedIndex = when {
+                    state.themeMode == HermesThemeMode.SYSTEM -> 3
+                    direction == VisualDirection.PAPER_DAY -> 1
+                    direction == VisualDirection.PHOSPHOR -> 2
+                    else -> 0
                 }
-                AppearanceBlock("الاتجاه البصري", VisualDirection.entries.map { it.labelAr to it }, direction) { picked ->
-                    onDirection(picked)
-                    applyThemeMode(if (picked == VisualDirection.PAPER_DAY) HermesThemeMode.LIGHT else HermesThemeMode.DARK)
+                Text("السمة", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AppearanceBlock("السمة", themes.mapIndexed { i, t -> t.first to i }, selectedIndex, hideLabel = true) { i ->
+                    val (_, mode, dir) = themes[i]
+                    applyThemeMode(mode)
+                    onDirection(dir)
                 }
                 Text(
-                    "الافتراضي داكن «حبر الليل». «ورق النهار» فاتح دائماً و«فوسفور» داكن دائماً، " +
-                        "ومع وضع النظام يتبع «حبر الليل» نظام الجهاز. يُحفظ اختيارك بعد إعادة التشغيل.",
+                    "الافتراضي «حبر الليل» الداكن. «حسب النظام» يتبدّل مع نظام الجهاز. يُحفظ اختيارك.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
@@ -120,26 +128,26 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
                 SettingsNavCard(
                     HermesIcons.Providers, "المزوّدون والنماذج",
-                    "${hermesProviders.size} مزوّداً — مفاتيح API واكتشاف النماذج"
+                    "${hermesProviders.size - 1} مزوّداً + Custom — مفاتيح API واكتشاف النماذج"
                 ) { go(HermesRoute.PROVIDERS) }
-                SettingsNavCard(HermesIcons.Skills, "المهارات والذاكرة", "مهارات الوكيل وجلسات الذاكرة") { go(HermesRoute.SKILLS) }
+                SettingsNavCard(HermesIcons.Skills, "المهارات والذاكرة", "مهارات الوكيل وما يتذكره عنك") { go(HermesRoute.SKILLS) }
                 SettingsNavCard(HermesIcons.Gateways, "بوابات المراسلة", "Telegram · Discord · MCP والمزيد") { go(HermesRoute.GATEWAYS) }
             }
         }
-        SectionCard("متقدم", "خيارات للمستخدم الخبير — لا حاجة لها للاستخدام اليومي") {
+        SectionCard("متقدم") {
             SettingsNavCard(
                 HermesIcons.Terminal, "الطرفية",
-                "فتح جلسة bash داخل Ubuntu — الوكيل يملك طرفيته دائماً"
+                "جلسة bash داخل Ubuntu للمستخدم الخبير"
             ) { go(HermesRoute.TERMINAL) }
         }
         SectionCard("التشغيل بالخلفية") {
             Column {
-                ToggleRow("خدمة دائمة", "Foreground Service بإشعار ثابت", state.backgroundAlways) { state.updateBackgroundAlways(it) }
+                ToggleRow("خدمة دائمة", "إشعار ثابت أثناء العمل في الخلفية", state.backgroundAlways) { state.updateBackgroundAlways(it) }
                 ToggleRow("WakeLock", "إبقاء المعالج مستيقظاً أثناء المهام", state.wakeLock) { state.updateWakeLock(it) }
                 ToggleRow("بدء عند إقلاع الهاتف", "بعد فتح القفل", state.bootStart) { state.updateBootStart(it) }
                 ToggleRow(
                     "إشعارات المهام",
-                    "اكتمال المهام وCron والتثبيت وطلبات الموافقة — إشعار الخدمة الثابت يبقى دائماً",
+                    "اكتمال المهام والتثبيت وطلبات الموافقة",
                     state.taskNotifications
                 ) { enabled ->
                     state.updateTaskNotifications(enabled)
@@ -147,7 +155,7 @@ fun SettingsScreen(
                     else context.getSystemService(NotificationManager::class.java)
                         .deleteNotificationChannel(HermesForegroundService.CHANNEL_TASKS)
                 }
-                ToggleRow("اتجاه عربي RTL", "قلب اتجاه الواجهة كاملة فوراً — يُحفظ بعد إعادة التشغيل", state.rtl) {
+                ToggleRow("اتجاه عربي RTL", "قلب اتجاه الواجهة كاملة فوراً", state.rtl) {
                     Prefs.setRtl(context, it); state.rtl = it
                 }
             }
@@ -160,16 +168,16 @@ fun SettingsScreen(
                 if (!state.batteryExempt) SecondaryAction("طلب استثناء البطارية", Modifier.fillMaxWidth()) { state.requestBatteryExemption() }
                 ToggleRow(
                     "مشاركة تخزين الهاتف مع Ubuntu",
-                    "غير مفعّلة بعد — مشاريعك محفوظة في /root/projects داخل Ubuntu",
+                    "غير مفعّلة بعد — مشاريعك محفوظة داخل Ubuntu",
                     state.storageShared, enabled = false
                 ) { }
                 Text(
                     state.storageText.ifEmpty { "حجم Ubuntu وHermes يظهر هنا بعد التثبيت." },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                SecondaryAction("نسخ احتياطي ~/.hermes", Modifier.fillMaxWidth()) { state.backup() }
+                SecondaryAction("نسخ احتياطي لبيانات Hermes", Modifier.fillMaxWidth()) { state.backup() }
                 Text(
-                    "تُحفظ النسخة داخل Ubuntu في /root/projects — انسخها للطرفية أو فعّل مشاركة التخزين لاحقاً للوصول إليها من تطبيقات الهاتف.",
+                    "تُحفظ النسخة داخل Ubuntu في /root/projects — انسخها عبر الطرفية للوصول إليها من تطبيقات الهاتف.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -193,7 +201,7 @@ fun SettingsScreen(
         SectionCard("أمان وإيقاف طارئ") {
             SecondaryAction("إيقاف طارئ لكل شيء", Modifier.fillMaxWidth()) { state.emergencyStop() }
             Text(
-                "يوقف المحادثة وGateway والمعاينة والطرفية والخدمة، ويمنع إعادة التشغيل التلقائي حتى تضغط «تشغيل» بنفسك.",
+                "يوقف المحادثة وGateway والمعاينة والطرفية والخدمة، ولا يعود شيء للعمل حتى تضغط «تشغيل» بنفسك.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -212,17 +220,45 @@ fun SettingsScreen(
     }
 }
 
+/** البدء السريع مطوي افتراضياً — شرح لمرة واحدة لا جدار نص دائم. */
 @Composable
 private fun OnboardingCard() {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(200), label = "onboardChevron")
     SectionCard("البدء السريع") {
-        Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-            OnboardingStep("1", "أول تشغيل يثبّت Ubuntu وHermes تلقائياً داخل التطبيق — تابع التقدم في الأعلى وفي الإشعارات، ولا تحذف التطبيق أثناء التثبيت.")
-            OnboardingStep("2", "من زر النموذج أعلى الشاشة اختر نموذجاً من مزوّدك. وللتفعيل الكامل أدخل مفتاح API من «المزوّدون والنماذج».")
-            OnboardingStep("3", "اسأل من «المحادثة» وسيعمل الوكيل بأدواته داخل Ubuntu. مشاريع الويب تظهر كبطاقة معاينة، والمهام المجدولة تعمل في الخلفية وتُعلمك عند اكتمالها.")
-            Text(
-                "لعمل موثوق بالخلفية: امنح إذن الإشعارات واستثناء البطارية من قسم «الأذونات والتخزين» بالأسفل.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Column {
+            Row(
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+                    .clip(RoundedCornerShape(HermesRadius.md))
+                    .clickable { expanded = !expanded }
+                    .semantics { contentDescription = if (expanded) "طي البدء السريع" else "عرض البدء السريع"; role = Role.Button },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "ثلاث خطوات للتهيئة الأولى",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)
+                )
+                HermesIcon(
+                    HermesIcons.Expand, null,
+                    modifier = Modifier.size(18.dp).rotate(chevron),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                    OnboardingStep("1", "أول تشغيل يثبّت Ubuntu وHermes تلقائياً — تابع التقدم في «حالة النظام» وفي الإشعارات.")
+                    OnboardingStep("2", "من زر النموذج أعلى الشاشة اختر مزوّدك ونموذجك؛ النماذج تُجلب تلقائياً بعد إدخال مفتاح API.")
+                    OnboardingStep("3", "اسأل من «المحادثة» وسيعمل الوكيل بأدواته. مشاريع الويب تظهر كبطاقة معاينة، والمهام المجدولة تُعلمك عند اكتمالها.")
+                    Text(
+                        "لعمل موثوق بالخلفية: امنح إذن الإشعارات واستثناء البطارية من قسم «الأذونات والتخزين».",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }
@@ -262,44 +298,23 @@ private fun NotificationGrantButton(state: HermesUiState) {
             else openSystemSettings()
         }
         Text(
-            "بدون الإذن لن تصلك تنبيهات اكتمال المهام والتثبيت وطلبات الموافقة أثناء عمل Hermes بالخلفية.",
+            "بدون الإذن لن تصلك تنبيهات اكتمال المهام والتثبيت أثناء عمل Hermes بالخلفية.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
 
-@Composable
-private fun StatusCard(state: HermesUiState) {
-    Card(
-        shape = RoundedCornerShape(HermesRadius.xxl),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-    ) {
-        Column(Modifier.fillMaxWidth().padding(HermesSpacing.card), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HermesIconTile(
-                    HermesIcons.Server, null, size = 40.dp, iconSize = 20.dp,
-                    active = state.gatewayState == RunState.RUNNING, glow = state.gatewayState == RunState.RUNNING
-                )
-                Spacer(Modifier.width(HermesSpacing.sm))
-                Text("Gateway", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                StatusChip(state.gatewayState)
-            }
-            Text(
-                "Hermes Android ${state.appVersionText} · Ubuntu/PRoot",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-/** FlowRow بدل Row الثابت — لا فيض أفقي على شاشات 320dp. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> AppearanceBlock(label: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> AppearanceBlock(
+    label: String,
+    options: List<Pair<String, T>>,
+    selected: T,
+    hideLabel: Boolean = false,
+    onSelect: (T) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!hideLabel) Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
@@ -318,8 +333,10 @@ private fun <T> AppearanceBlock(label: String, options: List<Pair<String, T>>, s
                     ),
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true, selected = isSelected,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant, selectedBorderColor = Color.Transparent
-                    )
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                        selectedBorderColor = Color.Transparent
+                    ),
+                    modifier = Modifier.heightIn(min = 44.dp)
                 )
             }
         }
@@ -334,7 +351,7 @@ private fun SettingsNavCard(icon: Int, title: String, subtitle: String, onClick:
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).semantics { contentDescription = "$title — $subtitle"; role = Role.Button }
     ) {
         Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-            HermesIconTile(icon, null, size = 40.dp, iconSize = 20.dp, active = true)
+            HermesIcon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(HermesSpacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)

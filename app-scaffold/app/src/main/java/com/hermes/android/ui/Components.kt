@@ -1,14 +1,13 @@
-// ===== app/src/main/java/com/hermes/android/ui/Components.kt =====
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -245,7 +244,6 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
     }
 }
 
-/** بطاقة إجراء سريع — التوهّج اختياري (كان دائماً فيسبّب ضجيجاً بصرياً). */
 @Composable
 fun QuickAction(
     @DrawableRes icon: Int, title: String, subtitle: String,
@@ -260,14 +258,13 @@ fun QuickAction(
         border = softBorder(), interactionSource = interaction, onClick = onClick
     ) {
         Column(Modifier.padding(HermesSpacing.lg), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-            HermesIconTile(icon, null, size = 48.dp, iconSize = 24.dp, gradient = true, glow = glow)
+            HermesIconTile(icon, null, size = 44.dp, iconSize = 22.dp, active = true, glow = glow)
             Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** صف تبديل بsemantics صحيحة: الصف كله مفتاح، والمفتاح البصري بلا مستمع مزدوج. */
 @Composable
 fun ToggleRow(
     title: String, subtitle: String? = null, checked: Boolean,
@@ -330,28 +327,27 @@ fun ChipRow(options: List<String>, selected: String, onSelect: (String) -> Unit)
     }
 }
 
+/** حالة فارغة مدمجة — لا بطاقة عملاقة تأكل نصف الشاشة. */
 @Composable
 fun EmptyState(
     @DrawableRes icon: Int, title: String, subtitle: String,
     actionLabel: String? = null, onAction: (() -> Unit)? = null
 ) {
-    Column(
-        Modifier.fillMaxWidth().appear().padding(vertical = HermesSpacing.xxl, horizontal = HermesSpacing.lg),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+    Row(
+        Modifier.fillMaxWidth().appear()
+            .clip(RoundedCornerShape(HermesRadius.lg))
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f))
+            .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
     ) {
-        HermesIconTile(icon, null, size = 72.dp, iconSize = 32.dp, gradient = true, glow = true)
-        Spacer(Modifier.height(HermesSpacing.xs))
-        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        HermesIcon(icon, null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(HermesSpacing.xs))
-            OutlinedButton(
-                onClick = onAction,
-                modifier = Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget),
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = HermesSpacing.xl, vertical = HermesSpacing.sm)
-            ) { Text(actionLabel) }
+            TextButton(onClick = onAction, modifier = Modifier.defaultMinSize(minHeight = 44.dp)) { Text(actionLabel) }
         }
     }
 }
@@ -424,22 +420,28 @@ fun ScreenTitle(title: String, subtitle: String) {
     }
 }
 
-/** زر رئيسي بتدرّج الهوية — نص أبيض دائماً، وحالة تعطيل مرئية صادقة. */
+/** زر رئيسي: نص أبيض على تدرّج الهوية؛ التعطيل رمادي مقروء لا غسيل شفاف. */
 @Composable
 fun PrimaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick, enabled = enabled,
         modifier = modifier.pressScale(interaction).clip(CircleShape)
-            .background(hermesAccentBrush()).alpha(if (enabled) 1f else 0.5f),
-        shape = CircleShape, color = Color.Transparent,
-        contentColor = Color.White, interactionSource = interaction
+            .then(if (enabled) Modifier.background(hermesAccentBrush()) else Modifier),
+        shape = CircleShape,
+        color = if (enabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        interactionSource = interaction
     ) {
         Box(
             Modifier.defaultMinSize(minHeight = 52.dp).padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),
             contentAlignment = Alignment.Center
         ) {
-            Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, textAlign = TextAlign.Center)
+            Text(
+                text, style = MaterialTheme.typography.labelLarge,
+                color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -449,8 +451,9 @@ fun SecondaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolea
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick, enabled = enabled,
-        modifier = modifier.pressScale(interaction).alpha(if (enabled) 1f else 0.5f),
-        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.pressScale(interaction).alpha(if (enabled) 1f else 0.55f),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = softBorder(), interactionSource = interaction
     ) {
@@ -463,7 +466,6 @@ fun SecondaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolea
     }
 }
 
-/** حوار تأكيد موحّد للإجراءات الهدّامة أو فقدان التعديلات. */
 @Composable
 fun ConfirmDialog(
     title: String,

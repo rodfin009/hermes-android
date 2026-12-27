@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/HermesApp.kt =====
 package com.hermes.android.ui
 
 import android.content.Context
@@ -6,10 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,9 +12,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,12 +20,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
@@ -55,10 +46,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -81,7 +70,7 @@ enum class HermesRoute { CHAT, PREVIEW, TASKS, SKILLS, MORE, SETTINGS, PROVIDERS
 fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.CHAT -> HermesIcons.Chat; HermesRoute.PREVIEW -> HermesIcons.Preview
     HermesRoute.TASKS -> HermesIcons.Tasks; HermesRoute.SKILLS -> HermesIcons.Skills
-    HermesRoute.MORE -> HermesIcons.More; HermesRoute.SETTINGS -> HermesIcons.Settings
+    HermesRoute.MORE -> HermesIcons.System; HermesRoute.SETTINGS -> HermesIcons.Settings
     HermesRoute.PROVIDERS -> HermesIcons.Providers; HermesRoute.GATEWAYS -> HermesIcons.Gateways
     HermesRoute.TERMINAL -> HermesIcons.Terminal
 }
@@ -179,7 +168,7 @@ fun HermesApp() {
                                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                                 topBar = {
                                     HermesHeader(
-                                        state, direction,
+                                        state,
                                         onMenu = { scope.launch { drawerState.open() } },
                                         onIdentity = { navigate(HermesRoute.MORE) },
                                         onModel = { modelSheetOpen = true }
@@ -192,14 +181,14 @@ fun HermesApp() {
                                     Modifier.fillMaxSize().padding(padding).drawBehind {
                                         drawCircle(
                                             brush = Brush.radialGradient(
-                                                listOf(glowA.copy(alpha = 0.07f), Color.Transparent),
+                                                listOf(glowA.copy(alpha = 0.06f), Color.Transparent),
                                                 center = Offset(size.width * 0.15f, 0f), radius = size.width * 0.9f
                                             ),
                                             radius = size.width * 0.9f, center = Offset(size.width * 0.15f, 0f)
                                         )
                                         drawCircle(
                                             brush = Brush.radialGradient(
-                                                listOf(glowB.copy(alpha = 0.05f), Color.Transparent),
+                                                listOf(glowB.copy(alpha = 0.04f), Color.Transparent),
                                                 center = Offset(size.width * 0.9f, size.height), radius = size.width * 0.8f
                                             ),
                                             radius = size.width * 0.8f, center = Offset(size.width * 0.9f, size.height)
@@ -286,13 +275,13 @@ fun HermesApp() {
 }
 
 /**
- * ترويسة بسطر واحد لكل الشاشات: قائمة + هوية/حالة + نموذج + مفتاح Gateway.
- * كانت سطرين (~100dp) فتأكل مساحة المحادثة، والشاشات الفرعية تضيف عنوانها الخاص.
- * كل هدف لمس ≥ 48dp، والاسم الطويل يُقتطع بأمان على 320dp.
+ * ترويسة من ثلاث مناطق فقط: قائمة + شريحة نموذج واسعة مقروءة + نقطة حالة.
+ * لا روبوت، لا اسم «Hermes» مقصوص، لا زر Gateway غامض دائم
+ * (تشغيل/إيقاف Gateway في الدرج وحالة النظام — مكان واحد واضح).
  */
 @Composable
 private fun HermesHeader(
-    state: HermesUiState, direction: VisualDirection,
+    state: HermesUiState,
     onMenu: () -> Unit, onIdentity: () -> Unit, onModel: () -> Unit
 ) {
     val statusText = when {
@@ -303,118 +292,60 @@ private fun HermesHeader(
         state.gatewayState == RunState.NOT_INSTALLED -> "غير مثبّت بعد"
         else -> "Gateway متوقف"
     }
+    val shortModel = state.modelName.substringAfterLast('/')
     Row(
         Modifier.fillMaxWidth().statusBarsPadding()
             .padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         HermesIconButton(HermesIcons.Menu, "القائمة الجانبية", onMenu)
-        Spacer(Modifier.width(HermesSpacing.xs))
-        Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(HermesRadius.lg))
-                .clickable(onClick = onIdentity)
-                .defaultMinSize(minHeight = HermesIconSize.touchTarget)
-                .padding(horizontal = HermesSpacing.xs, vertical = HermesSpacing.xs)
-                .semantics {
-                    contentDescription = "Hermes، $statusText — اضغط لفتح حالة النظام"; role = Role.Button
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (state.chatBusy) {
-                    val pulse = rememberInfiniteTransition(label = "identityPulse")
-                    val ps by pulse.animateFloat(
-                        1f, 1.45f, infiniteRepeatable(tween(HermesMotion.IDENTITY_PULSE_MS), RepeatMode.Restart), label = "ps"
-                    )
-                    val pa by pulse.animateFloat(
-                        0.45f, 0f, infiniteRepeatable(tween(HermesMotion.IDENTITY_PULSE_MS), RepeatMode.Restart), label = "pa"
-                    )
-                    Box(Modifier.size(36.dp).scale(ps).alpha(pa).clip(CircleShape).background(direction.halo))
-                }
-                HermesIconTile(HermesIcons.Bot, null, size = 34.dp, iconSize = 18.dp, gradient = true, glow = state.chatBusy)
-                Box(
-                    Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(13.dp)
-                        .clip(CircleShape).background(MaterialTheme.colorScheme.background),
-                    contentAlignment = Alignment.Center
-                ) {
-                    StatusDot(if (state.chatBusy) RunState.STARTING else state.gatewayState)
-                }
-            }
-            Spacer(Modifier.width(HermesSpacing.sm))
-            Column(Modifier.weight(1f)) {
-                Text("Hermes", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(
-                    statusText, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Spacer(Modifier.width(HermesSpacing.xs))
+        Spacer(Modifier.width(HermesSpacing.sm))
         Surface(
             onClick = onModel,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-            modifier = Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget)
-                .widthIn(max = 168.dp)
-                .semantics {
-                    contentDescription = "النموذج الحالي: ${state.modelName.ifBlank { "غير محدد" }} — اضغط لاختيار نموذج"
-                    role = Role.Button
-                }
+            shape = RoundedCornerShape(HermesRadius.lg),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            modifier = Modifier.weight(1f).defaultMinSize(minHeight = HermesIconSize.touchTarget).semantics {
+                contentDescription = "النموذج الحالي: ${state.modelName.ifBlank { "غير محدد" }} من ${state.provider.ifBlank { "بلا مزوّد" }} — اضغط لاختيار نموذج"
+                role = Role.Button
+            }
         ) {
             Row(
-                Modifier.padding(horizontal = HermesSpacing.sm, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Modifier.padding(horizontal = HermesSpacing.md, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                ProviderLogo(state.providerId(), state.provider, size = 18.dp)
-                Text(
-                    state.modelName.ifBlank { "اختر نموذجاً" },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                HermesIcon(HermesIcons.Expand, null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                ProviderLogo(state.providerId(), state.provider, size = 30.dp)
+                Spacer(Modifier.width(HermesSpacing.sm))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        shortModel.ifBlank { "اختر نموذجاً" },
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "${state.provider.ifBlank { "بلا مزوّد" }} · $statusText",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(HermesSpacing.xs))
+                HermesIcon(HermesIcons.Expand, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Spacer(Modifier.width(HermesSpacing.xs))
-        GatewayPill(state)
-    }
-}
-
-/** مفتاح Gateway موسوم نصياً: نقطة حالة + «تشغيل/إيقاف» — لا زر طاقة غامض. */
-@Composable
-private fun GatewayPill(state: HermesUiState) {
-    val running = state.gatewayState == RunState.RUNNING
-    val starting = state.gatewayState == RunState.STARTING
-    val liveTint = MaterialTheme.semanticColors.success
-    Surface(
-        onClick = { state.toggleGateway() },
-        shape = CircleShape,
-        color = if (running) liveTint.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(
-            1.dp,
-            if (running) liveTint.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = Modifier.semantics {
-            contentDescription = if (running) "إيقاف Gateway" else "تشغيل Gateway"
-            role = Role.Button
-        }
-    ) {
-        Row(
-            Modifier.defaultMinSize(minHeight = 44.dp).padding(horizontal = HermesSpacing.md, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Spacer(Modifier.width(HermesSpacing.sm))
+        Surface(
+            onClick = onIdentity, shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.size(HermesIconSize.touchTarget).semantics {
+                contentDescription = "حالة النظام: $statusText — اضغط للتفاصيل"
+                role = Role.Button
+            }
         ) {
-            StatusDot(state.gatewayState)
-            Text(
-                if (running) "إيقاف" else if (starting) "يقلع…" else "تشغيل",
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
-                color = if (running) liveTint else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
-            )
+            Box(contentAlignment = Alignment.Center) {
+                StatusDot(if (state.chatBusy) RunState.STARTING else state.gatewayState)
+            }
         }
     }
 }

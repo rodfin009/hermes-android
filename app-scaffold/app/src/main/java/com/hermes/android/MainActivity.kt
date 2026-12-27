@@ -5,10 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.hermes.android.data.Prefs
 import com.hermes.android.net.CrashReporter
 import com.hermes.android.service.HermesForegroundService
@@ -18,13 +20,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashReporter.install(this)
+        // إصلاح فجوة الكيبورد القاتلة: adjustPan كان يزيح النافذة كلها
+        // بينما يضيف Compose حشوة ime أيضاً = إزاحة مزدوجة وفراغ أسود.
+        // adjustResize + edge-to-edge يجعل Compose المصدر الوحيد للـinsets.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         enableEdgeToEdge()
-        // قنوات الإشعارات قبل أي نشر (تثبيت/مهام) حتى لو لم تعمل
-        // الخدمة الأمامية بعد؛ الخدمة تعيد ضمانها عند بدئها أيضاً.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         HermesForegroundService.ensureChannels(this)
         requestNotificationPermissionIfNeeded()
-        // The Linux/Hermes stack lives in the foreground service so it
-        // survives the UI being swiped away.
         if (Prefs.backgroundAlways(this)) {
             ContextCompat.startForegroundService(
                 this, Intent(this, HermesForegroundService::class.java)
@@ -34,8 +37,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestNotificationPermissionIfNeeded() {
-        // مرة واحدة تلقائياً فقط؛ إن رُفض فزر «منح إذن الإشعارات»
-        // في الإعدادات هو الطريق، لا إلحاح عند كل إقلاع.
         if (Build.VERSION.SDK_INT >= 33 &&
             !Prefs.notificationPermissionAsked(this) &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=

@@ -1,4 +1,3 @@
-// ===== app/src/main/java/com/hermes/android/ui/Providers.kt =====
 package com.hermes.android.ui
 
 import android.content.ClipboardManager
@@ -72,11 +71,6 @@ val ProviderAuth.labelAr: String
 
 val hermesProviders: List<HermesProvider> = HermesProviders.all
 
-/**
- * شاشة المزوّدين: شارة «مفتاح محفوظ» في القائمة، لصق المفتاح من الحافظة،
- * تأكيد قبل فقدان التعديلات، عدّاد صريح لما يتجاوز حد العرض،
- * وحالات تعطيل مرئية أثناء العمل.
- */
 @Composable
 fun ProvidersScreen(
     initialProvider: String,
@@ -142,17 +136,17 @@ private fun ProvidersList(
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(
-                start = HermesSpacing.lg, end = HermesSpacing.lg,
-                top = HermesSpacing.md, bottom = HermesSpacing.sm
+                start = HermesSpacing.md, end = HermesSpacing.lg,
+                top = HermesSpacing.sm, bottom = HermesSpacing.sm
             ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BackIconButton(onClick = onBack, modifier = Modifier.size(HermesIconSize.touchTarget))
-            Spacer(Modifier.width(HermesSpacing.md))
+            BackIconButton(onClick = onBack)
+            Spacer(Modifier.width(HermesSpacing.sm))
             Column(Modifier.weight(1f)) {
                 Text("المزوّدون والنماذج", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "${hermesProviders.size} مزوّداً متاحاً — المفاتيح والإعداد الكامل",
+                    "${hermesProviders.size - 1} مزوّداً + Custom",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -179,7 +173,9 @@ private fun ProvidersList(
             }
         }
         if (providers.isEmpty()) {
-            EmptyState(icon = HermesIcons.Providers, title = "لا نتائج", subtitle = "لا يوجد مزوّد يطابق «$query»")
+            Box(Modifier.padding(HermesSpacing.lg)) {
+                EmptyState(icon = HermesIcons.Providers, title = "لا نتائج", subtitle = "لا يوجد مزوّد يطابق «$query»")
+            }
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
@@ -199,16 +195,18 @@ private fun ProvidersList(
     }
 }
 
+/** صف نظيف: شعار موحّد + اسم + ملاحظة خاصة إن وجدت فقط — بلا سطر مكرر مقصوص. */
 @Composable
 private fun ProviderListRow(provider: HermesProvider, selected: Boolean, hasSavedKey: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(HermesRadius.lg),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             1.dp,
-            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         ),
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).semantics(mergeDescendants = true) {
@@ -231,14 +229,16 @@ private fun ProviderListRow(provider: HermesProvider, selected: Boolean, hasSave
                     )
                     if (selected) {
                         Spacer(Modifier.width(HermesSpacing.sm))
-                        HermesIcon(HermesIcons.Check, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        HermesIcon(HermesIcons.Selected, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-                Text(
-                    provider.noteAr ?: "إعداد المفتاح وBase URL والنموذج",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+                if (provider.noteAr != null) {
+                    Text(
+                        provider.noteAr, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Spacer(Modifier.width(HermesSpacing.sm))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -303,7 +303,6 @@ private fun ProviderEditor(
     var confirmExit by remember { mutableStateOf(false) }
     val dirty = apiKey.isNotBlank() || baseUrl != provider.defaultBaseUrl.orEmpty() || model != initialModel
     fun requestBack() { if (dirty && !busy) confirmExit = true else onBack() }
-
     LaunchedEffect(provider) {
         hasSavedKey = store.hasSavedKey(provider.envKey)
         discovered = UiPrefs.discovered(context, provider.id)
@@ -316,27 +315,29 @@ private fun ProviderEditor(
     }
     fun discover() {
         val base = baseUrl.trim()
-        when {
-            base.isEmpty() -> error = "أدخل Base URL أولاً لاكتشاف النماذج، أو اكتب النموذج يدوياً."
-            provider.keyRequired && apiKey.isBlank() ->
-                error = if (hasSavedKey)
-                    "يوجد مفتاح محفوظ، لكن الاكتشاف يحتاج لصقه هنا (لا نقرأ المحفوظ للواجهة) — استخدم زر «لصق»، أو اكتب النموذج يدوياً."
-                else "أدخل مفتاح API أولاً؛ اكتشاف نماذج ${provider.displayName} يحتاج المفتاح."
-            else -> {
-                busy = true; error = null; notice = null
-                scope.launch {
-                    val result = ModelDiscovery.fetchModels(base, apiKey, provider.headerStyle)
-                    busy = false
-                    result.fold(
-                        onSuccess = {
-                            discovered = it.distinct()
-                            UiPrefs.putDiscovered(context, provider.id, discovered)
-                            notice = "وُجد ${discovered.size} نموذجاً. ابحث واختر، أو اكتب يدوياً."
-                        },
-                        onFailure = { e -> discovered = emptyList(); error = e.message ?: "تعذّر اكتشاف النماذج." }
-                    )
-                }
+        if (base.isEmpty()) {
+            error = "أدخل Base URL أولاً لاكتشاف النماذج، أو اكتب النموذج يدوياً."
+            return
+        }
+        busy = true; error = null; notice = null
+        scope.launch {
+            // المفتاح المكتوب أولاً، وإلا المحفوظ — لا حاجة لإعادة لصقه.
+            val key = apiKey.trim().ifBlank { store.readKey(provider.envKey).orEmpty() }
+            if (provider.keyRequired && key.isBlank()) {
+                busy = false
+                error = "أدخل مفتاح API أولاً؛ اكتشاف نماذج ${provider.displayName} يحتاج المفتاح."
+                return@launch
             }
+            val result = ModelDiscovery.fetchModels(base, key, provider.headerStyle)
+            busy = false
+            result.fold(
+                onSuccess = {
+                    discovered = it.distinct()
+                    UiPrefs.putDiscovered(context, provider.id, discovered)
+                    notice = "وُجد ${discovered.size} نموذجاً. ابحث واختر، أو اكتب يدوياً."
+                },
+                onFailure = { e -> discovered = emptyList(); error = e.message ?: "تعذّر اكتشاف النماذج." }
+            )
         }
     }
     fun save() {
@@ -417,7 +418,7 @@ private fun ProviderEditor(
                     showLabel = false
                 )
             } else InfoNote(provider.noteAr ?: "هذا المزوّد لا يحتاج مفتاح API هنا.")
-            if (hasSavedKey) InfoNote("يوجد مفتاح محفوظ لهذا المزوّد — اترك الحقل فارغاً للإبقاء عليه.")
+            if (hasSavedKey) InfoNote("يوجد مفتاح محفوظ لهذا المزوّد — اترك الحقل فارغاً للإبقاء عليه، ويكفي للاكتشاف تلقائياً.")
             if (provider.isCustom || provider.defaultBaseUrl == null) {
                 EditorField(
                     label = "Base URL", hint = provider.defaultBaseUrl ?: "https://example.com/v1",
