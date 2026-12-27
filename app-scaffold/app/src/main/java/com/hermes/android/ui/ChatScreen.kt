@@ -150,8 +150,8 @@ data class ChatActivityStep(
 fun inferToolFailure(preview: String): Boolean {
     val t = preview.trim().lowercase()
     if (t.isEmpty()) return false
-    if (Regex("\"(error|failed|failure)\"\s*:\s*(true|\"|\{)").containsMatchIn(t)) return true
-    if (Regex("exit[_ ]?code\s*[:=]?\s*[1-9]").containsMatchIn(t)) return true
+    if (Regex("""\"(error|failed|failure)\"\s*:\s*(true|\"|\{)""").containsMatchIn(t)) return true
+    if (Regex("""exit[_ ]?code\s*[:=]?\s*[1-9]""").containsMatchIn(t)) return true
     return listOf(
         "traceback (most recent call last)", "exception:", "error:", "failed:",
         "command not found", "permission denied", "no such file or directory",
