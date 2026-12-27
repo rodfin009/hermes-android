@@ -537,7 +537,7 @@ fun ChatPanel(
                         val prev = messages.getOrNull(index - 1)
                         val grouped = prev != null && prev.fromUser == msg.fromUser
                         Box(
-                                .padding(top = if (index == 0) 0.dp else if (grouped) 6.dp else 18.dp)
+                            Modifier.padding(top = if (index == 0) 0.dp else if (grouped) 6.dp else 18.dp)
                         ) {
                             if (msg.fromUser) UserBubble(msg)
                             else AssistantTurn(
@@ -549,7 +549,7 @@ fun ChatPanel(
                     if (previewCard != null) {
                         item(key = "preview-card-${previewCard.port}") {
                             Box(
-                                    .padding(top = 14.dp)
+                                Modifier.padding(top = 14.dp)
                             ) {
                                 PreviewInlineCard(previewCard, previewOpen, previewReloads, onPreviewExpand, onPreviewDismiss, onPreviewRefresh)
                             }
