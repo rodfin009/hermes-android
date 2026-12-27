@@ -1,6 +1,7 @@
 package com.hermes.android.ui
 
 import android.util.Log
+import androidx.compose.ui.graphics.asImageBitmap
 
 /**
  * مسار تحقق تجريبي بدون مفتاح API:
@@ -345,7 +346,7 @@ object DebugVerification {
     }
 
     fun seedAttachments(state: HermesUiState) {
-        state.debugSeeded = true
+        state.markDebugSeeded()
         val bmp = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
         bmp.eraseColor(android.graphics.Color.rgb(124, 124, 240))
         state.pendingAttachments.clear()
