@@ -671,74 +671,72 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
             )
 
             if (errorMessage != null) {
-                val glow = MaterialTheme.colorScheme.primary
+                val warning = MaterialTheme.semanticColors.warning
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .drawBehind {
-                            drawRect(
-                                Brush.radialGradient(
-                                    listOf(glow.copy(alpha = 0.16f), Color.Transparent),
-                                    center = center,
-                                    radius = size.minDimension * 0.62f
-                                )
-                            )
-                        }
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .verticalScroll(rememberScrollState())
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Column(
-                        Modifier.widthIn(max = 320.dp).fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                    Surface(
+                        shape = RoundedCornerShape(HermesRadius.xl),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
                     ) {
-                        Box(
-                            Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    MaterialTheme.semanticColors.warning.copy(alpha = 0.12f)
-                                ),
-                            contentAlignment = Alignment.Center
+                        Column(
+                            Modifier.padding(HermesSpacing.xl),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
                         ) {
-                            HermesIcon(
-                                HermesIcons.Warning,
-                                null,
-                                modifier = Modifier.size(26.dp),
-                                tint = MaterialTheme.semanticColors.warning
+                            Box(
+                                Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .drawBehind {
+                                        drawCircle(
+                                            color = warning.copy(alpha = 0.35f),
+                                            radius = size.minDimension / 2 - 0.5.dp.toPx(),
+                                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                HermesIcon(
+                                    HermesIcons.Warning,
+                                    null,
+                                    modifier = Modifier.size(26.dp),
+                                    tint = warning
+                                )
+                            }
+                            Text(
+                                "تعذّر فتح الصفحة",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center
                             )
-                        }
-                        Text(
-                            "تعذّر فتح الصفحة",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            errorMessage ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Spacer(Modifier.height(HermesSpacing.xxl))
-                    Column(
-                        Modifier.widthIn(max = 320.dp).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-                    ) {
-                        PrimaryAction("إعادة المحاولة", Modifier.fillMaxWidth()) {
-                            errorMessage = null
-                            webView?.loadUrl(url)
-                        }
-                        IconOutlinedButton(
-                            HermesIcons.Bot,
-                            "اطلب من الوكيل إصلاحه",
-                            Modifier.fillMaxWidth()
-                        ) {
-                            onAskAgent("المعاينة على $url لا تعمل. افحص الخادم وأصلحه ثم أعد تشغيله.")
+                            Text(
+                                errorMessage ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(HermesSpacing.sm))
+                            PrimaryAction("إعادة المحاولة", Modifier.fillMaxWidth()) {
+                                errorMessage = null
+                                webView?.loadUrl(url)
+                            }
+                            IconOutlinedButton(
+                                HermesIcons.Bot,
+                                "اطلب من الوكيل إصلاحه",
+                                Modifier.fillMaxWidth()
+                            ) {
+                                onAskAgent("المعاينة على $url لا تعمل. افحص الخادم وأصلحه ثم أعد تشغيله.")
+                            }
                         }
                     }
                 }

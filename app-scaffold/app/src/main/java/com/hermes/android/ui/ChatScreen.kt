@@ -1,6 +1,7 @@
 package com.hermes.android.ui
 
 import android.content.ClipData
+import androidx.annotation.DrawableRes
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -86,6 +87,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -206,15 +208,115 @@ private fun toolsLabel(n: Int): String = when {
     else -> "$n أداة"
 }
 
+/** دلالة أداة الوكيل: أيقونة Lucide حقيقية + عنوان عربي بشري — لا اسم خام وحده أبداً. */
+data class HermesToolSpec(@DrawableRes val icon: Int, val titleAr: String)
+
+/** تطبيع الاسم: إسقاط بادئة الخادم/النطاق (mcp__fs__read_file / functions.read_file / fs/read)
+ *  ثم إبقاء الأحرف والأرقام فقط، فتتطابق read_file و readFile و file-read. */
+private fun normalizeToolName(raw: String): String {
+    val s = raw.trim().lowercase()
+    val mcp = s.lastIndexOf("__")
+    val sep = maxOf(s.lastIndexOf('.'), s.lastIndexOf('/'), s.lastIndexOf(':'))
+    val cut = if (mcp > 0 && s.indexOf("__") != mcp) mcp else sep
+    val body = if (cut in 0 until s.lastIndex) s.substring(cut + 1) else s
+    return body.filter { it.isLetterOrDigit() }
+}
+
+/** قواعد مرتبة من الأخص إلى الأعم.
+ *  مثال: read_file / readFile / file_read / mcp__fs__read_file ← قراءة ملف + FileText. */
+fun hermesToolSpec(rawName: String?): HermesToolSpec {
+    val raw = rawName?.trim().orEmpty()
+    val n = normalizeToolName(raw)
+    if (n.isEmpty() || raw == "أداة") return HermesToolSpec(HermesIcons.Tool, "استدعاء أداة")
+    fun has(vararg k: String) = k.any { it in n }
+    return when {
+        // Git
+        n.startsWith("git") || has("github", "gitlab", "commit", "pullrequest") || n == "diff" || n == "merge" || n == "branch" ->
+            HermesToolSpec(HermesIcons.Git, "عملية Git")
+        // ذاكرة ومهارات
+        has("memory", "remember", "recall") -> HermesToolSpec(HermesIcons.Memory, "الذاكرة")
+        has("skill") -> HermesToolSpec(HermesIcons.Skills, "مهارة")
+        // جدولة ومهام ووكلاء فرعيون
+        has("cron", "schedule", "reminder") || n == "timer" || (has("task") && has("create", "add", "new")) ->
+            HermesToolSpec(HermesIcons.Schedule, "جدولة مهمة")
+        has("subagent", "delegate", "dispatch", "spawn") || n == "task" || n == "agent" ->
+            HermesToolSpec(HermesIcons.Workflow, "وكيل فرعي")
+        has("todo") || (has("task") && has("list", "status")) -> HermesToolSpec(HermesIcons.Tasks, "قائمة مهام")
+        // رسائل وتواصل
+        has("send", "message", "telegram", "email", "mail", "notify", "sms", "slack", "discord", "whatsapp") ->
+            if (has("send", "notify")) HermesToolSpec(HermesIcons.Send, "إرسال رسالة")
+            else HermesToolSpec(HermesIcons.Chat, "الرسائل")
+        n.startsWith("ask") || has("followup") -> HermesToolSpec(HermesIcons.Chat, "سؤال للمتابعة")
+        // قواعد بيانات
+        has("database", "sql", "sqlite", "postgres", "mysql", "mongo", "redis") || n.startsWith("db") || n.endsWith("db") ->
+            HermesToolSpec(HermesIcons.Database, "قاعدة بيانات")
+        // بحث داخل الملفات قبل بحث الويب (search_files لا يبتلعها الويب)
+        has("grep", "ripgrep", "searchfile", "filesearch", "findfile", "findinfiles", "searchinfiles") ->
+            HermesToolSpec(HermesIcons.FileSearch, "بحث في الملفات")
+        // تصفح وويب
+        has("browser", "browse", "fetch", "http", "url", "goto", "navigate", "webpage", "curl", "visit") ->
+            HermesToolSpec(HermesIcons.Browser, "تصفح رابط")
+        (has("search") && has("web", "internet", "online")) || has("google", "bing", "duckduckgo", "perplexity") || n == "web" || n == "internet" ->
+            HermesToolSpec(HermesIcons.Globe, "بحث في الويب")
+        // ملفات ومجلدات
+        has("mkdir") -> HermesToolSpec(HermesIcons.Folder, "إنشاء مجلد")
+        has("listdir", "readdir", "folder", "directory", "tree", "glob", "filelist") ||
+            (has("list") && has("file", "dir")) || n == "ls" || n == "dir" || n == "pwd" ->
+            HermesToolSpec(HermesIcons.FileList, "استعراض مجلد")
+        has("delete", "remove", "unlink", "trash", "erase", "rmdir") || n == "rm" ->
+            HermesToolSpec(HermesIcons.Delete, when { has("dir", "folder") -> "حذف مجلد"; has("file") -> "حذف ملف"; else -> "حذف" })
+        // نقل قبل القراءة: download_file يحوي loadfile فلا يجوز أن يسبقه قانون القراءة
+        has("upload", "putfile") -> HermesToolSpec(HermesIcons.Upload, "رفع ملف")
+        has("download", "wget") -> HermesToolSpec(HermesIcons.Download, "تنزيل ملف")
+        // وسائط قبل تحرير/قراءة الملفات: read_image صورة لا ملف نصي
+        has("screenshot", "image", "img", "photo", "picture", "vision", "dalle") ->
+            HermesToolSpec(HermesIcons.Image, when {
+                has("generat", "draw", "dalle", "create") -> "توليد صورة"
+                has("edit", "modify") -> "تعديل صورة"
+                else -> "عرض صورة"
+            })
+        has("video", "film", "movie") -> HermesToolSpec(HermesIcons.Video, "فيديو")
+        has("audio", "music", "speech", "tts", "transcri") -> HermesToolSpec(HermesIcons.Audio, "صوت")
+        has("computer") -> HermesToolSpec(HermesIcons.Preview, "تحكم بالحاسوب")
+        // تنفيذ شيفرة وطرفية
+        has("code") && has("search", "find") -> HermesToolSpec(HermesIcons.FileSearch, "بحث في الشيفرة")
+        has("code", "python", "jupyter", "interpreter", "repl", "compile") -> HermesToolSpec(HermesIcons.Code, "تشغيل شيفرة")
+        has("terminal", "shell", "exec", "bash", "powershell", "command", "cmd", "zsh") || n == "sh" || n == "run" ->
+            HermesToolSpec(HermesIcons.Terminal, "أمر طرفية")
+        // تحرير/إنشاء/قراءة الملفات
+        has("edit", "patch", "modify", "replace", "append", "diff") || (has("update") && has("file")) ->
+            HermesToolSpec(HermesIcons.FileEdit, "تعديل ملف")
+        has("writefile", "filewrite", "createfile", "filecreate", "newfile", "savefile") ||
+            n == "write" || n == "save" || n == "touch" || n == "create" ->
+            HermesToolSpec(HermesIcons.FileWrite, "إنشاء ملف")
+        n.startsWith("read") || has("fileread", "filecontent", "openfile", "viewfile", "getfile", "loadfile") ||
+            n == "cat" || n == "head" || n == "tail" ->
+            HermesToolSpec(HermesIcons.FileRead, "قراءة ملف")
+        // معاينة وخوادم
+        has("preview", "localhost") -> HermesToolSpec(HermesIcons.PreviewWindow, "معاينة")
+        has("server", "deploy", "host", "port") -> HermesToolSpec(HermesIcons.Server, "الخادم")
+        // بحث عام
+        has("search", "find", "query") -> HermesToolSpec(HermesIcons.Search, "بحث")
+        // ارتداد قوي: أيقونة أداة + عنوان بشري يحمل الاسم المنظَّف
+        else -> {
+            val clean = raw.substringAfterLast('.').substringAfterLast("__")
+                .replace('_', ' ').replace('-', ' ').trim()
+            HermesToolSpec(HermesIcons.Tool, if (clean.isEmpty()) "استدعاء أداة" else "أداة $clean")
+        }
+    }
+}
+
 val DefaultChatSuggestions: List<String> = listOf(
     "شغّل مشروع Next.js", "لخّص ملفاتي", "جدول موجزاً صباحياً", "ابحث في الويب"
 )
 
 @Composable
 fun HermesMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    val glyph = MaterialTheme.colorScheme.onPrimary
+    val c = MaterialTheme.colorScheme
+    val dark = c.background.luminance() < 0.5f
+    val primary = if (dark) lerp(c.primary, c.surfaceContainerHigh, 0.22f) else lerp(c.primary, c.primaryContainer, 0.12f)
+    val tertiary = if (dark) lerp(c.tertiary, c.surfaceContainerHigh, 0.22f) else lerp(c.tertiary, c.tertiaryContainer, 0.12f)
+    val glyph = c.onPrimary
     val shape = RoundedCornerShape(size * 0.30f)
     Box(
         modifier = modifier
@@ -466,7 +568,6 @@ private fun WelcomeEmpty(
 @Composable
 private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit) {
     val warning = MaterialTheme.semanticColors.warning
-    val onWarning = if (warning.luminance() > 0.35f) Color(0xFF0B0D14) else Color.White
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = warning.copy(alpha = 0.12f),
@@ -491,8 +592,9 @@ private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit)
             Surface(
                 onClick = onOpenProviders,
                 shape = RoundedCornerShape(999.dp),
-                color = warning,
-                contentColor = onWarning,
+                color = warning.copy(alpha = 0.10f),
+                contentColor = warning,
+                border = BorderStroke(1.dp, warning.copy(alpha = 0.35f)),
                 modifier = Modifier.heightIn(min = 32.dp).semantics {
                     contentDescription = "إضافة مفتاح API"; role = Role.Button
                 }
@@ -501,7 +603,7 @@ private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit)
                     "إضافة",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = onWarning, maxLines = 1,
+                    color = warning, maxLines = 1,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 )
             }
@@ -683,7 +785,7 @@ private fun SendStopButton(busy: Boolean, canSend: Boolean, onSend: () -> Unit, 
                     disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
                 )
-            ) { HermesIcon(HermesIcons.SendUp, "إرسال", modifier = Modifier.size(18.dp)) }
+            ) { HermesIcon(HermesIcons.SendUp, "إرسال الرسالة", modifier = Modifier.size(18.dp)) }
         }
     }
 }
@@ -828,7 +930,9 @@ private fun ThinkingPanel(msg: ChatMessage) {
     val runningStep = steps.lastOrNull { it.running }
     val status = when {
         running && runningStep?.kind == ChatActivityStep.Kind.REASONING -> "يفكّر…"
-        running && runningStep != null -> "يشغّل ${runningStep.title}…"
+        running && runningStep != null ->
+            if (runningStep.kind == ChatActivityStep.Kind.TOOL) "يشغّل ${hermesToolSpec(runningStep.title).titleAr}…"
+            else "يشغّل ${runningStep.title}…"
         running -> "يعمل…"
         else -> buildString {
             if (hasReasoning) {
@@ -839,9 +943,16 @@ private fun ThinkingPanel(msg: ChatMessage) {
                 if (isNotEmpty()) append(" · ")
                 append("استخدم ${toolsLabel(toolCount)}")
             }
-            if (isEmpty()) append(steps.lastOrNull()?.title ?: "الخطوات")
+            if (isEmpty()) {
+                val lastStep = steps.lastOrNull()
+                append(
+                    if (lastStep?.kind == ChatActivityStep.Kind.TOOL) hermesToolSpec(lastStep.title).titleAr
+                    else lastStep?.title ?: "الخطوات"
+                )
+            }
         }
     }
+
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 36.dp)
@@ -874,7 +985,7 @@ private fun ThinkingPanel(msg: ChatMessage) {
             Column(
                 Modifier.padding(top = 2.dp, bottom = 6.dp)
                     .drawBehind {
-                        val iconCenterFromEdge = 24.dp.toPx() + 7.dp.toPx()
+                        val iconCenterFromEdge = 24.dp.toPx() + 14.dp.toPx()
                         val x = if (layoutDirection == LayoutDirection.Rtl) size.width - iconCenterFromEdge else iconCenterFromEdge
                         drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f.dp.toPx())
                     }
@@ -907,43 +1018,73 @@ private fun ThinkingPanel(msg: ChatMessage) {
 @Composable
 private fun ToolStepRow(step: ChatActivityStep) {
     var open by remember(step.id) { mutableStateOf(false) }
+    val spec = remember(step.title) { hermesToolSpec(step.title) }
     val hasDetail = step.detail.isNotBlank() || step.result.isNotBlank()
+    val c = MaterialTheme.colorScheme
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 32.dp)
+            Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(HermesRadius.sm))
                 .then(
                     if (hasDetail) Modifier.clickable { open = !open }.semantics {
                         role = Role.Button
-                        contentDescription = if (open) "إخفاء تفاصيل ${step.title}" else "إظهار تفاصيل ${step.title}"
+                        contentDescription = if (open) "إخفاء تفاصيل ${spec.titleAr}" else "إظهار تفاصيل ${spec.titleAr}"
                     } else Modifier
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (step.running) SpinningIcon(HermesIcons.Loading, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-            else HermesIcon(HermesIcons.Selected, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.semanticColors.success)
+            // بلاطة الأداة: الأيقونة الدلالية ثابتة، لا يحل محلها مؤشر الحالة أبداً
+            Box(
+                Modifier.size(28.dp).clip(RoundedCornerShape(HermesRadius.sm))
+                    .background(if (step.running) c.primary.copy(alpha = 0.12f) else c.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                HermesIcon(
+                    spec.icon, null,
+                    modifier = Modifier.size(16.dp),
+                    tint = if (step.running) c.primary else c.onSurfaceVariant
+                )
+            }
             Spacer(Modifier.width(8.dp))
             Text(
-                step.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f),
+                spec.titleAr, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
+                color = c.onSurface, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            if (hasDetail) HermesIcon(
-                if (open) HermesIcons.Collapse else HermesIcons.Expand, null,
-                modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Spacer(Modifier.width(6.dp))
+            // الحالة إلى جانب الأيقونة لا فوقها: دوران أثناء العمل، نجاح عند الاكتمال
+            if (step.running) SpinningIcon(HermesIcons.Loading, "قيد التنفيذ", modifier = Modifier.size(13.dp), tint = c.primary)
+            else HermesIcon(HermesIcons.Selected, "اكتملت", modifier = Modifier.size(13.dp), tint = MaterialTheme.semanticColors.success)
+            if (hasDetail) {
+                Spacer(Modifier.width(4.dp))
+                HermesIcon(
+                    if (open) HermesIcons.Collapse else HermesIcons.Expand, null,
+                    modifier = Modifier.size(16.dp), tint = c.onSurfaceVariant
+                )
+            }
         }
         AnimatedVisibility(
             visible = open && hasDetail,
             enter = expandVertically(tween(180)) + fadeIn(tween(180)),
             exit = shrinkVertically(tween(140)) + fadeOut(tween(120))
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                Modifier.padding(start = 36.dp, top = 2.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    step.title,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = c.onSurfaceVariant.copy(alpha = 0.75f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
                 if (step.detail.isNotBlank()) ToolBlock("المعطيات", step.detail)
                 if (step.result.isNotBlank()) ToolBlock("النتيجة", step.result)
             }
         }
     }
 }
+
 
 @Composable
 private fun ToolBlock(label: String, text: String) {

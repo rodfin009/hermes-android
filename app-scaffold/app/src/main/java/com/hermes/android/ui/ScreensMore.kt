@@ -209,7 +209,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                     }
                 }
 
-                IconOutlinedButton(HermesIcons.Bot, "مراقبة الوكلاء", Modifier.fillMaxWidth()) {
+                IconOutlinedButton(HermesIcons.AgentMonitor, "مراقبة الوكلاء", Modifier.fillMaxWidth()) {
                     onAskAgent("اعرض حالة الوكلاء الفرعيين الآن، وأوقف أي وكيل عالق أو زائد عن الحد.")
                 }
         }
