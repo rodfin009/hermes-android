@@ -462,9 +462,9 @@ fun ProviderLogo(
             logo != null && logo.paths.isNotEmpty() -> Canvas(
                 Modifier.matchParentSize().padding(size * 0.16f)
             ) {
-                val s = minOf(size.width / logo.vbW, size.height / logo.vbH)
-                val dx = (size.width - logo.vbW * s) / 2f
-                val dy = (size.height - logo.vbH * s) / 2f
+                val s = minOf(this.size.width / logo.vbW, this.size.height / logo.vbH)
+                val dx = (this.size.width - logo.vbW * s) / 2f
+                val dy = (this.size.height - logo.vbH * s) / 2f
                 withTransform({
                     translate(dx, dy)
                     scale(s, s, Offset.Zero)
