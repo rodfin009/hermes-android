@@ -4,11 +4,13 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,18 +76,78 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
+/**
+ * Press feedback: soft spring scale (0.965) instead of a stiff tween —
+ * the tile "breathes" under the finger rather than snapping.
+ */
 @Composable
-private fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
+fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = tween(HermesMotion.PRESS_MS), label = "pressScale"
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f), label = "pressScale"
     )
     return this.graphicsLayer(scaleX = scale, scaleY = scale)
+}
+
+/** Animated soft shadow: rests low, lifts while pressed. Surfaces only. */
+@Composable
+fun rememberPressElevation(
+    interactionSource: MutableInteractionSource,
+    rest: Dp = 1.dp,
+    pressed: Dp = 6.dp
+): Dp {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    return animateDpAsState(
+        if (isPressed) pressed else rest,
+        spring(dampingRatio = 0.7f, stiffness = 300f), label = "pressElevation"
+    ).value
+}
+
+/**
+ * App backdrop: a subtle vertical gradient over the flat background plus two
+ * soft radial glows (primary top-start, tertiary bottom-end). Never loud —
+ * alpha stays under 0.09 so text contrast is untouched.
+ */
+@Composable
+fun Modifier.hermesBackdrop(): Modifier {
+    val c = MaterialTheme.colorScheme
+    val glowA = c.primary
+    val glowB = c.tertiary
+    return this.drawBehind {
+        drawRect(
+            brush = Brush.verticalGradient(
+                listOf(
+                    c.background,
+                    c.surfaceContainerLow.copy(alpha = 0.55f),
+                    c.background
+                )
+            )
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(glowA.copy(alpha = 0.085f), Color.Transparent),
+                center = Offset(size.width * 0.14f, 0f),
+                radius = size.width * 0.95f
+            ),
+            radius = size.width * 0.95f,
+            center = Offset(size.width * 0.14f, 0f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(glowB.copy(alpha = 0.06f), Color.Transparent),
+                center = Offset(size.width * 0.92f, size.height),
+                radius = size.width * 0.85f
+            ),
+            radius = size.width * 0.85f,
+            center = Offset(size.width * 0.92f, size.height)
+        )
+    }
 }
 
 @Composable
@@ -135,17 +199,26 @@ fun HermesIconButton(
     }
 }
 
+/**
+ * Back button clamped to 40–44dp so it can never outweigh the 40dp menu icon
+ * above it (defect round-7/5), even if a caller passes a larger size.
+ * Transparent container by default — same visual weight as the header menu.
+ */
 @Composable
 fun BackIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    containerColor: Color = Color.Transparent,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     HermesIconButton(
         icon = if (rtl) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
-        contentDescription = "رجوع", onClick = onClick, modifier = modifier,
+        contentDescription = "رجوع", onClick = onClick,
+        modifier = modifier.sizeIn(
+            minWidth = 40.dp, minHeight = 40.dp,
+            maxWidth = 44.dp, maxHeight = 44.dp
+        ),
         containerColor = containerColor, contentColor = contentColor
     )
 }
@@ -222,7 +295,7 @@ fun SectionCard(title: String, subtitle: String? = null, content: @Composable ()
         modifier = Modifier.fillMaxWidth().animateContentSize(HermesMotion.standardSpring()),
         shape = RoundedCornerShape(HermesRadius.xxl),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         border = softBorder()
     ) {
         Column(Modifier.padding(HermesSpacing.card), verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
@@ -254,7 +327,7 @@ fun QuickAction(
         modifier = modifier.pressScale(interaction).animateContentSize(HermesMotion.standardSpring()),
         shape = RoundedCornerShape(HermesRadius.xl),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 5.dp),
         border = softBorder(), interactionSource = interaction, onClick = onClick
     ) {
         Column(Modifier.padding(HermesSpacing.lg), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
@@ -385,7 +458,7 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
                 shape = RoundedCornerShape(HermesRadius.lg),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
             ) {
                 Row(
@@ -409,14 +482,25 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * العنوان الكبير يعيش الآن في ترويسة التطبيق بجانب زر القائمة (صف واحد، بلا فجوة).
+ * هنا يبقى سطر الفرعي فقط كتسمية صغيرة؛ وإن كان فارغاً لا يُرسم شيء إطلاقاً —
+ * فلا عنوان مكرر ولا فراغ علوي في الشاشات الفرعية.
+ */
 @Composable
 fun ScreenTitle(title: String, subtitle: String) {
-    Row(Modifier.fillMaxWidth().appear(), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-        Box(Modifier.padding(top = HermesSpacing.xs).size(width = 5.dp, height = 44.dp).clip(CircleShape).background(hermesAccentBrush()))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    if (subtitle.isBlank()) return
+    Row(
+        Modifier.fillMaxWidth().appear(),
+        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(width = 4.dp, height = 18.dp).clip(CircleShape).background(hermesAccentBrush()))
+        Text(
+            subtitle, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -455,7 +539,8 @@ fun SecondaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolea
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = softBorder(), interactionSource = interaction
+        border = softBorder(), interactionSource = interaction,
+        shadowElevation = rememberPressElevation(interaction, rest = 1.dp, pressed = 4.dp)
     ) {
         Box(
             Modifier.defaultMinSize(minHeight = 52.dp).padding(horizontal = HermesSpacing.xxl, vertical = HermesSpacing.md),

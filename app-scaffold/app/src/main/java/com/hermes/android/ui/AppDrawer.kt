@@ -27,6 +27,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -196,10 +198,9 @@ private fun messageCountLabel(n: Int): String = when {
 }
 
 /**
- * الدرج النظيف: هوية Hermes فقط (بلا اسم مزوّد مكرر تحتها)، تنقّل،
- * ثم الجلسات الأخيرة تملأ المساحة المتبقية (حتى 6 جلسات).
- * لا سطر Gateway هنا — التحكم به انتقل إلى «خيارات المحادثة» حيث يعيش
- * بجانب حالة النظام، فلا فراغ ميت أسفل الدرج ولا تكرار بصري.
+ * الدرج المثبّت (عيب الجولة 7/4): هوية + محادثة جديدة + تنقّل + جلسات،
+ * ثم تذييل مفيد مثبّت أسفل الدرج (حالة Gateway + النموذج الحالي) يلغي
+ * الفراغ الميت، وسطر Placeholder واحد عند عدم وجود جلسات بعد.
  */
 @Composable
 fun AppDrawerContent(
@@ -289,8 +290,59 @@ fun AppDrawerContent(
                             }
                         )
                     }
+                } else {
+                    // سطر واحد يملأ فراغ الجلسات قبل وجودها — بلا بطاقة ضخمة.
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = HermesSpacing.md, top = HermesSpacing.sm, bottom = HermesSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                    ) {
+                        HermesIcon(
+                            HermesIcons.History, null, modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
+                        Text(
+                            "تُحفظ جلساتك هنا بعد أول محادثة.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(HermesSpacing.md))
+            }
+            // تذييل مثبّت: حالة Gateway + النموذج الحالي — يلغي النصف الميت أسفل الدرج.
+            Surface(
+                shape = RoundedCornerShape(HermesRadius.lg),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm)
+            ) {
+                Column(
+                    Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                    ) {
+                        StatusDot(state.gatewayState)
+                        Text(
+                            "Gateway · ${state.gatewayState.label}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    val modelShort = state.modelName.substringAfterLast('/').ifBlank { "لا نموذج محدداً" }
+                    Text(
+                        modelShort,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -310,11 +362,13 @@ private fun DrawerSectionTitle(text: String) {
 private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: String?, onNavigate: (HermesRoute) -> Unit) {
     val selected = entry.route == current
     val indicator: Brush = if (selected) hermesAccentBrush() else SolidColor(Color.Transparent)
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = { onNavigate(entry.route) },
         shape = RoundedCornerShape(HermesRadius.md),
         color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
-        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+        interactionSource = interaction,
+        modifier = Modifier.fillMaxWidth().pressScale(interaction).semantics(mergeDescendants = true) {
             this.selected = selected
             contentDescription = if (badge != null) "${entry.title}، $badge" else entry.title
         }

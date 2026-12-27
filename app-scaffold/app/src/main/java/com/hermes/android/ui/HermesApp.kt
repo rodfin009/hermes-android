@@ -47,9 +47,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -78,7 +75,8 @@ fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.SKILLS -> HermesIcons.Skills
     HermesRoute.MORE -> HermesIcons.System
     HermesRoute.SETTINGS -> HermesIcons.Settings
-    HermesRoute.PROVIDERS -> HermesIcons.Providers
+    // القابس العام استُبدل بالكرة الأرضية: مزوّدون سحابيون بنقاط نهاية API — معنى واضح.
+    HermesRoute.PROVIDERS -> HermesIcons.Globe
     HermesRoute.GATEWAYS -> HermesIcons.Gateways
     HermesRoute.TERMINAL -> HermesIcons.Terminal
 }
@@ -143,11 +141,13 @@ fun HermesApp() {
                 ?: hermesAccentOptions.first()
         )
     }
+
     fun pickAccent(o: HermesAccentOption) {
         accent = o
         appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .edit().putString(ACCENT_KEY, o.id).apply()
     }
+
     var direction by remember {
         val saved = appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .getString(DIRECTION_KEY, null)
@@ -156,23 +156,27 @@ fun HermesApp() {
                 ?: VisualDirection.NIGHT_INK
         )
     }
+
     fun pickDirection(o: VisualDirection) {
         direction = o
         appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .edit().putString(DIRECTION_KEY, o.name).apply()
     }
+
     fun navigate(d: HermesRoute) {
         route = d
         backStack = emptyList()
         providerAutoEdit = false
         scope.launch { drawerState.close() }
     }
+
     fun push(d: HermesRoute) {
         if (d != route) {
             backStack = backStack + route
             route = d
         }
     }
+
     fun goBack() {
         val prev = backStack.lastOrNull()
         if (prev != null) {
@@ -182,6 +186,7 @@ fun HermesApp() {
             route = HermesRoute.CHAT
         }
     }
+
     fun newChat() {
         // أرشفة الجلسة الحالية قبل مسحها، ثم تدوير معرّف الجلسة الجديدة.
         ChatSessions.archive(appContext, state.messages.toList())
@@ -190,9 +195,11 @@ fun HermesApp() {
         state.banner = "بدأت محادثة جديدة."
         navigate(HermesRoute.CHAT)
     }
+
     fun askAndGo(p: String) {
         if (state.askAgent(p)) navigate(HermesRoute.CHAT)
     }
+
     // لقطة حيّة للجلسة الحالية: تُحفظ عند تغيّر عدد الرسائل أو اكتمال رد،
     // فتظهر في «الجلسات الأخيرة» بالدرج ويمكن استعادتها لاحقاً.
     val sessionSize = state.messages.size
@@ -256,44 +263,11 @@ fun HermesApp() {
                                     )
                                 }
                             ) { padding ->
-                                val glowA = MaterialTheme.colorScheme.primary
-                                val glowB = MaterialTheme.colorScheme.tertiary
                                 Column(
                                     Modifier
                                         .fillMaxSize()
                                         .padding(padding)
-                                        .drawBehind {
-                                            drawCircle(
-                                                brush = Brush.radialGradient(
-                                                    listOf(
-                                                        glowA.copy(alpha = 0.07f),
-                                                        Color.Transparent
-                                                    ),
-                                                    center = Offset(size.width * 0.15f, 0f),
-                                                    radius = size.width * 0.9f
-                                                ),
-                                                radius = size.width * 0.9f,
-                                                center = Offset(size.width * 0.15f, 0f)
-                                            )
-                                            drawCircle(
-                                                brush = Brush.radialGradient(
-                                                    listOf(
-                                                        glowB.copy(alpha = 0.05f),
-                                                        Color.Transparent
-                                                    ),
-                                                    center = Offset(
-                                                        size.width * 0.9f,
-                                                        size.height
-                                                    ),
-                                                    radius = size.width * 0.8f
-                                                ),
-                                                radius = size.width * 0.8f,
-                                                center = Offset(
-                                                    size.width * 0.9f,
-                                                    size.height
-                                                )
-                                            )
-                                        }
+                                        .hermesBackdrop()
                                 ) {
                                     Banner(state.banner) { state.banner = null }
                                     AnimatedContent(
@@ -318,9 +292,7 @@ fun HermesApp() {
                                                 ) { dir * it / 10 }
                                                 ).togetherWith(
                                                 fadeOut(tween(HermesMotion.EXIT_MS)) +
-                                                    slideOutHorizontally(
-                                                        tween(HermesMotion.EXIT_MS)
-                                                    ) { -dir * it / 14 }
+                                                    slideOutHorizontally(tween(HermesMotion.EXIT_MS)) { -dir * it / 14 }
                                             )
                                         },
                                         label = "route"
@@ -330,8 +302,7 @@ fun HermesApp() {
                                                 state = state,
                                                 onStop = { state.stopChat() },
                                                 onOpenOptions = { chatOptionsOpen = true },
-                                                onPreviewExpand = { push(HermesRoute.PREVIEW) },
-                                                onReasoningClick = { state.cycleReasoning() }
+                                                onPreviewExpand = { push(HermesRoute.PREVIEW) }
                                             )
                                             HermesRoute.PREVIEW ->
                                                 PreviewScreen(state, ::goBack, ::askAndGo)
@@ -420,12 +391,10 @@ fun HermesApp() {
 }
 
 /**
- * ترويسة نحيفة بصف واحد (44dp) بمحاذاة طبيعية للبداية:
- *  - المحادثة: زر القائمة ثم اسم النموذج القصير قابل للنقر بجانبه مباشرة —
- *    بلا شعار مزوّد مشوّه، بلا نقطة حالة رمادية بلا معنى؛ أثناء الرد يظهر
- *    مؤشر دوران صغير بدلاً من السهم (حالة ذات معنى). النص الكامل لقارئ الشاشة.
- *  - الشاشات الفرعية: زر القائمة فقط — عنوان القسم يعيش في جسم الشاشة،
- *    لا عنوان مكرر في الترويسة، ولا فراغ علوي زائد.
+ * ترويسة نحيفة بصف واحد (44dp):
+ *  - المحادثة: زر القائمة ثم اسم النموذج القصير قابل للنقر — بلا شعار مشوّه ولا نقطة رمادية.
+ *  - الشاشات الفرعية: زر القائمة ثم عنوان القسم بجانبه مباشرة في الصف نفسه —
+ *    لا فجوة علوية ولا عنوان متروك يتيمًا في جسم الشاشة (عيب الجولة 7/1).
  */
 @Composable
 private fun HermesHeader(
@@ -502,6 +471,17 @@ private fun HermesHeader(
                     }
                 }
             }
+        } else {
+            Text(
+                route.labelAr(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+                    .semantics { contentDescription = "الشاشة الحالية: ${route.labelAr()}" }
+            )
         }
     }
 }

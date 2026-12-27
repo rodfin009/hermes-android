@@ -1,11 +1,18 @@
+// ===== ui/Reasoning.kt =====
 package com.hermes.android.ui
 
 import android.content.Context
+import com.hermes.android.linux.ProotRunner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
- * مستويات التفكير لكل نموذج: تُشتق من عائلة النموذج وتُستخدم للتحكم فقط.
- * لا يوجد كتالوج نماذج هنا: قائمة النماذج تأتي حصراً من اكتشاف المزوّد
- * المحدد (ModelDiscovery) أو ذاكرة اكتشافه، وإلا تُعرض حالة فارغة صادقة.
+ * مستويات التفكير لكل نموذج:
+ * - تُجلب تلقائياً من طبقة Hermes عبر [ReasoningBridge] لكل مزوّد/نموذج.
+ * - [ReasoningCatalog] بديل احتياطي فقط عند فشل الجلب.
+ * - الاختيار يُكتب إلى Hermes reasoning_effort عبر طبقتنا، ولا نعدّل مصدر Hermes.
+ *
  * None = لا تحكم، Toggle = تشغيل/إيقاف، Levels = مستويات متدرجة.
  */
 sealed class ReasoningSpec {
@@ -41,6 +48,7 @@ object ReasoningCatalog {
         else -> level
     }
 
+    /** احتياطي فقط — المصدر الأساسي هو [ReasoningBridge.resolveSpec]. */
     fun specFor(model: String): ReasoningSpec {
         val m = model.lowercase().trim()
         if (m.isBlank()) return ReasoningSpec.None
@@ -48,13 +56,16 @@ object ReasoningCatalog {
         return when {
             has("codex") && has("max") -> ReasoningSpec.Levels(listOf("medium", "high", "xhigh"))
             has("codex") -> ReasoningSpec.Levels(listOf("low", "medium", "high"))
-            Regex("gpt-5\\.[1-9]").containsMatchIn(m) -> ReasoningSpec.Levels(listOf("none", "low", "medium", "high"))
+            Regex("gpt-5\\.[1-9]").containsMatchIn(m) ->
+                ReasoningSpec.Levels(listOf("none", "low", "medium", "high"))
             has("gpt-5") -> ReasoningSpec.Levels(listOf("minimal", "low", "medium", "high"))
-            Regex("(^|/)o[134]").containsMatchIn(m) -> ReasoningSpec.Levels(listOf("low", "medium", "high"))
+            Regex("(^|/)o[134]").containsMatchIn(m) ->
+                ReasoningSpec.Levels(listOf("low", "medium", "high"))
             has("opus-4-5", "opus-4.5") -> ReasoningSpec.Levels(listOf("low", "medium", "high"))
             has("claude") -> ReasoningSpec.Toggle
             has("gemini-3") -> ReasoningSpec.Levels(listOf("low", "high"))
-            has("gemini-2.5-pro", "gemini-2-5-pro") -> ReasoningSpec.Levels(listOf("low", "medium", "high"))
+            has("gemini-2.5-pro", "gemini-2-5-pro") ->
+                ReasoningSpec.Levels(listOf("low", "medium", "high"))
             has("gemini") -> ReasoningSpec.Toggle
             has("grok-4") -> ReasoningSpec.Levels(listOf("low", "high"))
             has("grok-3-mini") -> ReasoningSpec.Levels(listOf("low", "high"))
@@ -68,6 +79,94 @@ object ReasoningCatalog {
             else -> ReasoningSpec.None
         }
     }
+}
+
+/**
+ * جسر التفكير مع Hermes:
+ * - يقرأ قدرة reasoning_effort للنموذج من طبقة Hermes CLI/JSON دون تعديل مصدر Hermes.
+ * - يكتب الاختيار إلى Hermes reasoning_effort عبر `hermes config set reasoning_effort`.
+ * - يكتب أيضاً ملفاً احتياطياً في ~/.hermes/reasoning_effort تفهمه طبقتنا.
+ */
+object ReasoningBridge {
+    private fun q(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+    suspend fun resolveSpec(
+        context: Context,
+        providerId: String,
+        model: String
+    ): ReasoningSpec {
+        fetchSpec(context, providerId, model)?.let { return it }
+        return ReasoningCatalog.specFor(model)
+    }
+
+    private suspend fun fetchSpec(
+        context: Context,
+        providerId: String,
+        model: String
+    ): ReasoningSpec? = withContext(Dispatchers.IO) {
+        if (model.isBlank()) return@withContext null
+        val runner = ProotRunner(context)
+        val commands = listOf(
+            "hermes model info ${q(providerId)} ${q(model)} --json 2>/dev/null",
+            "hermes models --provider ${q(providerId)} --json 2>/dev/null | grep -F ${q(model)} | head -1"
+        )
+        for (cmd in commands) {
+            val raw = runCatching { runner.runShellCapture(cmd).output }.getOrNull().orEmpty()
+            parseSpec(raw)?.let { return@withContext it }
+        }
+        null
+    }
+
+    private fun parseSpec(raw: String): ReasoningSpec? {
+        if (raw.isBlank()) return null
+        val start = raw.indexOf('{')
+        if (start < 0) return null
+        val obj = runCatching { JSONObject(raw.substring(start)) }.getOrNull() ?: return null
+
+        val levels = obj.optJSONArray("reasoning_effort_levels")
+            ?: obj.optJSONArray("reasoning_levels")
+            ?: obj.optJSONArray("thinking_levels")
+        if (levels != null) {
+            val values = (0 until levels.length())
+                .mapNotNull { i -> levels.optString(i).takeIf { it.isNotBlank() } }
+            if (values.isNotEmpty()) return ReasoningSpec.Levels(values)
+        }
+
+        val effort = obj.optString("reasoning_effort")
+            .ifBlank { obj.optString("reasoningEffort") }
+            .ifBlank { obj.optString("thinking") }
+        if (effort.isNotBlank()) {
+            return when (effort.lowercase()) {
+                "toggle", "on", "off", "true", "false" -> ReasoningSpec.Toggle
+                "none" -> ReasoningSpec.None
+                else -> ReasoningSpec.Levels(listOf("low", "medium", "high"))
+            }
+        }
+
+        val supports = obj.optBoolean("supports_reasoning", false) ||
+            obj.optBoolean("reasoning", false) ||
+            obj.optBoolean("thinking", false)
+        if (supports) return ReasoningSpec.Toggle
+        return null
+    }
+
+    suspend fun applyToHermes(context: Context, level: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (level.isBlank()) return@withContext false
+            val runner = ProotRunner(context)
+            val ok = runCatching {
+                runner.runShellCapture(
+                    "hermes config set reasoning_effort ${q(level)} 2>&1 | tail -2"
+                ).exitCode == 0
+            }.getOrDefault(false)
+            // احتياطي طبقتنا: لا يعدّل مصدر Hermes.
+            runCatching {
+                runner.runShellCapture(
+                    "mkdir -p /root/.hermes && printf %s ${q(level)} > /root/.hermes/reasoning_effort"
+                )
+            }
+            ok
+        }
 }
 
 /** تفضيلات واجهة فقط: تفكير لكل نموذج + ذاكرة اكتشاف المزوّد + حد الوكلاء. */

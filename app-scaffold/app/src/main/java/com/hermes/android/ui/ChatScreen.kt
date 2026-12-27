@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -248,12 +249,8 @@ fun ChatScreen(
     onStop: (() -> Unit)? = null,
     onOpenOptions: () -> Unit = {},
     onPreviewExpand: () -> Unit = {},
-    onReasoningClick: () -> Unit = {},
     suggestions: List<String> = DefaultChatSuggestions
 ) {
-    val spec = state.reasoningSpec()
-    val reasoningLabel = if (spec == ReasoningSpec.None) null
-    else ReasoningCatalog.labelOf(state.reasoningLevel.ifBlank { spec.default })
     ChatPanel(
         messages = state.messages, busy = state.chatBusy, onSend = { state.sendChat(it) },
         modifier = modifier, providerId = state.providerId(), providerName = state.provider,
@@ -261,14 +258,14 @@ fun ChatScreen(
         previewCard = state.previewCard, previewOpen = state.previewOpen, previewReloads = state.previewReloads,
         onPreviewExpand = onPreviewExpand, onPreviewDismiss = { state.dismissPreviewCard() },
         onPreviewRefresh = { state.refreshPreview() },
-        reasoningLabel = reasoningLabel, onReasoningClick = onReasoningClick,
         suggestions = suggestions, onRetry = { state.retryReply(it) }
     )
 }
 
 /**
  * تخطيط عمودي: القائمة تأخذ الوزن والمؤلِّف ملتصق أسفلها مباشرة.
- * شريحة التفكير الآن أيقونة دائرية صغيرة داخل صندوق المؤلِّف — لا صف يتيم فوقه.
+ * المؤلِّف الآن نظيف كـ ChatGPT: إرفاق + حقل + إرسال فقط —
+ * التحكم بالتفكير (تشغيل/إيقاف + المستوى) يعيش في ورقة خيارات «+» وحدها.
  */
 @Composable
 fun ChatPanel(
@@ -279,7 +276,6 @@ fun ChatPanel(
     onOpenOptions: () -> Unit = {},
     previewCard: PreviewCard? = null, previewOpen: Boolean = false, previewReloads: Int = 0,
     onPreviewExpand: () -> Unit = {}, onPreviewDismiss: () -> Unit = {}, onPreviewRefresh: () -> Unit = {},
-    reasoningLabel: String? = null, onReasoningClick: () -> Unit = {},
     suggestions: List<String> = DefaultChatSuggestions,
     onRetry: (Long) -> Unit = {}
 ) {
@@ -377,7 +373,7 @@ fun ChatPanel(
                 }
             }
         }
-        ChatInputBar(busy, onSend, onStop, onOpenOptions, reasoningLabel, onReasoningClick)
+        ChatInputBar(busy, onSend, onStop, onOpenOptions)
     }
 }
 
@@ -391,8 +387,7 @@ private fun suggestionIcon(s: String): Int = when {
 
 /**
  * ترحيب مدمج على طريقة ChatGPT: شعار Hermes + سطر واحد + شبكة اقتراحات
- * متساوية العرض (2×2) بارتفاع موحّد — لا بطاقات عشوائية العرض.
- * الكتلة متمركزة عمودياً وأفقياً في المساحة المتاحة فعلياً.
+ * متساوية العرض (2×2) بارتفاع موحّد — بظل ناعم واستجابة ضغط محسوسة.
  */
 @Composable
 private fun WelcomeEmpty(
@@ -452,19 +447,22 @@ private fun WelcomeEmpty(
     }
 }
 
-/** خلية اقتراح موحّدة الارتفاع والعرض — المحتوى متمركز أفقياً داخلها. */
+/** خلية اقتراح موحّدة: ظل ناعم يرتفع عند الضغط + نبضة مقياس springية. */
 @Composable
 private fun SuggestionCell(
     s: String, tint: Color, enabled: Boolean,
     onPick: (String) -> Unit, modifier: Modifier = Modifier
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = { onPick(s) },
         enabled = enabled,
+        interactionSource = interaction,
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = modifier.height(44.dp)
+        shadowElevation = rememberPressElevation(interaction, rest = 1.dp, pressed = 4.dp),
+        modifier = modifier.height(44.dp).pressScale(interaction)
             .semantics { contentDescription = s; role = Role.Button }
     ) {
         Row(
@@ -501,20 +499,20 @@ private fun WelcomeLogo() {
                     radius = size.minDimension / 2f, center = center
                 )
             }
-        )
-        HermesMark(size = 64.dp)
+        ) {
+            HermesMark(size = 64.dp)
+        }
     }
 }
 
 /**
- * المؤلِّف المدمج والنحيف: صندوق واحد بصف واحد — إرفاق (+)، شريحة تفكير
- * دائرية أيقونية فقط (بلا نص يزاحم الحقل)، حقل نص ينمو حتى 5 أسطر،
- * زر إرسال دائري واضح عند وجود نص وخافت عند الفراغ. لا صف منفصل فوق الصندوق.
+ * المؤلِّف المدمج والنحيف: صندوق واحد بصف واحد — إرفاق (+)، حقل نص ينمو حتى
+ * 5 أسطر، زر إرسال دائري واضح عند وجود نص وخافت عند الفراغ.
+ * لا شريحة تفكير هنا إطلاقاً: مكانها ورقة خيارات «+».
  */
 @Composable
 private fun ChatInputBar(
-    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit,
-    reasoningLabel: String? = null, onReasoningClick: () -> Unit = {}
+    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     fun submit() { val t = input.trim(); if (t.isNotEmpty() && !busy) { onSend(t); input = "" } }
@@ -535,33 +533,6 @@ private fun ChatInputBar(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (reasoningLabel != null) {
-                val active = reasoningLabel != "إيقاف"
-                Surface(
-                    onClick = onReasoningClick,
-                    shape = CircleShape,
-                    color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                    else MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(
-                        1.dp,
-                        if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                    ),
-                    modifier = Modifier.align(Alignment.Bottom).padding(bottom = 5.dp, end = 2.dp)
-                        .size(30.dp)
-                        .semantics {
-                            contentDescription = "مستوى التفكير: $reasoningLabel — اضغط للتبديل"
-                            role = Role.Button
-                        }
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        HermesIcon(
-                            HermesIcons.Thinking, null, modifier = Modifier.size(15.dp),
-                            tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
             Box(
                 Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 contentAlignment = Alignment.CenterStart

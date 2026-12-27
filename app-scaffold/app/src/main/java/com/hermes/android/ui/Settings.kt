@@ -1,3 +1,4 @@
+// ===== ui/Settings.kt =====
 package com.hermes.android.ui
 
 import android.Manifest
@@ -18,6 +19,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,8 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -109,9 +114,17 @@ fun SettingsScreen(
         Prefs.setThemeModeName(context, mode.name)
         state.themeMode = mode
     }
+
+    val pageGradient = Brush.verticalGradient(
+        0f to MaterialTheme.colorScheme.surface,
+        0.45f to MaterialTheme.colorScheme.surfaceContainerLow,
+        1f to MaterialTheme.colorScheme.surface
+    )
+
     Column(
         Modifier
             .fillMaxSize()
+            .background(pageGradient)
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.md),
@@ -192,17 +205,17 @@ fun SettingsScreen(
                 SettingsNavCard(
                     HermesIcons.Providers,
                     "المزوّدون والنماذج",
-                    "${hermesProviders.size - 1} مزوّداً + Custom — مفاتيح API واكتشاف النماذج"
+                    "${hermesProviders.size - 1} + Custom — مفاتيح واكتشاف"
                 ) { go(HermesRoute.PROVIDERS) }
                 SettingsNavCard(
                     HermesIcons.Skills,
                     "المهارات والذاكرة",
-                    "مهارات الوكيل وما يتذكره عنك"
+                    "مهارات الوكيل وذاكرته"
                 ) { go(HermesRoute.SKILLS) }
                 SettingsNavCard(
                     HermesIcons.Gateways,
                     "بوابات المراسلة",
-                    "Telegram · Discord · MCP والمزيد"
+                    "Telegram · Discord · MCP"
                 ) { go(HermesRoute.GATEWAYS) }
             }
         }
@@ -211,7 +224,7 @@ fun SettingsScreen(
             SettingsNavCard(
                 HermesIcons.Terminal,
                 "الطرفية",
-                "جلسة bash داخل Ubuntu للمستخدم الخبير"
+                "bash داخل Ubuntu"
             ) { go(HermesRoute.TERMINAL) }
         }
 
@@ -219,22 +232,22 @@ fun SettingsScreen(
             Column {
                 ToggleRow(
                     "خدمة دائمة",
-                    "إشعار ثابت أثناء العمل في الخلفية",
+                    "إشعار دائم",
                     state.backgroundAlways
                 ) { state.updateBackgroundAlways(it) }
                 ToggleRow(
                     "WakeLock",
-                    "إبقاء المعالج مستيقظاً أثناء المهام",
+                    "إبقاء المعالج مستيقظاً",
                     state.wakeLock
                 ) { state.updateWakeLock(it) }
                 ToggleRow(
-                    "بدء عند إقلاع الهاتف",
+                    "بدء عند الإقلاع",
                     "بعد فتح القفل",
                     state.bootStart
                 ) { state.updateBootStart(it) }
                 ToggleRow(
                     "إشعارات المهام",
-                    "اكتمال المهام والتثبيت وطلبات الموافقة",
+                    "اكتمال المهام والموافقات",
                     state.taskNotifications
                 ) { enabled ->
                     state.updateTaskNotifications(enabled)
@@ -247,7 +260,7 @@ fun SettingsScreen(
                 }
                 ToggleRow(
                     "اتجاه عربي RTL",
-                    "قلب اتجاه الواجهة كاملة فوراً",
+                    "قلب الواجهة فوراً",
                     state.rtl
                 ) {
                     Prefs.setRtl(context, it)
@@ -260,12 +273,12 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 AboutRow(
                     "إشعارات",
-                    if (state.notificationsGranted) "ممنوح" else "غير ممنوح بعد"
+                    if (state.notificationsGranted) "ممنوح" else "غير ممنوح"
                 )
                 if (!state.notificationsGranted) NotificationGrantButton(state)
                 AboutRow(
-                    "استثناء البطارية (Xiaomi/Redmi)",
-                    if (state.batteryExempt) "ممنوح" else "غير ممنوح بعد"
+                    "استثناء البطارية",
+                    if (state.batteryExempt) "ممنوح" else "غير ممنوح"
                 )
                 if (!state.batteryExempt) {
                     SecondaryAction(
@@ -274,13 +287,13 @@ fun SettingsScreen(
                     ) { state.requestBatteryExemption() }
                 }
                 ToggleRow(
-                    "مشاركة تخزين الهاتف مع Ubuntu",
-                    "غير مفعّلة بعد — مشاريعك محفوظة داخل Ubuntu",
+                    "مشاركة تخزين الهاتف",
+                    "غير مفعّلة",
                     state.storageShared,
                     enabled = false
                 ) { }
                 Text(
-                    state.storageText.ifEmpty { "حجم Ubuntu وHermes يظهر هنا بعد التثبيت." },
+                    state.storageText.ifEmpty { "حجم Ubuntu وHermes يظهر بعد التثبيت." },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -289,7 +302,7 @@ fun SettingsScreen(
                     Modifier.fillMaxWidth()
                 ) { state.backup() }
                 Text(
-                    "تُحفظ النسخة داخل Ubuntu في /root/projects — انسخها عبر الطرفية للوصول إليها من تطبيقات الهاتف.",
+                    "النسخة داخل /root/projects.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -305,7 +318,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                     SecondaryAction(
-                        "فحص تحديث التطبيق",
+                        "فحص التطبيق",
                         Modifier.weight(1f),
                         enabled = !state.updateBusy
                     ) { state.checkForUpdate() }
@@ -338,7 +351,7 @@ fun SettingsScreen(
                 Modifier.fillMaxWidth()
             ) { state.emergencyStop() }
             Text(
-                "يوقف المحادثة وGateway والمعاينة والطرفية والخدمة، ولا يعود شيء للعمل حتى تضغط «تشغيل» بنفسك.",
+                "يوقف المحادثة والبوابة والطرفية والخدمة.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -350,14 +363,14 @@ fun SettingsScreen(
                 AboutRow("المزوّد الحالي", state.provider.ifBlank { "—" })
                 AboutRow("النموذج الحالي", state.modelName.ifBlank { "—" })
                 AboutRow("اتجاه الواجهة", if (state.rtl) "عربي (RTL)" else "إنجليزي (LTR)")
-                AboutRow("المهارات", "${state.skills.size} مهارة مسجّلة")
+                AboutRow("المهارات", "${state.skills.size} مهارة")
                 AboutRow(
                     "المهام المجدولة",
-                    "${state.cronTasks.count { it.enabled }} مفعّلة من ${state.cronTasks.size}"
+                    "${state.cronTasks.count { it.enabled }} / ${state.cronTasks.size}"
                 )
                 AboutRow(
                     "البوابات",
-                    "${state.gateways.count { it.enabled }} مفعّلة من ${state.gateways.size}"
+                    "${state.gateways.count { it.enabled }} / ${state.gateways.size}"
                 )
             }
         }
@@ -377,6 +390,7 @@ private fun OnboardingCard() {
         shape = RoundedCornerShape(HermesRadius.lg),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
@@ -384,7 +398,7 @@ private fun OnboardingCard() {
                 Modifier
                     .fillMaxWidth()
                     .clickable { expanded = !expanded }
-                    .defaultMinSize(minHeight = 56.dp)
+                    .defaultMinSize(minHeight = 52.dp)
                     .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm)
                     .semantics {
                         contentDescription = if (expanded) "طي البدء السريع" else "عرض البدء السريع"
@@ -425,20 +439,11 @@ private fun OnboardingCard() {
                     ),
                     verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
                 ) {
-                    OnboardingStep(
-                        "1",
-                        "أول تشغيل يثبّت Ubuntu وHermes تلقائياً — تابع التقدم في «حالة النظام» وفي الإشعارات."
-                    )
-                    OnboardingStep(
-                        "2",
-                        "من زر النموذج أعلى الشاشة اختر مزوّدك ونموذجك؛ النماذج تُجلب تلقائياً بعد إدخال مفتاح API."
-                    )
-                    OnboardingStep(
-                        "3",
-                        "اسأل من «المحادثة» وسيعمل الوكيل بأدواته. مشاريع الويب تظهر كبطاقة معاينة، والمهام المجدولة تُعلمك عند اكتمالها."
-                    )
+                    OnboardingStep("1", "التثبيت تلقائي — تابع «حالة النظام».")
+                    OnboardingStep("2", "اختر المزوّد والنموذج من زر النموذج أعلى الشاشة.")
+                    OnboardingStep("3", "اسأل من «المحادثة»؛ الوكيل يعمل بأدواته.")
                     Text(
-                        "لعمل موثوق بالخلفية: امنح إذن الإشعارات واستثناء البطارية من قسم «الأذونات والتخزين».",
+                        "لعمل موثوق بالخلفية: الإشعارات واستثناء البطارية.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -494,7 +499,7 @@ private fun NotificationGrantButton(state: HermesUiState) {
     Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
         PrimaryAction(
             if (deniedOnce || Build.VERSION.SDK_INT < 33)
-                "فتح إعدادات إشعارات التطبيق"
+                "فتح إعدادات الإشعارات"
             else "منح إذن الإشعارات",
             Modifier.fillMaxWidth()
         ) {
@@ -505,7 +510,7 @@ private fun NotificationGrantButton(state: HermesUiState) {
             }
         }
         Text(
-            "بدون الإذن لن تصلك تنبيهات اكتمال المهام والتثبيت أثناء عمل Hermes بالخلفية.",
+            "بدون الإذن لا تصلك تنبيهات المهام.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -519,8 +524,17 @@ private fun ThemeChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = tween(90),
+        label = "themeChipScale"
+    )
+
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
         shape = RoundedCornerShape(HermesRadius.md),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer
         else MaterialTheme.colorScheme.surfaceContainer,
@@ -528,13 +542,20 @@ private fun ThemeChip(
         else MaterialTheme.colorScheme.onSurfaceVariant,
         border = BorderStroke(
             1.dp,
-            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
         ),
-        modifier = modifier.heightIn(min = 44.dp).semantics {
-            contentDescription = if (selected) "سمة $label — محددة" else "سمة $label"
-            role = Role.Button
-        }
+        shadowElevation = if (selected) 6.dp else 2.dp,
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .semantics {
+                contentDescription = if (selected) "سمة $label — محددة" else "سمة $label"
+                role = Role.Button
+            }
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.sm, vertical = 10.dp),
@@ -567,7 +588,7 @@ private fun SettingsNavCard(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .heightIn(min = 56.dp)
+            .heightIn(min = 52.dp)
             .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm)
             .semantics {
                 contentDescription = "$title — $subtitle"
@@ -592,7 +613,7 @@ private fun SettingsNavCard(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -636,9 +657,26 @@ fun AccentPickerCard(
     ) {
         hermesAccentOptions.forEach { option ->
             val isSelected = option.id == selected.id
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 0.93f else 1f,
+                animationSpec = tween(90),
+                label = "accentScale"
+            )
+
             Box(
                 Modifier
                     .size(44.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .shadow(
+                        elevation = if (isSelected) 5.dp else 1.5.dp,
+                        shape = CircleShape,
+                        clip = false
+                    )
                     .clip(CircleShape)
                     .background(Brush.linearGradient(listOf(option.primary, option.gradientPartner)))
                     .then(
@@ -648,7 +686,10 @@ fun AccentPickerCard(
                             Modifier
                         }
                     )
-                    .clickable { onPick(option) }
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null
+                    ) { onPick(option) }
                     .semantics {
                         contentDescription = "لون ${option.labelAr}${if (isSelected) " — محدد" else ""}"
                         role = Role.Button

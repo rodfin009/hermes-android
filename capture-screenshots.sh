@@ -121,6 +121,12 @@ sleep 2
 shot 03-model-sheet
 back
 
+# Plus options sheet: thinking toggle + level live here
+tap "خيارات المحادثة" desc
+sleep 2
+shot 10-plus-options
+back
+
 # Drawer
 tap "القائمة الجانبية" desc
 sleep 2

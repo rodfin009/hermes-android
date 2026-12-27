@@ -1,3 +1,4 @@
+// ===== ui/BrandIcons.kt =====
 package com.hermes.android.ui
 
 import android.graphics.BitmapFactory
@@ -45,17 +46,17 @@ import org.json.JSONObject
  * قاعدة الشعارات: الأصل من assets/provider-logos/ يفوز دائماً.
  * العلامات المرسومة والحروف بديل فقط عند غياب الأصل — لا تقليد يحل محل أصل موجود.
  *
- * NVIDIA: أُزيل من الحجر الصحي. الأصل assets/provider-logos/nvidia.svg
- * (Simple Icons CC0، عين NVIDIA الحقيقية) يُرسم الآن بلون العلامة الرسمي
- * الأخضر #76B900 عبر forceColor — لا عين مرسومة يدوياً بعد الآن.
+ * الحجر الصحي أدناه يقتصر على أصول ثبت فسادها بصرياً فقط:
+ *  - nous-portal: صورة شخص بدل شعار Nous.
+ *  - fireworks: مسار الأصل ضئيل/مبعثر؛ البديل علامة انفجار متجهية نظيفة بنفس لون العلامة.
+ *  - zai: مسار الأصل رذاذ أزرق غير مقروء؛ البديل Z متجهية نظيفة بنفس لون العلامة.
  *
- * الحجر الصحي أدناه يقتصر على أصول ثبت فسادها فقط. عند استبدال أي ملف
- * بأصل صحيح، احذف معرّفه من القائمة فوراً ليُعرض الأصل تلقائياً.
- *
- * بلاطة موحّدة داكنة لكل الشعارات (اتساق بصري)، واللون الرسمي في الرمز نفسه.
- * أصول SVG تُرسم بمساراتها وألوانها الأصلية (viewBox كامل، تحجيم Fit بلا قص).
+ * عند استبدال أي ملف بأصل صحيح، احذف معرّفه من القائمة فوراً ليُعرض الأصل تلقائياً.
  */
-enum class ProviderMark { OPENAI, CLAUDE, GEMINI, XAI, MISTRAL, META, MOONSHOT, NVIDIA, LETTER }
+enum class ProviderMark {
+    OPENAI, CLAUDE, GEMINI, XAI, MISTRAL, META, MOONSHOT,
+    NVIDIA, FIREWORKS, ZAI, LETTER
+}
 
 @Immutable
 data class ProviderBrand(
@@ -68,14 +69,10 @@ data class ProviderBrand(
 /** بلاطة موحّدة لكل الشعارات في الثيمين — خلفية الشعار لا تتغيّر بتغيّر المزوّد. */
 private val LogoTile = Color(0xFF14171F)
 private val NvidiaGreen = Color(0xFF76B900)
+private val FireworksPurple = Color(0xFFB794F6)
+private val ZaiBlue = Color(0xFF6D8DFF)
 
-/**
- * أصول ثبت فسادها — بديلها حرف/علامة بلون العلامة حتى يُستبدل الملف بأصل صحيح:
- *  - nous-portal: صورة شخص بدل شعار Nous (حرف N مقصود، لا أيقونة عامة).
- * أُزيل fireworks و zai/z-ai و anthropic من الحجر بعد فحص الملفات نفسها:
- * أصولها صالحة (lobehub MIT و simple-icons) وتُعرض الآن بشعاراتها الأصلية.
- */
-private val BAD_ASSET_IDS = setOf("nous-portal")
+private val BAD_ASSET_IDS = setOf("nous-portal", "fireworks", "zai")
 
 fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
     val white = Color(0xFFEDEFF5)
@@ -86,10 +83,10 @@ fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
         "anthropic" -> ProviderBrand("Anthropic", Color(0xFFD97757), ProviderMark.CLAUDE)
         "openrouter" -> ProviderBrand("OpenRouter", white, ProviderMark.LETTER, "R")
         "ramp-router" -> ProviderBrand("Ramp", Color(0xFFFFE95C), ProviderMark.LETTER, "R")
-        "fireworks" -> ProviderBrand("Fireworks", Color(0xFFB794F6), ProviderMark.LETTER, "F")
+        "fireworks" -> ProviderBrand("Fireworks", FireworksPurple, ProviderMark.FIREWORKS)
         "novita" -> ProviderBrand("Novita", Color(0xFF38BDF8), ProviderMark.LETTER, "N")
         "ai-gateway" -> ProviderBrand("AI Gateway", white, ProviderMark.LETTER, "▲")
-        "zai" -> ProviderBrand("z.ai", Color(0xFF6D8DFF), ProviderMark.LETTER, "Z")
+        "zai" -> ProviderBrand("z.ai", ZaiBlue, ProviderMark.ZAI)
         "kimi", "kimi-china" -> ProviderBrand("Moonshot", white, ProviderMark.MOONSHOT)
         "arcee" -> ProviderBrand("Arcee", Color(0xFFA78BFA), ProviderMark.LETTER, "A")
         "gmi-cloud" -> ProviderBrand("GMI", Color(0xFF22D3EE), ProviderMark.LETTER, "G")
@@ -110,7 +107,6 @@ fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
         "huggingface" -> ProviderBrand("Hugging Face", Color(0xFFFFD21E), ProviderMark.LETTER, "HF")
         "gemini", "vertex-ai" -> ProviderBrand("Gemini", Color(0xFF4285F4), ProviderMark.GEMINI)
         "aws-bedrock" -> ProviderBrand("AWS", Color(0xFFFF9900), ProviderMark.LETTER, "aws")
-        // NVIDIA: الأصل يفوز دائماً؛ البديل عند غياب الملف حرف N بالأخضر الرسمي — لا تقليد.
         "nvidia" -> ProviderBrand("NVIDIA", NvidiaGreen, ProviderMark.LETTER, "N")
         "ollama-cloud" -> ProviderBrand("Ollama", white, ProviderMark.LETTER, "O")
         "stepfun" -> ProviderBrand("StepFun", Color(0xFF60A5FA), ProviderMark.LETTER, "S")
@@ -119,14 +115,19 @@ fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
         else -> {
             val k = (id + " " + displayName).lowercase()
             when {
-                k.contains("openai") || k.contains("azure") -> ProviderBrand("OpenAI", white, ProviderMark.OPENAI)
-                k.contains("anthropic") || k.contains("claude") -> ProviderBrand("Anthropic", Color(0xFFD97757), ProviderMark.CLAUDE)
-                k.contains("gemini") || k.contains("google") -> ProviderBrand("Gemini", Color(0xFF4285F4), ProviderMark.GEMINI)
+                k.contains("openai") || k.contains("azure") ->
+                    ProviderBrand("OpenAI", white, ProviderMark.OPENAI)
+                k.contains("anthropic") || k.contains("claude") ->
+                    ProviderBrand("Anthropic", Color(0xFFD97757), ProviderMark.CLAUDE)
+                k.contains("gemini") || k.contains("google") ->
+                    ProviderBrand("Gemini", Color(0xFF4285F4), ProviderMark.GEMINI)
                 k.contains("nvidia") -> ProviderBrand("NVIDIA", NvidiaGreen, ProviderMark.LETTER, "N")
                 k.contains("xai") || k.contains("grok") -> ProviderBrand("xAI", white, ProviderMark.XAI)
-                k.contains("moonshot") || k.contains("kimi") -> ProviderBrand("Moonshot", white, ProviderMark.MOONSHOT)
+                k.contains("moonshot") || k.contains("kimi") ->
+                    ProviderBrand("Moonshot", white, ProviderMark.MOONSHOT)
                 k.contains("mistral") -> ProviderBrand("Mistral", Color(0xFFFF8205), ProviderMark.MISTRAL)
-                k.contains("meta") || k.contains("llama") -> ProviderBrand("Meta", Color(0xFF0082FB), ProviderMark.META)
+                k.contains("meta") || k.contains("llama") ->
+                    ProviderBrand("Meta", Color(0xFF0082FB), ProviderMark.META)
                 else -> ProviderBrand(
                     displayName.ifBlank { id }, white, ProviderMark.LETTER,
                     (displayName.ifBlank { id }).firstOrNull()?.uppercase() ?: "?"
@@ -140,7 +141,9 @@ fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
 private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
     val r = size.minDimension / 2f
     val c = center
-    fun dir(deg: Double) = Offset(cos(Math.toRadians(deg)).toFloat(), sin(Math.toRadians(deg)).toFloat())
+    fun dir(deg: Double) =
+        Offset(cos(Math.toRadians(deg)).toFloat(), sin(Math.toRadians(deg)).toFloat())
+
     when (brand.mark) {
         ProviderMark.OPENAI -> {
             val path = Path()
@@ -154,15 +157,27 @@ private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
                 path.lineTo(pOut.x, pOut.y)
                 path.lineTo(pNext.x, pNext.y)
             }
-            drawPath(path, brand.fg, style = Stroke(width = r * 0.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(
+                path,
+                brand.fg,
+                style = Stroke(width = r * 0.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
         }
+
         ProviderMark.CLAUDE -> {
             for (i in 0 until 12) {
                 val d = dir((i * 30).toDouble())
                 val len = if (i % 2 == 0) 0.95f else 0.68f
-                drawLine(brand.fg, c + d * (r * 0.22f), c + d * (r * len), strokeWidth = r * 0.17f, cap = StrokeCap.Round)
+                drawLine(
+                    brand.fg,
+                    c + d * (r * 0.22f),
+                    c + d * (r * len),
+                    strokeWidth = r * 0.17f,
+                    cap = StrokeCap.Round
+                )
             }
         }
+
         ProviderMark.GEMINI -> {
             val path = Path().apply {
                 moveTo(c.x, c.y - r)
@@ -180,19 +195,41 @@ private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
                 )
             )
         }
+
         ProviderMark.XAI -> {
-            drawLine(brand.fg, c + Offset(-r * 0.72f, -r * 0.78f), c + Offset(r * 0.72f, r * 0.78f), strokeWidth = r * 0.34f, cap = StrokeCap.Butt)
-            drawLine(brand.fg, c + Offset(r * 0.72f, -r * 0.78f), c + Offset(-r * 0.72f, r * 0.78f), strokeWidth = r * 0.16f, cap = StrokeCap.Butt)
+            drawLine(
+                brand.fg,
+                c + Offset(-r * 0.72f, -r * 0.78f),
+                c + Offset(r * 0.72f, r * 0.78f),
+                strokeWidth = r * 0.34f,
+                cap = StrokeCap.Butt
+            )
+            drawLine(
+                brand.fg,
+                c + Offset(r * 0.72f, -r * 0.78f),
+                c + Offset(-r * 0.72f, r * 0.78f),
+                strokeWidth = r * 0.16f,
+                cap = StrokeCap.Butt
+            )
         }
+
         ProviderMark.MISTRAL -> {
-            val colors = listOf(Color(0xFFFFD800), Color(0xFFFFAF00), Color(0xFFFF8205), Color(0xFFFA500F), Color(0xFFE10500))
+            val colors = listOf(
+                Color(0xFFFFD800), Color(0xFFFFAF00), Color(0xFFFF8205),
+                Color(0xFFFA500F), Color(0xFFE10500)
+            )
             val heights = listOf(0.45f, 0.7f, 1f, 0.7f, 0.45f)
             val w = size.width / 5f
             for (i in 0 until 5) {
                 val h = size.height * heights[i]
-                drawRect(colors[i], topLeft = Offset(i * w + w * 0.06f, size.height - h), size = androidx.compose.ui.geometry.Size(w * 0.88f, h))
+                drawRect(
+                    colors[i],
+                    topLeft = Offset(i * w + w * 0.06f, size.height - h),
+                    size = androidx.compose.ui.geometry.Size(w * 0.88f, h)
+                )
             }
         }
+
         ProviderMark.META -> {
             val path = Path().apply {
                 moveTo(c.x - r, c.y)
@@ -202,14 +239,53 @@ private fun DrawScope.drawBrandMark(brand: ProviderBrand) {
                 cubicTo(c.x - r * 0.1f, c.y + r * 0.95f, c.x - r, c.y + r * 0.95f, c.x - r, c.y)
                 close()
             }
-            drawPath(path, brand.fg, style = Stroke(width = r * 0.22f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(
+                path,
+                brand.fg,
+                style = Stroke(width = r * 0.22f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
         }
+
         ProviderMark.MOONSHOT -> {
             drawCircle(brand.fg, radius = r * 0.92f, center = c)
             drawCircle(LogoTile, radius = r * 0.78f, center = c + Offset(r * 0.48f, -r * 0.18f))
         }
-        // أُزيلت العين المرسومة يدوياً نهائياً — الأصل الحقيقي من assets هو المصدر الوحيد،
-        // والبديل عند غيابه حرف N. القيمة محفوظة في الـ enum لتوافق أي مرجع خارجي.
+
+        ProviderMark.FIREWORKS -> {
+            for (i in 0 until 10) {
+                val d = dir((i * 36 - 90).toDouble())
+                val inner = if (i % 2 == 0) 0.16f else 0.30f
+                val outer = if (i % 2 == 0) 0.94f else 0.68f
+                drawLine(
+                    brand.fg,
+                    c + d * (r * inner),
+                    c + d * (r * outer),
+                    strokeWidth = r * 0.16f,
+                    cap = StrokeCap.Round
+                )
+            }
+            drawCircle(brand.fg, radius = r * 0.15f, center = c)
+        }
+
+        ProviderMark.ZAI -> {
+            val path = Path().apply {
+                moveTo(c.x - r * 0.72f, c.y - r * 0.62f)
+                lineTo(c.x + r * 0.72f, c.y - r * 0.62f)
+                lineTo(c.x - r * 0.72f, c.y + r * 0.62f)
+                lineTo(c.x + r * 0.72f, c.y + r * 0.62f)
+            }
+            drawPath(
+                path,
+                brand.fg,
+                style = Stroke(width = r * 0.24f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawCircle(
+                brand.fg,
+                radius = r * 0.12f,
+                center = Offset(c.x + r * 0.68f, c.y + r * 0.72f)
+            )
+        }
+
         ProviderMark.NVIDIA -> Unit
         ProviderMark.LETTER -> Unit
     }
@@ -264,10 +340,15 @@ private fun parseSvgColor(raw: String?): Color? {
     }
 }
 
-private fun loadLogo(context: android.content.Context, providerId: String, displayName: String): LogoAsset? {
+private fun loadLogo(
+    context: android.content.Context,
+    providerId: String,
+    displayName: String
+): LogoAsset? {
     val key = providerId.lowercase()
     if (key in BAD_ASSET_IDS) return null
     if (logoCache.containsKey(key)) return logoCache[key]
+
     val result = runCatching {
         val index = logoIndex ?: run {
             val json = context.assets.open("provider-logos/logos.json").bufferedReader().readText()
@@ -289,7 +370,8 @@ private fun loadLogo(context: android.content.Context, providerId: String, displ
             val vbW = vb?.get(3)?.toFloatOrNull()?.takeIf { it > 0 } ?: 24f
             val vbH = vb?.get(4)?.toFloatOrNull()?.takeIf { it > 0 } ?: vbW
             val svgFill = svgAttr(
-                Regex("""<svg\b[^>]*>""", RegexOption.IGNORE_CASE).find(text)?.value ?: "", "fill"
+                Regex("""<svg\b[^>]*>""", RegexOption.IGNORE_CASE).find(text)?.value ?: "",
+                "fill"
             )
             val paths = mutableListOf<LogoPath>()
             Regex("""<path\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -307,10 +389,12 @@ private fun loadLogo(context: android.content.Context, providerId: String, displ
             if (paths.isEmpty()) return@runCatching null
             LogoAsset(paths, vbX, vbY, vbW, vbH, null)
         } else {
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: return@runCatching null
             LogoAsset(emptyList(), 0f, 0f, 24f, 24f, bmp.asImageBitmap())
         }
     }.getOrNull()
+
     logoCache[key] = result
     return result
 }
@@ -326,11 +410,14 @@ fun ProviderLogo(
     val brand = remember(providerId, displayName) { providerBrand(providerId, displayName) }
     val context = LocalContext.current
     val logo = remember(providerId, displayName) { loadLogo(context, providerId, displayName) }
-    // NVIDIA: اللون الرسمي #76B900 إلزامي على الأصل الأحادي (Simple Icons path بلا fill).
     val forceColor: Color? = if (providerId.equals("nvidia", true)) NvidiaGreen else null
     val shape = RoundedCornerShape(size * 0.26f)
+
     Box(
-        modifier.size(size).clip(shape).background(LogoTile)
+        modifier
+            .size(size)
+            .clip(shape)
+            .background(LogoTile)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
@@ -341,6 +428,7 @@ fun ProviderLogo(
                 modifier = Modifier.matchParentSize().padding(size * 0.12f),
                 contentScale = ContentScale.Fit
             )
+
             logo != null && logo.paths.isNotEmpty() -> Canvas(
                 Modifier.matchParentSize().padding(size * 0.16f)
             ) {
@@ -353,6 +441,7 @@ fun ProviderLogo(
                     }
                 }
             }
+
             brand.mark == ProviderMark.LETTER -> Text(
                 brand.letter,
                 color = brand.fg,
@@ -365,7 +454,10 @@ fun ProviderLogo(
                 fontFamily = if (brand.letter == ">_") FontFamily.Monospace else FontFamily.Default,
                 maxLines = 1
             )
-            else -> Canvas(Modifier.matchParentSize().padding(size * 0.2f)) { drawBrandMark(brand) }
+
+            else -> Canvas(Modifier.matchParentSize().padding(size * 0.2f)) {
+                drawBrandMark(brand)
+            }
         }
     }
 }
