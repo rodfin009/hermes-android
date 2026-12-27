@@ -442,7 +442,7 @@ fun ChatOptionsSheet(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
-                .height(320.dp)
+                .height(337.dp)
         ) {
             AnimatedContent(
                 targetState = page,
@@ -494,14 +494,23 @@ fun ChatOptionsSheet(
                             label = "رفع صورة",
                             onClick = { onDismiss(); onPickImage() }
                         )
+                        Spacer(Modifier.height(8.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
                         OptionAction(
                             icon = HermesIcons.PreviewWindow,
                             label = "معاينة",
+                            accent = true,
                             onClick = { onDismiss(); onPreview() }
                         )
                         OptionAction(
                             icon = HermesIcons.Thinking,
                             label = "التفكير",
+                            accent = true,
                             trailingText = thinkingStatus,
                             onClick = { page = ChatOptionsPage.THINKING }
                         )
@@ -554,6 +563,7 @@ private fun OptionAction(
     label: String,
     modifier: Modifier = Modifier,
     trailingText: String? = null,
+    accent: Boolean = false,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -580,8 +590,8 @@ private fun OptionAction(
             HermesIcon(
                 icon,
                 null,
-                modifier = Modifier.size(20.dp),
-                tint = c.onSurfaceVariant
+                modifier = Modifier.size(24.dp),
+                tint = if (accent) c.primary else c.onSurfaceVariant
             )
             Text(
                 label,
@@ -599,7 +609,7 @@ private fun OptionAction(
                     maxLines = 1
                 )
             }
-            HermesForwardChevron(tint = c.onSurfaceVariant)
+            if (accent) HermesForwardChevron(tint = c.onSurfaceVariant)
         }
     }
 }

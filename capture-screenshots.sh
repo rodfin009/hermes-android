@@ -213,10 +213,11 @@ sleep 1
 back
 sleep 1
 tap "خيارات المحادثة" desc
-sleep 1
-tap "معاينة" exact
 sleep 2
+tap "معاينة" exact || tap "معاينة" contains
+sleep 3
 shot 07-preview
+grep -q "localhost" shots/07-preview.xml || fail "07-preview did not open preview screen"
 back
 sleep 1
 

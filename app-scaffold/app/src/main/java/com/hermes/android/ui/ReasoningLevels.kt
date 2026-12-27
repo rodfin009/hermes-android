@@ -3,7 +3,12 @@ package com.hermes.android.ui
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -27,6 +32,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hermes.android.linux.ProotRunner
 import kotlinx.coroutines.Dispatchers
@@ -340,12 +346,33 @@ fun ReasoningOptionsSection(
                     }
                 }
             }
-            if (spec == ReasoningSpec.None) {
-                Text(
-                    "لا مستويات معلنة لهذا النموذج بعد — تُجلب تلقائياً عند توفرها.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant
-                )
+            if (levelValues.isEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        Modifier.size(64.dp).background(c.surfaceContainerHigh, RoundedCornerShape(20.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HermesIcon(HermesIcons.Thinking, null, modifier = Modifier.size(28.dp), tint = c.primary)
+                    }
+                    Text(
+                        "لا توجد مستويات تفكير",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        "هذا النموذج لا يتيح تعديل مستوى التفكير بعد — تُجلب المستويات تلقائياً عند توفرها، ويمكنك تشغيل التفكير أو إيقافه فقط.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 280.dp)
+                    )
+                }
             }
             state.reasoningError?.let {
                 Text(
