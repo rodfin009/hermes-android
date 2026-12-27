@@ -153,7 +153,7 @@ object DebugVerification {
     }
 
     fun seedMemorySaved(state: HermesUiState) {
-        state.applySeededMemorySaved(
+        state.verifyMemoryPersistence(
             mem = "ملاحظة تجريبية: الوكيل يتذكر سياق المشروع.",
             usr = "تفضيل تجريبي: العربية، إجابات مختصرة.")
     }

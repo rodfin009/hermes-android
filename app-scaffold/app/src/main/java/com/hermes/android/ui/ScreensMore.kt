@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -186,6 +187,17 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                             onClick = { state.updateSubagentLimit(n.toFloat()) },
                             label = { Text(n.toString()) },
                             shape = RoundedCornerShape(HermesRadius.md),
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true, selected = selected,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+                            ),
                             modifier = Modifier
                                 .heightIn(min = 36.dp)
                                 .semantics {
@@ -257,6 +269,17 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                             onClick = { newSchedule = option },
                             label = { Text(option) },
                             shape = RoundedCornerShape(HermesRadius.md),
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true, selected = selected,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+                            ),
                             modifier = Modifier
                                 .heightIn(min = 36.dp)
                                 .semantics {
@@ -477,8 +500,8 @@ private fun MemoryField(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(HermesRadius.md),
             textStyle = MaterialTheme.typography.bodyMedium,
-            minLines = 3,
-            maxLines = 6
+            minLines = 1,
+            maxLines = 8
         )
     }
 }

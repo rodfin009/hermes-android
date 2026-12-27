@@ -125,7 +125,7 @@ private val NightInkDark = darkColorScheme(
     primary = Color(0xFF818CF8), onPrimary = Color(0xFF0B0D14),
     primaryContainer = Color(0xFF2E1065), onPrimaryContainer = Color(0xFFE0E7FF),
     secondary = Color(0xFFA78BFA), onSecondary = Color(0xFF0B0D14),
-    secondaryContainer = Color(0xFF3B0764), onSecondaryContainer = Color(0xFFEDE9FE),
+    secondaryContainer = Color(0xFF2D304D), onSecondaryContainer = Color(0xFFE6E8EE),
     tertiary = Color(0xFFA78BFA), onTertiary = Color(0xFF0B0D14),
     tertiaryContainer = Color(0xFF3B0764), onTertiaryContainer = Color(0xFFEDE9FE),
     background = Color(0xFF0A0B0F), onBackground = Color(0xFFE6E8EE),

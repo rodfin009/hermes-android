@@ -5,7 +5,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -264,14 +263,12 @@ fun AppDrawerContent(
                 }
             }
             Spacer(Modifier.height(HermesSpacing.md))
-            BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = HermesSpacing.md)
+            Column(
+                Modifier.weight(1f).fillMaxWidth()
+                    .padding(horizontal = HermesSpacing.md)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.Top
             ) {
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                        .height(maxHeight),
-                    verticalArrangement = Arrangement.Top
-                ) {
                   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DrawerSectionTitle("الجلسات الأخيرة")
                     if (recentSessions.isNotEmpty()) {
@@ -315,7 +312,7 @@ fun AppDrawerContent(
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
                   }
-                  Spacer(Modifier.weight(1f))
+                  Spacer(Modifier.height(HermesSpacing.lg))
                   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     HorizontalDivider(
                         Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
@@ -327,7 +324,6 @@ fun AppDrawerContent(
                     }
                     Spacer(Modifier.height(HermesSpacing.md))
                   }
-                }
             }
         }
     }

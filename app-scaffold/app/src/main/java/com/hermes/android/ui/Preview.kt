@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -680,10 +682,11 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                                 )
                             )
                         }
-                        .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.lg),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Spacer(Modifier.weight(1f))
                     Column(
                         Modifier.widthIn(max = 320.dp).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -718,7 +721,7 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                             textAlign = TextAlign.Center
                         )
                     }
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(HermesSpacing.xxl))
                     Column(
                         Modifier.widthIn(max = 320.dp).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)

@@ -219,7 +219,7 @@ if [ "$STREAM_OK" != "1" ]; then
 fi
 echo "SEEDED STREAMING VERIFIED"
 
-# ---- 15: seeded memory-saved feedback (debug intent extra; UI proof only) ----
+# ---- 15: seeded memory-saved feedback (real disk write + read-back markers) ----
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity --ez seedDebugMemorySaved true
 sleep 8
@@ -241,6 +241,18 @@ if ! grep -q "تم حفظ الذاكرة" shots/15-memory-saved.xml; then
   exit 1
 fi
 echo "SEEDED MEMORY SAVED VERIFIED"
+adb logcat -d -s HermesMemoryVerify > shots/memory-verify-logcat.txt || true
+cat shots/memory-verify-logcat.txt
+MEM_OK=1
+grep -q "MEMORY_VERIFY_WRITE_OK" shots/memory-verify-logcat.txt || MEM_OK=0
+grep -q "MEMORY_VERIFY_READBACK_OK" shots/memory-verify-logcat.txt || MEM_OK=0
+if [ "$MEM_OK" != "1" ]; then
+  echo "ERROR: memory persistence markers absent (MEMORY_VERIFY_WRITE_OK / MEMORY_VERIFY_READBACK_OK)"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "MEMORY PERSISTENCE VERIFIED (write + read-back)"
 
 FAIL=0
 assert_xml_grep() {

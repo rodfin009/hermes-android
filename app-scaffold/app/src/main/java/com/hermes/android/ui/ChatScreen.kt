@@ -411,11 +411,10 @@ private fun WelcomeEmpty(
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .heightIn(min = maxHeight)
-                .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.Center
         ) {
-            Spacer(Modifier.height(1.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Appear { WelcomeLogo() }
                 Spacer(Modifier.height(16.dp))
@@ -432,6 +431,7 @@ private fun WelcomeEmpty(
                     MissingKeyWarning(providerName, onOpenProviders)
                 }
             }
+            Spacer(Modifier.height(28.dp))
             Column {
                 suggestions.chunked(2).forEachIndexed { rowIndex, row ->
                     Appear(140 + rowIndex * 60) {

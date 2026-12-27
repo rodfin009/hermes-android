@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -856,6 +857,40 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     memorySaved = false
                     memoryError = e.message ?: "تعذّر حفظ الذاكرة"
                     banner = "فشل حفظ الذاكرة: ${e.message}"
+                }
+            }
+        }
+    }
+
+    /** تحقق فعلي: كتابة الذاكرة على القرص ثم قراءتها ومطابقتها قبل إعلان الحفظ. */
+    fun verifyMemoryPersistence(mem: String, usr: String) {
+        memoryText = mem; userText = usr
+        memorySaving = true; memorySaved = false; memoryError = null
+        scope.launch(Dispatchers.IO) {
+            try {
+                data.saveMemory(mem, usr)
+                Log.i("HermesMemoryVerify", "MEMORY_VERIFY_WRITE_OK")
+                val readMem = data.readMemory()
+                val readUsr = data.readUser()
+                Log.i("HermesMemoryVerify", "MEMORY_VERIFY_READBACK mem=${readMem.length} usr=${readUsr.length}")
+                val ok = readMem == mem && readUsr == usr
+                if (ok) Log.i("HermesMemoryVerify", "MEMORY_VERIFY_READBACK_OK")
+                else Log.e("HermesMemoryVerify", "MEMORY_VERIFY_READBACK_FAIL")
+                withContext(Dispatchers.Main) {
+                    memorySaving = false
+                    memorySaved = ok
+                    if (ok) {
+                        memoryBaselineText = mem; memoryBaselineUser = usr
+                        banner = "حالة تجريبية: الذاكرة محفوظة"
+                    } else {
+                        memoryError = "تعذّر التحقق من حفظ الذاكرة"
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("HermesMemoryVerify", "MEMORY_VERIFY_WRITE_FAIL ${e.message}")
+                withContext(Dispatchers.Main) {
+                    memorySaving = false; memorySaved = false
+                    memoryError = e.message ?: "تعذّر حفظ الذاكرة"
                 }
             }
         }
