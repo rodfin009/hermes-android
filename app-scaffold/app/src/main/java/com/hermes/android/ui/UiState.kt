@@ -1,4 +1,3 @@
-// ===== ui/UiState.kt =====
 package com.hermes.android.ui
 
 import android.app.NotificationManager
@@ -42,10 +41,6 @@ enum class RunState(val label: String) {
     STOPPED("متوقف"), STARTING("يقلع…"), RUNNING("يعمل"), ERROR("خطأ"), NOT_INSTALLED("غير مثبّت")
 }
 
-/**
- * كل رسالة تحمل خطواتها وحالتها: خطأ صريح قابل لإعادة المحاولة،
- * إيقاف يدوي موسوم، وطابع زمني. رسائل الخطأ لا تُرسل ضمن التاريخ للنموذج.
- */
 data class ChatMessage(
     val id: Long,
     val fromUser: Boolean,
@@ -99,7 +94,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     private var messageSeq = 0L
     private fun nextMessageId(): Long = ++messageSeq
 
-    /** الإيقاف الطارئ يمنع حلقة الصحة من إعادة تشغيل Gateway حتى تشغيل يدوي. */
     @Volatile private var emergencyHalted = false
 
     fun stopChat() { chatJob?.cancel() }
@@ -127,11 +121,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var provider by mutableStateOf(Prefs.provider(appContext))
     var modelName by mutableStateOf(Prefs.model(appContext))
 
-    // حالة فراغ واحدة مصمّمة (WelcomeEmpty) — لا رسالة ترحيب مزروعة تحجبها.
     val messages = mutableStateListOf<ChatMessage>()
 
     var reasoningLevel by mutableStateOf("")
     var activeReasoningSpec by mutableStateOf(ReasoningCatalog.specFor(modelName))
+    var reasoningProvenance by mutableStateOf(ReasoningProvenance.MODEL_TABLE)
+    var reasoningNote by mutableStateOf("قاعدة محلية — تُجلب المستويات من Hermes تلقائياً…")
+    var reasoningSaving by mutableStateOf(false)
+    var reasoningError by mutableStateOf<String?>(null)
     var subagentLimit by mutableStateOf(UiPrefs.subagentLimit(appContext))
 
     fun providerId(): String =
@@ -147,16 +144,31 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         if (m.isBlank()) {
             activeReasoningSpec = ReasoningSpec.None
             reasoningLevel = ""
+            reasoningProvenance = ReasoningProvenance.FALLBACK
+            reasoningNote = "لا نموذج محدد — لا تحكم"
+            reasoningError = null
             return
         }
         scope.launch {
-            val spec = ReasoningBridge.resolveSpec(appContext, p, m)
+            val cap = HermesReasoning.capability(appContext, p, m)
             if (p == providerId() && m == modelName) {
-                activeReasoningSpec = spec
+                activeReasoningSpec = cap.spec
+                reasoningProvenance = cap.provenance
+                reasoningNote = cap.note
+                reasoningError = null
                 val saved = UiPrefs.reasoning(appContext, p, m)
-                reasoningLevel = saved?.takeIf { it in spec.options } ?: spec.default
-                if (reasoningLevel.isNotBlank()) {
-                    ReasoningBridge.applyToHermes(appContext, reasoningLevel)
+                reasoningLevel = saved?.takeIf { it in cap.spec.options }
+                    ?: cap.current?.takeIf { it in cap.spec.options }
+                    ?: cap.spec.default
+                if (reasoningLevel.isNotBlank() && reasoningLevel != cap.current) {
+                    scope.launch {
+                        HermesReasoning.setEffort(appContext, reasoningLevel).onSuccess {
+                            if (p == providerId() && m == modelName) {
+                                reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
+                                reasoningNote = "كُتب إلى Hermes: reasoning_effort=$reasoningLevel"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -165,8 +177,23 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun setReasoning(level: String) {
         if (level !in activeReasoningSpec.options) return
         reasoningLevel = level
-        UiPrefs.setReasoning(appContext, providerId(), modelName, level)
-        scope.launch { ReasoningBridge.applyToHermes(appContext, level) }
+        reasoningError = null
+        reasoningSaving = true
+        val p = providerId()
+        val m = modelName
+        UiPrefs.setReasoning(appContext, p, m, level)
+        scope.launch {
+            val result = HermesReasoning.setEffort(appContext, level)
+            reasoningSaving = false
+            if (p == providerId() && m == modelName) {
+                result.onSuccess {
+                    reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
+                    reasoningNote = "كُتب إلى Hermes: reasoning_effort=$level"
+                }.onFailure {
+                    reasoningError = it.message ?: "تعذّر حفظ مستوى التفكير"
+                }
+            }
+        }
     }
 
     fun cycleReasoning() {
@@ -181,10 +208,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         UiPrefs.setSubagentLimit(appContext, v)
     }
 
-    /**
-     * لا نرسل تلميح reasoning في prompt بعد الآن؛ الاختيار يُكتب إلى
-     * Hermes reasoning_effort عبر ReasoningBridge. نُبقي فقط حد الوكلاء.
-     */
+    /** مسار تحقق تجريبي — بدون مفتاح API. */
+    fun seedDebugThinking() { DebugVerification.seedThinkingInTurn(this) }
+    fun seedDebugDiscovery() { DebugVerification.seedModelDiscoveryBanner(this) }
+
     private fun sessionDirectives(): List<HermesApiClient.ChatTurn> {
         val parts = mutableListOf<String>()
         if (subagentLimit.roundToInt() != 3) {
@@ -549,7 +576,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
-    /** إعادة محاولة رد فاشل: يحذف رسالة الخطأ ويعيد إرسال آخر طلب دون تكراره. */
     fun retryReply(errorMsgId: Long) {
         if (chatBusy) return
         val idx = messages.indexOfLast { it.id == errorMsgId }

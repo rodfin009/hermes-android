@@ -1,0 +1,90 @@
+package com.hermes.android.ui
+
+/**
+ * مسار تحقق تجريبي بدون مفتاح API:
+ * يزرع محادثة فيها تفكير داخل الدور (فوق الرد)، ورسالة لاحقة تثبت بقاء التفكير
+ * قابلاً للطي. يُستدعى من شاشة التطوير/الاختبار فقط.
+ */
+object DebugVerification {
+    fun seedThinkingInTurn(state: HermesUiState) {
+        val now = System.currentTimeMillis()
+        state.messages.clear()
+
+        state.messages.add(
+            ChatMessage(
+                id = now + 1,
+                fromUser = true,
+                text = "اشرح لي خطة الاختبار",
+                done = true,
+                at = now
+            )
+        )
+        state.messages.add(
+            ChatMessage(
+                id = now + 2,
+                fromUser = false,
+                text = "هذه استجابة تجريبية مع تفكير محفوظ فوق الرد.",
+                done = true,
+                at = now + 1_000,
+                thinkingMs = 2_400,
+                steps = mutableListOf(
+                    ChatActivityStep(
+                        id = "seed-r1",
+                        kind = ChatActivityStep.Kind.REASONING,
+                        title = "التفكير",
+                        detail = "أفحص الطلب ثم أقسم الخطة إلى خطوات قابلة للتحقق.",
+                        running = false
+                    ),
+                    ChatActivityStep(
+                        id = "seed-t1",
+                        kind = ChatActivityStep.Kind.TOOL,
+                        title = "read_file",
+                        detail = "path=README.md",
+                        result = "تمت القراءة",
+                        running = false
+                    ),
+                    ChatActivityStep(
+                        id = "seed-r2",
+                        kind = ChatActivityStep.Kind.REASONING,
+                        title = "التفكير",
+                        detail = "النتيجة كافية لصياغة الرد النهائي.",
+                        running = false
+                    )
+                )
+            )
+        )
+        state.messages.add(
+            ChatMessage(
+                id = now + 3,
+                fromUser = true,
+                text = "تابع",
+                done = true,
+                at = now + 2_000
+            )
+        )
+        state.messages.add(
+            ChatMessage(
+                id = now + 4,
+                fromUser = false,
+                text = "تفكير الرسالة السابقة بقي ظاهراً وقابلاً للطي بعد الرسالة اللاحقة.",
+                done = true,
+                at = now + 3_000,
+                thinkingMs = 900,
+                steps = mutableListOf(
+                    ChatActivityStep(
+                        id = "seed-r3",
+                        kind = ChatActivityStep.Kind.REASONING,
+                        title = "التفكير",
+                        detail = "أتحقق من بقاء الخطوات بعد رسالة لاحقة.",
+                        running = false
+                    )
+                )
+            )
+        )
+        state.banner = "حالة تجريبية: تفكير داخل الدور + نموذج بلا مفتاح"
+    }
+
+    fun seedModelDiscoveryBanner(state: HermesUiState) {
+        state.banner = "اكتشاف النماذج التجريبي: 41 مزوّداً + Custom (بدون مفتاح)"
+    }
+}

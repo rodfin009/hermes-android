@@ -1,5 +1,6 @@
 package com.hermes.android.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,13 +64,6 @@ import com.hermes.android.data.ModelDiscovery
 import com.hermes.android.data.ProviderAuth
 import com.hermes.android.data.ProviderConfigStore
 
-/**
- * ورقة النموذج: اكتشاف تلقائي فعلي لنماذج المزوّد المحدد بالمفتاح المحفوظ،
- * بحث واحد بالأعلى يعمل أيضاً كإدخال يدوي («استخدام …»).
- * الترويسة مبسّطة (عيب الجولة 7/3): صف هوية واحد قابل للنقر (شعار + اسم + حالة
- * المفتاح + سهم) يبدّل وضع المزوّدين، ثم إجراء تحديث صغير، ثم إغلاق — فقط.
- * لا حبوب تفكير هنا إطلاقاً: مكانها ورقة خيارات «+» (إلزامي).
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProviders: () -> Unit) {
@@ -141,7 +135,6 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
         ) {
-            // ترويسة مبسّطة: هوية قابلة للنقر (تبدّل وضع المزوّدين) + تحديث + إغلاق.
             Row(
                 Modifier.fillMaxWidth().padding(top = HermesSpacing.xs, bottom = HermesSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
@@ -199,7 +192,6 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     containerColor = Color.Transparent
                 )
             }
-            // بحث واحد عصري بالأعلى — وفي وضع النماذج يعمل كإدخال يدوي أيضاً.
             Surface(
                 shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth()
@@ -345,7 +337,6 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                         }
                     }
                     if (!fetching && filteredModels.isEmpty() && !offerManual) {
-                        // حالة فراغ مدمجة: سطر واحد أنيق — أيقونة + رسالة + إجراء.
                         item(key = "empty") {
                             Surface(
                                 shape = RoundedCornerShape(HermesRadius.md),
@@ -391,9 +382,8 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
 }
 
 /**
- * خيارات المحادثة: النموذج، ثم التحكم الكامل بالتفكير (إلزامي):
- * مفتاح تشغيل/إيقاف واحد واضح + حبوب مستويات صغيرة (32dp) تظهر عند التشغيل.
- * لا تفكير في المؤلِّف ولا في ورقة النموذج بعد الآن.
+ * خيارات المحادثة: النموذج، ثم ReasoningOptionsSection — المستويات المجلوبة
+ * من Hermes تظهر صراحةً هنا فقط (لا Chip في المؤلِّف).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -407,10 +397,6 @@ fun ChatOptionsSheet(
     onOpenSystem: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val spec = state.reasoningSpec()
-    val offValue = "off"
-    val currentLevel = state.reasoningLevel.ifBlank { spec.default }
-    val thinkingOn = spec != ReasoningSpec.None && currentLevel != offValue
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -461,45 +447,7 @@ fun ChatOptionsSheet(
                 }
             }
             Spacer(Modifier.height(HermesSpacing.xs))
-            ToggleRow(
-                title = "التفكير",
-                subtitle = if (spec == ReasoningSpec.None) "هذا النموذج لا يعلن وضع تفكير." else "تفعيل الاستنتاج الموسّع للرد",
-                checked = thinkingOn,
-                enabled = spec != ReasoningSpec.None,
-                onCheckedChange = { on ->
-                    state.setReasoning(if (on) spec.options.first { it != offValue } else offValue)
-                }
-            )
-            if (spec is ReasoningSpec.Levels) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
-                ) {
-                    spec.options.filter { it != offValue }.forEach { level ->
-                        val selected = thinkingOn && level == state.reasoningLevel
-                        FilterChip(
-                            selected = selected,
-                            enabled = thinkingOn,
-                            onClick = { state.setReasoning(level) },
-                            label = {
-                                Text(ReasoningCatalog.labelOf(level), style = MaterialTheme.typography.labelMedium)
-                            },
-                            shape = CircleShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = thinkingOn, selected = selected,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant, selectedBorderColor = Color.Transparent
-                            ),
-                            modifier = Modifier.heightIn(min = 32.dp)
-                        )
-                    }
-                }
-            }
+            ReasoningOptionsSection(state)
             Spacer(Modifier.height(HermesSpacing.md))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(HermesSpacing.md))
@@ -516,31 +464,75 @@ fun ChatOptionsSheet(
                 OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.weight(1f), onOpenSkills)
                 OptionAction(HermesIcons.System, "حالة النظام", Modifier.weight(1f), onOpenSystem)
             }
-            Spacer(Modifier.height(HermesSpacing.xxl))
+            Spacer(Modifier.height(HermesSpacing.md))
+            Surface(
+                shape = RoundedCornerShape(HermesRadius.md),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.xs)
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusDot(state.gatewayState)
+                    Spacer(Modifier.width(HermesSpacing.sm))
+                    Text(
+                        "Gateway · ${state.gatewayState.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    val running = state.gatewayState == RunState.RUNNING ||
+                        state.gatewayState == RunState.STARTING
+                    TextButton(
+                        onClick = { state.toggleGateway() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.heightIn(min = 36.dp)
+                    ) {
+                        Text(
+                            if (running) "إيقاف" else "تشغيل",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(HermesSpacing.md))
         }
     }
 }
 
-/** صف إجراء نحيف بظل ناعم يرتفع عند الضغط + نبضة مقياس. */
 @Composable
-private fun OptionAction(icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun OptionAction(
+    @DrawableRes icon: Int,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick, shape = RoundedCornerShape(HermesRadius.md),
+        onClick = onClick,
+        shape = RoundedCornerShape(HermesRadius.lg),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        shadowElevation = rememberPressElevation(interaction, rest = 2.dp, pressed = 6.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         interactionSource = interaction,
-        modifier = modifier.heightIn(min = 48.dp).pressScale(interaction)
-            .semantics { contentDescription = label; role = Role.Button }
+        modifier = modifier.heightIn(min = 56.dp).pressScale(interaction)
     ) {
         Row(
-            Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             HermesIcon(icon, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

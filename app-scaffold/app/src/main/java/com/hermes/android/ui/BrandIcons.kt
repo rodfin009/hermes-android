@@ -1,4 +1,3 @@
-// ===== ui/BrandIcons.kt =====
 package com.hermes.android.ui
 
 import android.graphics.BitmapFactory
@@ -21,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -47,11 +47,11 @@ import org.json.JSONObject
  * العلامات المرسومة والحروف بديل فقط عند غياب الأصل — لا تقليد يحل محل أصل موجود.
  *
  * الحجر الصحي أدناه يقتصر على أصول ثبت فسادها بصرياً فقط:
- *  - nous-portal: صورة شخص بدل شعار Nous.
  *  - fireworks: مسار الأصل ضئيل/مبعثر؛ البديل علامة انفجار متجهية نظيفة بنفس لون العلامة.
- *  - zai: مسار الأصل رذاذ أزرق غير مقروء؛ البديل Z متجهية نظيفة بنفس لون العلامة.
  *
- * عند استبدال أي ملف بأصل صحيح، احذف معرّفه من القائمة فوراً ليُعرض الأصل تلقائياً.
+ * nous-portal و zai لم يعودا محجورين: أصولهما الأصلية موجودة في assets/provider-logos/
+ * ويجب أن تُعرض بدلاً من الحرف N أو Z. anthropic يُعرض بأصله إن وجد، وإلا بعلامة Claude
+ * المتجهية — لا حرف AI.
  */
 enum class ProviderMark {
     OPENAI, CLAUDE, GEMINI, XAI, MISTRAL, META, MOONSHOT,
@@ -72,7 +72,29 @@ private val NvidiaGreen = Color(0xFF76B900)
 private val FireworksPurple = Color(0xFFB794F6)
 private val ZaiBlue = Color(0xFF6D8DFF)
 
-private val BAD_ASSET_IDS = setOf("nous-portal", "fireworks", "zai")
+/**
+ * لا نحجر nous-portal ولا zai ولا anthropic: أصولها الأصلية هي المطلوبة.
+ * fireworks فقط ما زال محجوراً لأن أصله المرفق غير مقروء بصرياً.
+ */
+private val BAD_ASSET_IDS = setOf("fireworks")
+
+/**
+ * أسماء بديلة لمفاتيح logos.json — نجرّبها قبل slug الاسم المعروض.
+ * لا ننشئ أصولاً ولا نخمّن ملفات غير موجودة؛ إن غاب الأصل نرجع للعلامة المتجهية.
+ */
+private val ASSET_ALIASES: Map<String, List<String>> = mapOf(
+    "nous-portal" to listOf("nous-portal", "nous", "nousresearch", "nous-research"),
+    "zai" to listOf("zai", "z-ai", "zai-org", "z-ai-org"),
+    "anthropic" to listOf("anthropic", "claude", "anthropic-ai"),
+    "openai" to listOf("openai", "openai-codex"),
+    "openai-codex" to listOf("openai-codex", "openai"),
+    "nvidia" to listOf("nvidia", "nvidia-build"),
+    "fireworks" to listOf("fireworks", "fireworks-ai"),
+    "novita" to listOf("novita", "novita-ai"),
+    "ai-gateway" to listOf("ai-gateway", "gateway"),
+    "ramp-router" to listOf("ramp-router", "ramp"),
+    "openrouter" to listOf("openrouter", "open-router")
+)
 
 fun providerBrand(id: String, displayName: String = ""): ProviderBrand {
     val white = Color(0xFFEDEFF5)
@@ -354,12 +376,19 @@ private fun loadLogo(
             val json = context.assets.open("provider-logos/logos.json").bufferedReader().readText()
             val obj = JSONObject(json)
             val map = mutableMapOf<String, String>()
-            obj.keys().forEach { k -> map[k] = obj.getJSONObject(k).getString("file") }
+            obj.keys().forEach { k ->
+                map[k.lowercase()] = obj.getJSONObject(k).getString("file")
+            }
             logoIndex = map
             map
         }
         val slug = displayName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-        val file = index[key] ?: index[slug] ?: return@runCatching null
+        val candidates = buildList {
+            addAll(ASSET_ALIASES[key].orEmpty())
+            add(key)
+            if (slug.isNotBlank()) add(slug)
+        }
+        val file = candidates.firstNotNullOfOrNull { index[it] } ?: return@runCatching null
         val bytes = context.assets.open("provider-logos/$file").readBytes()
         if (file.endsWith(".svg")) {
             val text = bytes.decodeToString()
@@ -426,16 +455,21 @@ fun ProviderLogo(
                 logo.bitmap,
                 contentDescription = displayName.ifBlank { providerId },
                 modifier = Modifier.matchParentSize().padding(size * 0.12f),
-                contentScale = ContentScale.Fit
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High
             )
 
             logo != null && logo.paths.isNotEmpty() -> Canvas(
                 Modifier.matchParentSize().padding(size * 0.16f)
             ) {
-                val s = minOf(this.size.width / logo.vbW, this.size.height / logo.vbH)
-                val tx = (this.size.width - logo.vbW * s) / 2f - logo.vbX * s
-                val ty = (this.size.height - logo.vbH * s) / 2f - logo.vbY * s
-                withTransform({ scale(s, s, Offset.Zero); translate(tx, ty) }) {
+                val s = minOf(size.width / logo.vbW, size.height / logo.vbH)
+                val dx = (size.width - logo.vbW * s) / 2f
+                val dy = (size.height - logo.vbH * s) / 2f
+                withTransform({
+                    translate(dx, dy)
+                    scale(s, s, Offset.Zero)
+                    translate(-logo.vbX, -logo.vbY)
+                }) {
                     logo.paths.forEach { p ->
                         drawPath(p.path, forceColor ?: p.color ?: brand.fg)
                     }

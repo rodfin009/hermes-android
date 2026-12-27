@@ -22,7 +22,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
@@ -210,11 +209,6 @@ val DefaultChatSuggestions: List<String> = listOf(
     "شغّل مشروع Next.js", "لخّص ملفاتي", "جدول موجزاً صباحياً", "ابحث في الويب"
 )
 
-/**
- * هوية Hermes الخاصة: حرف H بخطوة مائلة (رسول سريع) وشرارة صغيرة أعلى اليمين،
- * على تدرّج من لون الهوية إلى اللون الثالث. مرسوم بالكامل بـ Canvas — لا يعتمد
- * على أي شعار مزوّد. يُستخدم في الترحيب والدرج وكصورة رمزية صغيرة للردود.
- */
 @Composable
 fun HermesMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
     val primary = MaterialTheme.colorScheme.primary
@@ -259,15 +253,14 @@ fun ChatScreen(
         previewCard = state.previewCard, previewOpen = state.previewOpen, previewReloads = state.previewReloads,
         onPreviewExpand = onPreviewExpand, onPreviewDismiss = { state.dismissPreviewCard() },
         onPreviewRefresh = { state.refreshPreview() },
-        suggestions = suggestions, onRetry = { state.retryReply(it) }
+        suggestions = suggestions, onRetry = { state.retryReply(it) },
+        reasoningSpec = state.activeReasoningSpec,
+        reasoningLevel = state.reasoningLevel,
+        reasoningProvenance = state.reasoningProvenance,
+        reasoningSaving = state.reasoningSaving
     )
 }
 
-/**
- * تخطيط عمودي: القائمة تأخذ الوزن والمؤلِّف ملتصق أسفلها مباشرة.
- * المؤلِّف الآن نظيف كـ ChatGPT: إرفاق + حقل + إرسال فقط —
- * التحكم بالتفكير (تشغيل/إيقاف + المستوى) يعيش في ورقة خيارات «+» وحدها.
- */
 @Composable
 fun ChatPanel(
     messages: List<ChatMessage>, busy: Boolean, onSend: (String) -> Unit,
@@ -278,7 +271,11 @@ fun ChatPanel(
     previewCard: PreviewCard? = null, previewOpen: Boolean = false, previewReloads: Int = 0,
     onPreviewExpand: () -> Unit = {}, onPreviewDismiss: () -> Unit = {}, onPreviewRefresh: () -> Unit = {},
     suggestions: List<String> = DefaultChatSuggestions,
-    onRetry: (Long) -> Unit = {}
+    onRetry: (Long) -> Unit = {},
+    reasoningSpec: ReasoningSpec = ReasoningSpec.None,
+    reasoningLevel: String = "",
+    reasoningProvenance: ReasoningProvenance = ReasoningProvenance.FALLBACK,
+    reasoningSaving: Boolean = false
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -374,7 +371,10 @@ fun ChatPanel(
                 }
             }
         }
-        ChatInputBar(busy, onSend, onStop, onOpenOptions)
+        ChatInputBar(
+            busy, onSend, onStop, onOpenOptions,
+            reasoningSpec, reasoningLevel, reasoningProvenance, reasoningSaving
+        )
     }
 }
 
@@ -386,10 +386,6 @@ private fun suggestionIcon(s: String): Int = when {
     else -> HermesIcons.Skills
 }
 
-/**
- * ترحيب مدمج على طريقة ChatGPT: شعار Hermes + سطر واحد + شبكة اقتراحات
- * متساوية العرض (2×2) بارتفاع موحّد — بظل ناعم واستجابة ضغط محسوسة.
- */
 @Composable
 private fun WelcomeEmpty(
     suggestions: List<String>, enabled: Boolean,
@@ -401,15 +397,13 @@ private fun WelcomeEmpty(
         MaterialTheme.colorScheme.secondary,
         MaterialTheme.colorScheme.primary
     )
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val emptyHeight = maxHeight
+    Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize()
+            Modifier.align(Alignment.Center).fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(emptyHeight * 0.16f))
             Appear { WelcomeLogo() }
             Spacer(Modifier.height(16.dp))
             Appear(60) {
@@ -446,12 +440,10 @@ private fun WelcomeEmpty(
                     }
                 }
             }
-            Spacer(Modifier.height(emptyHeight * 0.18f))
         }
     }
 }
 
-/** خلية اقتراح موحّدة: ظل ناعم يرتفع عند الضغط + نبضة مقياس springية. */
 @Composable
 private fun SuggestionCell(
     s: String, tint: Color, enabled: Boolean,
@@ -462,17 +454,11 @@ private fun SuggestionCell(
         onClick = { onPick(s) },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = rememberPressElevation(interaction, rest = 3.dp, pressed = 8.dp),
-        modifier = modifier.height(52.dp).pressScale(interaction)
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(tint.copy(alpha = 0.55f), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                ),
-                RoundedCornerShape(16.dp)
-            )
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        shadowElevation = rememberPressElevation(interaction, rest = 1.dp, pressed = 4.dp),
+        modifier = modifier.height(44.dp).pressScale(interaction)
             .semantics { contentDescription = s; role = Role.Button }
     ) {
         Row(
@@ -490,7 +476,6 @@ private fun SuggestionCell(
     }
 }
 
-/** شعار Hermes بهالة تتنفس ببطء — نقطة الحياة الوحيدة في الشاشة الفارغة. */
 @Composable
 private fun WelcomeLogo() {
     val transition = rememberInfiniteTransition(label = "welcomeHalo")
@@ -508,8 +493,7 @@ private fun WelcomeLogo() {
                     ),
                     radius = size.minDimension / 2f, center = center
                 )
-            },
-            contentAlignment = Alignment.Center
+            }
         ) {
             HermesMark(size = 64.dp)
         }
@@ -517,13 +501,14 @@ private fun WelcomeLogo() {
 }
 
 /**
- * المؤلِّف المدمج والنحيف: صندوق واحد بصف واحد — إرفاق (+)، حقل نص ينمو حتى
- * 5 أسطر، زر إرسال دائري واضح عند وجود نص وخافت عند الفراغ.
- * لا شريحة تفكير هنا إطلاقاً: مكانها ورقة خيارات «+».
+ * المؤلِّف المدمج والنحيف: سطر التفكير (نص فقط) + صندوق واحد بصف واحد —
+ * إرفاق (+)، حقل نص، زر إرسال.
  */
 @Composable
 private fun ChatInputBar(
-    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit
+    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit,
+    reasoningSpec: ReasoningSpec, reasoningLevel: String,
+    reasoningProvenance: ReasoningProvenance, reasoningSaving: Boolean
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     fun submit() { val t = input.trim(); if (t.isNotEmpty() && !busy) { onSend(t); input = "" } }
@@ -534,40 +519,48 @@ private fun ChatInputBar(
         shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp)
     ) {
-        Row(
-            Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            HermesIconButton(
-                HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
-                modifier = Modifier.size(40.dp),
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) {
+            ReasoningComposerLine(
+                spec = reasoningSpec,
+                level = reasoningLevel,
+                provenance = reasoningProvenance,
+                saving = reasoningSaving,
+                onClick = onOpenOptions
             )
-            Box(
-                Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                contentAlignment = Alignment.CenterStart
+            Row(
+                verticalAlignment = Alignment.Bottom
             ) {
-                if (input.isEmpty()) Text(
-                    "رسالة إلى Hermes…", style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                HermesIconButton(
+                    HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
+                    modifier = Modifier.size(40.dp),
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                BasicTextField(
-                    value = input, onValueChange = { input = it },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "رسالة إلى Hermes" }
-                        .onPreviewKeyEvent { e ->
-                            if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
-                        },
-                    textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(onSend = { submit() })
-                )
+                Box(
+                    Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (input.isEmpty()) Text(
+                        "رسالة إلى Hermes…", style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    BasicTextField(
+                        value = input, onValueChange = { input = it },
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "رسالة إلى Hermes" }
+                            .onPreviewKeyEvent { e ->
+                                if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
+                            },
+                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(onSend = { submit() })
+                    )
+                }
+                SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
             }
-            SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
         }
     }
 }
@@ -625,7 +618,6 @@ private fun SpinningIcon(icon: Int, contentDescription: String?, modifier: Modif
     HermesIcon(icon, contentDescription, modifier = modifier.rotate(angle), tint = tint)
 }
 
-/** فقاعة المستخدم بلون السطح المتكيّف مع الثيم — لا تدرّج ولا نص أبيض مفروض. */
 @Composable
 private fun UserBubble(msg: ChatMessage) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -649,7 +641,6 @@ private fun UserBubble(msg: ChatMessage) {
     }
 }
 
-/** الرد: صورة Hermes صغيرة عند أول مقطع من الدور، بلا اسم نموذج مكرر. */
 @Composable
 private fun AssistantTurn(
     msg: ChatMessage, showHeader: Boolean,
@@ -736,10 +727,6 @@ private fun MessageActions(msg: ChatMessage) {
     }
 }
 
-/**
- * التفكير سطر واحد بسهم ينسدل — بلا صندوق حدود ولا خلفية،
- * والمحتوى المكشوف على خط إرشادي رفيع مثل DeepSeek/Qwen.
- */
 @Composable
 private fun ThinkingPanel(msg: ChatMessage) {
     val steps = msg.steps
