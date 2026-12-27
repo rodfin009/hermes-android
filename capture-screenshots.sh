@@ -160,7 +160,7 @@ PART1_SHOTS=(
 )
 PART2_SHOTS=(
   15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
-  19-drawer-links 19-links 20-long-bottom 21-long-scrolled-up 22-long-back-down
+  19-drawer-links 19-links 19b-link-detail 19c-links-search 20-long-bottom 21-long-scrolled-up 22-long-back-down
 )
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
@@ -469,10 +469,28 @@ fi
 sleep 2
 shot 19-links
 LINKS_OK=1
-for needle in "الخدمات المرتبطة" "GitHub" "demo-user" "غير متصل" "الأدوات جاهزة" "الأدوات متوقفة"; do
+for needle in "ابحث عن خدمة" "متصلة" "GitHub" "Gmail" "demo-user" "عرض" "التوصيل" "متاحة للربط"; do
   grep -q "$needle" shots/19-links.xml || { fail "MISSING LINKS TEXT in 19: $needle"; LINKS_OK=0; }
 done
 grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
+# صفحة خدمة متصلة: الحسابات والأذونات وإلغاء الربط
+tap "GitHub" exact || tap "GitHub" contains
+sleep 2
+shot 19b-link-detail
+for needle in "الحسابات" "demo-user" "إضافة حساب جديد" "الأذونات" "القراءة" "الكتابة" "إجراءات الخلفية" "سماح" "اسأل" "رفض" "إلغاء الربط"; do
+  grep -q "$needle" shots/19b-link-detail.xml || { fail "MISSING LINK DETAIL TEXT in 19b: $needle"; LINKS_OK=0; }
+done
+# بحث يصفّي القائمة
+tap "رجوع إلى الروابط" desc || true
+sleep 1
+tap "ابحث عن خدمة" contains || true
+sleep 1
+adb shell input text "Outlook"
+sleep 2
+shot 19c-links-search
+grep -q "Outlook" shots/19c-links-search.xml || { fail "SEARCH DID NOT SHOW Outlook in 19c"; LINKS_OK=0; }
+if grep -q "GitHub" shots/19c-links-search.xml; then fail "SEARCH DID NOT FILTER GitHub in 19c"; LINKS_OK=0; fi
+adb shell input keyevent 111; sleep 1
 if [ "$LINKS_OK" != "1" ]; then
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/

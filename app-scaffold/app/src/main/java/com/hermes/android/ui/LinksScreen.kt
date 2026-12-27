@@ -2,47 +2,44 @@ package com.hermes.android.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
-import com.hermes.android.oauth.OAuthUiState
-
-import androidx.annotation.DrawableRes
-
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,35 +53,606 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hermes.android.oauth.OAuthUiState
 
-private fun linkIcon(id: String): Int = when (id) {
-    "github" -> HermesIcons.Code
-    "gitlab" -> HermesIcons.Git
-    "notion" -> HermesIcons.Layers
-    "slack" -> HermesIcons.Chat
-    "linear" -> HermesIcons.Tasks
-    "drive" -> HermesIcons.Database
-    else -> HermesIcons.Links
+/**
+ * صفحة الروابط مثل Muse: قائمة نظيفة ببحث، كل خدمة صف واحد بأيقونتها الأصلية
+ * واسمها و«التوصيل» بالجهة المقابلة تتحول «عرض» عند التوصيل. «عرض» تفتح صفحة
+ * الخدمة: الحسابات وإضافة حساب، أذونات قراءة/كتابة/خلفية سماح/اسأل/رفض مطبقة
+ * فعلياً، إعدادات بحسب موضوع الخدمة، وإلغاء الربط.
+ */
+@Composable
+fun LinksScreen(state: HermesUiState) {
+    var oauthSpec by remember { mutableStateOf<LinkServiceSpec?>(null) }
+    var pendingDisconnect by remember { mutableStateOf<LinkServiceSpec?>(null) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { state.loadLinksStatus() }
+
+    val selected = selectedId?.let { HermesLinksCatalog.byId(it) }
+    if (selected != null) {
+        LinkDetailScreen(
+            state = state,
+            spec = selected,
+            onBack = { selectedId = null },
+            onConnect = { oauthSpec = selected; state.startOAuth(selected) },
+            onDisconnect = { pendingDisconnect = selected }
+        )
+    } else {
+        LinksListScreen(
+            state = state,
+            onView = { selectedId = it.id },
+            onConnect = { oauthSpec = it; state.startOAuth(it) }
+        )
+    }
+
+    oauthSpec?.let { spec ->
+        state.oauthState?.let { ui ->
+            OAuthDialog(spec, ui, onDismiss = { oauthSpec = null; state.clearOAuthState() })
+        }
+    }
+    pendingDisconnect?.let { spec ->
+        ConfirmDialog(
+            title = "إلغاء ربط ${spec.displayName}؟",
+            text = if (spec.mcp != null)
+                "سيُحذف رمز الوصول وتُعطَّل الأدوات المرتبطة بهذه الخدمة."
+            else "سيُحذف رمز الوصول المحفوظ لهذه الخدمة.",
+            confirmLabel = "إلغاء الربط",
+            onConfirm = {
+                state.disconnectLink(spec)
+                pendingDisconnect = null
+                selectedId = null
+            },
+            onDismiss = { pendingDisconnect = null }
+        )
+    }
+}
+
+private fun linkStateOf(state: HermesUiState, spec: LinkServiceSpec): LinkConnectionState =
+    state.linkStates[spec.id] ?: LinkConnectionState(
+        status = if (spec.available) LinkStatus.DISCONNECTED else LinkStatus.UNAVAILABLE,
+        mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
+    )
+
+@Composable
+private fun LinksListScreen(
+    state: HermesUiState,
+    onView: (LinkServiceSpec) -> Unit,
+    onConnect: (LinkServiceSpec) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    val all = HermesLinksCatalog.all.filter {
+        q.isEmpty() || it.displayName.lowercase().contains(q) || it.descriptionAr.contains(query.trim())
+    }
+    val connected = all.filter { linkStateOf(state, it).status == LinkStatus.CONNECTED }
+    val available = all.filter {
+        it.available && linkStateOf(state, it).status != LinkStatus.CONNECTED
+    }
+    val unavailable = all.filter {
+        !it.available && linkStateOf(state, it).status != LinkStatus.CONNECTED
+    }
+    val c = MaterialTheme.colorScheme
+
+    LazyColumn(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+        contentPadding = PaddingValues(
+            horizontal = HermesSpacing.screen, vertical = HermesSpacing.sm
+        ),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+    ) {
+        item {
+            Text(
+                "اربط حساباتك أو اختر خدمة لإدارة أذوناتها.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.onSurfaceVariant
+            )
+            Spacer(Modifier.height(HermesSpacing.md))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                singleLine = true,
+                shape = RoundedCornerShape(999.dp),
+                placeholder = { Text("ابحث عن خدمة…") },
+                leadingIcon = {
+                    HermesIcon(HermesIcons.Search, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            HermesIcon(HermesIcons.Close, "مسح البحث", Modifier.size(18.dp), tint = c.onSurfaceVariant)
+                        }
+                    }
+                } else null,
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = c.surfaceContainerLow,
+                    focusedContainerColor = c.surfaceContainerLow,
+                    unfocusedBorderColor = c.outlineVariant.copy(alpha = 0.50f),
+                    focusedBorderColor = c.primary.copy(alpha = 0.70f)
+                )
+            )
+            state.linksError?.let { err ->
+                Spacer(Modifier.height(HermesSpacing.sm))
+                Text(err, style = MaterialTheme.typography.bodySmall, color = c.error)
+            }
+        }
+        if (all.isEmpty()) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                ) {
+                    HermesIcon(
+                        HermesIcons.Search, null, Modifier.size(28.dp),
+                        tint = c.onSurfaceVariant.copy(alpha = 0.5f)
+                    )
+                    Text("لا توجد خدمة مطابقة", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "جرّب اسماً آخر أو امسح البحث.",
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
+                    )
+                    TextButton(onClick = { query = "" }) { Text("مسح البحث") }
+                }
+            }
+        }
+        listOf(
+            "متصلة" to connected,
+            "متاحة للربط" to available,
+            "غير متاحة حالياً" to unavailable
+        ).forEach { (title, specs) ->
+            if (specs.isEmpty()) return@forEach
+            item(key = "h-$title") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = HermesSpacing.md, start = 4.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.onSurfaceVariant
+                    )
+                    Text(
+                        "${specs.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.onSurfaceVariant.copy(alpha = 0.72f)
+                    )
+                }
+            }
+            item(key = "g-$title") {
+                Surface(
+                    shape = RoundedCornerShape(HermesRadius.lg),
+                    color = c.surfaceContainerLow,
+                    border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        specs.forEachIndexed { index, spec ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 64.dp),
+                                    thickness = 0.5.dp,
+                                    color = c.outlineVariant.copy(alpha = 0.30f)
+                                )
+                            }
+                            LinkRow(
+                                spec = spec,
+                                link = linkStateOf(state, spec),
+                                busy = state.linksBusyId == spec.id,
+                                onView = { onView(spec) },
+                                onConnect = { onConnect(spec) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(HermesSpacing.lg)) }
+    }
 }
 
 @Composable
-private fun LinkStatusBadge(status: LinkStatus, toolsReady: Boolean = false) {
-    val success = MaterialTheme.semanticColors.success
-    val warning = MaterialTheme.semanticColors.warning
-    val error = MaterialTheme.colorScheme.error
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val (label, color) = when (status) {
-        // شارة واحدة تحمل الحالتين معاً عند الجاهزية — لا ثلاث شارات خضراء مكررة.
-        LinkStatus.CONNECTED -> (if (toolsReady) "متصل · الأدوات جاهزة" else "متصل") to success
-        LinkStatus.CHECKING -> "جارٍ التحقق…" to warning
-        LinkStatus.ERROR -> "خطأ في الربط" to error
-        LinkStatus.UNAVAILABLE -> "غير متاح بعد" to muted
-        LinkStatus.DISCONNECTED -> "غير متصل" to muted
+private fun LinkRow(
+    spec: LinkServiceSpec,
+    link: LinkConnectionState,
+    busy: Boolean,
+    onView: () -> Unit,
+    onConnect: () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    val connected = link.status == LinkStatus.CONNECTED
+    val isError = link.status == LinkStatus.ERROR && spec.available
+    val checking = busy || link.status == LinkStatus.CHECKING
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable { onView() }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .semantics { contentDescription = spec.displayName },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+    ) {
+        if (hasServiceIcon(spec.id)) {
+            ServiceIcon(spec.id, spec.displayName, size = 36.dp)
+        } else {
+            RowIconBox(HermesIcons.Links, spec.displayName)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                spec.displayName,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = if (spec.available || connected) c.onSurface else c.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            when {
+                checking -> Text(
+                    "جارٍ التحقق…", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.semanticColors.warning, maxLines = 1
+                )
+                isError -> Text(
+                    "يحتاج إعادة ربط", style = MaterialTheme.typography.bodySmall,
+                    color = c.error, maxLines = 1
+                )
+                connected && link.account.isNotBlank() -> Text(
+                    "⁦${link.account}⁩", style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                else -> Text(
+                    spec.descriptionAr, style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        when {
+            !spec.available && !connected -> Text(
+                "قريباً",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+            checking -> Box(
+                Modifier.size(width = 72.dp, height = 32.dp),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) }
+            connected -> PillAction("عرض", c.surfaceContainerHigh, c.onSurface,
+                BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.55f)), onView)
+            isError -> PillAction("إعادة", c.error.copy(alpha = 0.14f), c.error,
+                BorderStroke(1.dp, c.error.copy(alpha = 0.35f)), onConnect)
+            else -> PillAction("التوصيل", c.primary, c.onPrimary, null, onConnect)
+        }
+    }
+}
+
+@Composable
+private fun PillAction(
+    label: String, bg: Color, fg: Color, border: BorderStroke?, onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = bg,
+        border = border,
+        modifier = Modifier.height(32.dp).widthIn(min = 72.dp)
+    ) {
+        Box(
+            Modifier.padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun LinkDetailScreen(
+    state: HermesUiState,
+    spec: LinkServiceSpec,
+    onBack: () -> Unit,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    val link = linkStateOf(state, spec)
+    val connected = link.status == LinkStatus.CONNECTED
+    val busy = state.linksBusyId == spec.id || link.status == LinkStatus.CHECKING ||
+        link.mcpInstallStatus == McpInstallStatus.INSTALLING
+    val accounts = buildList {
+        addAll(state.linkAccounts[spec.id].orEmpty())
+        if (link.account.isNotBlank() && link.account !in this) add(link.account)
+    }
+    val perms = state.linkPermissions[spec.id] ?: LinkPermissions()
+
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(HermesSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                HermesIcon(HermesIcons.ChevronRight, "رجوع إلى الروابط", Modifier.size(22.dp))
+            }
+            Text("الروابط", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        }
+
+        // هوية الخدمة
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+        ) {
+            if (hasServiceIcon(spec.id)) {
+                ServiceIcon(spec.id, spec.displayName, size = 52.dp)
+            } else {
+                RowIconBox(HermesIcons.Links, spec.displayName)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    spec.displayName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1
+                )
+                Text(
+                    spec.descriptionAr,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.onSurfaceVariant, maxLines = 2
+                )
+            }
+            StatusDot(link.status, spec.available)
+        }
+        if (spec.noteAr.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(HermesRadius.md),
+                color = c.surfaceContainerHigh,
+                border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    spec.noteAr,
+                    Modifier.padding(HermesSpacing.md),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant
+                )
+            }
+        }
+        if (link.status == LinkStatus.ERROR && link.detail.isNotBlank()) {
+            Text(link.detail, style = MaterialTheme.typography.bodySmall, color = c.error)
+        }
+
+        // الحسابات
+        SectionTitle("الحسابات")
+        GroupCard {
+            if (accounts.isEmpty()) {
+                Text(
+                    if (connected) "حساب مرتبط" else "لا حساب مرتبط بعد",
+                    Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant
+                )
+            } else {
+                accounts.forEachIndexed { index, account ->
+                    if (index > 0) Hairline()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                    ) {
+                        Box(
+                            Modifier.size(32.dp).clip(CircleShape)
+                                .background(c.primary.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                account.take(1).uppercase(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold, color = c.primary
+                            )
+                        }
+                        Text(
+                            "⁦$account⁩",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        if (connected) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    Modifier.size(7.dp).clip(CircleShape)
+                                        .background(MaterialTheme.semanticColors.success)
+                                )
+                                Text(
+                                    "نشط", style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.semanticColors.success
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (spec.available) {
+                Hairline()
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(enabled = !busy) { onConnect() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                ) {
+                    HermesIcon(HermesIcons.Add, null, Modifier.size(18.dp), tint = c.primary)
+                    Text(
+                        if (connected) "إضافة حساب جديد" else "التوصيل عبر المتصفح",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold, color = c.primary
+                    )
+                }
+            }
+        }
+
+        // الأذونات
+        SectionTitle("الأذونات")
+        GroupCard {
+            PermissionRow(
+                "القراءة", "قراءة بيانات ${spec.displayName} والبحث فيها",
+                perms.read
+            ) { state.setLinkPermission(spec, "read", it) }
+            Hairline()
+            PermissionRow(
+                "الكتابة", "إنشاء أو تعديل أو إرسال باسمك",
+                perms.write
+            ) { state.setLinkPermission(spec, "write", it) }
+            Hairline()
+            PermissionRow(
+                "إجراءات الخلفية", "العمل تلقائياً في المهام المجدولة دون حضورك",
+                perms.background
+            ) { state.setLinkPermission(spec, "background", it) }
+        }
+        Text(
+            "تُحفظ الأذونات وتُكتب للوكيل؛ رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً، و«اسأل» يلزمه بطلب موافقتك قبل الإجراء.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
+        )
+
+        // إعدادات بحسب موضوع الخدمة
+        if (spec.settingsAr.isNotEmpty()) {
+            SectionTitle("إعدادات ${spec.displayName}")
+            GroupCard {
+                spec.settingsAr.forEachIndexed { index, item ->
+                    if (index > 0) Hairline()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                    ) {
+                        Text(
+                            item, Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 1
+                        )
+                        Text(
+                            permissionSummary(perms),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.onSurfaceVariant, maxLines = 1
+                        )
+                    }
+                }
+                if (spec.scopes.isNotEmpty()) {
+                    Hairline()
+                    Column(
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "نطاقات التفويض", style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            spec.scopes.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.onSurfaceVariant
+                        )
+                    }
+                }
+                if (spec.mcp != null) {
+                    Hairline()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("أداة الوكيل", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                mcpStatusText(link),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.onSurfaceVariant, maxLines = 1
+                            )
+                        }
+                        if (connected && !busy &&
+                            (!link.mcpEnabled || link.mcpInstallStatus != McpInstallStatus.READY)
+                        ) {
+                            TextButton(onClick = { state.installLinkMcp(spec) }) {
+                                Text("تجهيز وتفعيل")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (connected || link.status == LinkStatus.ERROR) {
+            Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                OutlinedButton(
+                    onClick = { state.verifyLink(spec) },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(HermesRadius.md)
+                ) {
+                    HermesIcon(HermesIcons.Refresh, null, Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("إعادة التحقق")
+                }
+            }
+            OutlinedButton(
+                onClick = onDisconnect,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(HermesRadius.md),
+                border = BorderStroke(1.dp, c.error.copy(alpha = 0.35f))
+            ) {
+                Text("إلغاء الربط", color = c.error, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(HermesSpacing.lg))
+    }
+}
+
+private fun permissionSummary(p: LinkPermissions): String {
+    fun ar(v: LinkPermission) = when (v) {
+        LinkPermission.ALLOW -> "سماح"
+        LinkPermission.ASK -> "اسأل"
+        LinkPermission.DENY -> "رفض"
+    }
+    return "قراءة ${ar(p.read)} · كتابة ${ar(p.write)}"
+}
+
+private fun mcpStatusText(link: LinkConnectionState): String = when {
+    link.mcpInstallStatus == McpInstallStatus.INSTALLING -> "جارٍ تثبيت الأداة…"
+    link.mcpInstallStatus == McpInstallStatus.CHECKING -> "جارٍ فحص الأداة…"
+    link.mcpInstallStatus == McpInstallStatus.FAILED -> "تعذّر تجهيز الأداة"
+    link.status == LinkStatus.CONNECTED && link.mcpEnabled &&
+        link.mcpInstallStatus == McpInstallStatus.READY -> "الأدوات جاهزة ومفعّلة"
+    link.status == LinkStatus.CONNECTED && link.mcpEnabled -> "بانتظار فحص الأداة"
+    link.status == LinkStatus.CONNECTED -> "الأدوات غير مفعّلة"
+    else -> "تُجهَّز عند الربط"
+}
+
+@Composable
+private fun StatusDot(status: LinkStatus, available: Boolean) {
+    val c = MaterialTheme.colorScheme
+    val (label, color) = when {
+        status == LinkStatus.CONNECTED -> "متصل" to MaterialTheme.semanticColors.success
+        status == LinkStatus.CHECKING -> "جارٍ التحقق" to MaterialTheme.semanticColors.warning
+        status == LinkStatus.ERROR && available -> "خطأ في الربط" to c.error
+        !available -> "غير متاح بعد" to c.onSurfaceVariant
+        else -> "غير متصل" to c.onSurfaceVariant
     }
     Surface(
         shape = RoundedCornerShape(999.dp),
@@ -98,314 +666,115 @@ private fun LinkStatusBadge(status: LinkStatus, toolsReady: Boolean = false) {
         ) {
             Box(Modifier.size(7.dp).clip(CircleShape).background(color))
             Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = color,
-                maxLines = 1
+                label, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = color, maxLines = 1
             )
         }
     }
 }
 
-/** زر إجراء مدمج 40dp لبطاقات الروابط — فصل/إعادة التحقق بلا أزرار عملاقة. */
 @Composable
-private fun LinkActionButton(
-    label: String,
-    @DrawableRes icon: Int,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    danger: Boolean = false,
-    onClick: () -> Unit
+private fun SectionTitle(title: String) {
+    Text(
+        title,
+        Modifier.padding(top = HermesSpacing.sm, start = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun GroupCard(content: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(HermesRadius.lg),
+        color = c.surfaceContainerLow,
+        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) { Column { content() } }
+}
+
+@Composable
+private fun Hairline() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 14.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+    )
+}
+
+@Composable
+private fun PermissionRow(
+    title: String, hint: String, selected: LinkPermission,
+    onSelect: (LinkPermission) -> Unit
+) {
+    Column(
+        Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                hint, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        PermissionSegmented(selected, onSelect)
+    }
+}
+
+@Composable
+private fun PermissionSegmented(
+    selected: LinkPermission, onSelect: (LinkPermission) -> Unit
 ) {
     val c = MaterialTheme.colorScheme
-    val base = if (danger) c.error else c.onSurface
-    val tint = if (enabled) base else base.copy(alpha = 0.38f)
-    val interaction = remember { MutableInteractionSource() }
-    OutlinedButton(
-        onClick = onClick, enabled = enabled,
-        modifier = modifier.height(40.dp).pressScale(interaction),
+    Surface(
+        modifier = Modifier.fillMaxWidth().height(36.dp),
         shape = RoundedCornerShape(HermesRadius.md),
-        border = BorderStroke(
-            1.dp,
-            if (danger) c.error.copy(alpha = 0.40f) else c.outlineVariant.copy(alpha = 0.65f)
-        ),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = base),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+        color = c.surfaceContainerHigh,
+        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.45f))
     ) {
-        HermesIcon(icon, null, modifier = Modifier.size(14.dp), tint = tint)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun McpStatusBadge(link: LinkConnectionState) {
-    val success = MaterialTheme.semanticColors.success
-    val warning = MaterialTheme.semanticColors.warning
-    val error = MaterialTheme.colorScheme.error
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-
-    val (label, color) = when {
-        link.status == LinkStatus.ERROR && link.mcpEnabled ->
-            "الأدوات متوقفة" to error
-        link.status == LinkStatus.ERROR ->
-            "الأدوات غير مفعّلة" to muted
-        link.mcpInstallStatus == McpInstallStatus.INSTALLING ->
-            "جارٍ تثبيت الأداة…" to warning
-        link.mcpInstallStatus == McpInstallStatus.CHECKING ->
-            "جارٍ فحص الأداة…" to warning
-        link.mcpInstallStatus == McpInstallStatus.FAILED ->
-            "تعذّر تجهيز الأداة" to error
-        link.status == LinkStatus.CONNECTED &&
-            link.mcpEnabled &&
-            link.mcpInstallStatus == McpInstallStatus.READY ->
-            "الأدوات جاهزة" to success
-        link.status == LinkStatus.CONNECTED && link.mcpEnabled ->
-            "بانتظار فحص الأداة" to warning
-        link.status == LinkStatus.CONNECTED && !link.mcpEnabled ->
-            "الأدوات غير مثبّتة" to warning
-        else ->
-            "تُجهَّز عند الربط" to muted
-    }
-
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = color.copy(alpha = 0.13f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.28f))
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            color = color,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun ScopeChip(label: String) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-        )
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun LinksScreen(state: HermesUiState) {
-    var oauthSpec by remember { mutableStateOf<LinkServiceSpec?>(null) }
-    var pendingDisconnect by remember { mutableStateOf<LinkServiceSpec?>(null) }
-    LaunchedEffect(Unit) { state.loadLinksStatus() }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(HermesSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
-    ) {
-        PlainSection("الخدمات المرتبطة") {
-            Text(
-                "اربط حساباتك من المتصفح فقط، بلا رمز شخصي. يُحفظ التفويض محلياً وبأمان داخل الجهاز، وتُجهَّز أدوات الربط تلقائياً للخدمات المدعومة.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            state.linksError?.let { err ->
-                Text(
-                    err,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            HermesLinksCatalog.all.forEach { spec ->
-                val link = state.linkStates[spec.id] ?: LinkConnectionState(
-                    status = if (spec.available) LinkStatus.DISCONNECTED else LinkStatus.UNAVAILABLE,
-                    mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
-                )
-                val busy = state.linksBusyId == spec.id ||
-                    link.status == LinkStatus.CHECKING ||
-                    link.mcpInstallStatus == McpInstallStatus.INSTALLING ||
-                    link.mcpInstallStatus == McpInstallStatus.CHECKING
-                val connected = link.status == LinkStatus.CONNECTED
-                val mcpReady = connected && link.mcpEnabled && link.mcpInstallStatus == McpInstallStatus.READY
-                val mcpActive = link.mcpInstallStatus == McpInstallStatus.INSTALLING ||
-                    link.mcpInstallStatus == McpInstallStatus.CHECKING ||
-                    link.mcpInstallStatus == McpInstallStatus.FAILED
-                // شارة الأدوات تظهر فقط حين تحمل معلومة غير مكررة (تحذير/تثبيت/فشل/توقف).
-                val showMcpChip = spec.mcp != null && !mcpReady &&
-                    (connected || link.status == LinkStatus.ERROR || mcpActive)
-                val borderColor = when (link.status) {
-                    LinkStatus.CONNECTED -> MaterialTheme.semanticColors.success.copy(alpha = 0.40f)
-                    LinkStatus.ERROR -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        Row(
+            Modifier.fillMaxSize().padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            listOf(
+                LinkPermission.ALLOW to "سماح",
+                LinkPermission.ASK to "اسأل",
+                LinkPermission.DENY to "رفض"
+            ).forEach { (mode, label) ->
+                val isSelected = mode == selected
+                val active = when (mode) {
+                    LinkPermission.ALLOW -> MaterialTheme.semanticColors.success
+                    LinkPermission.ASK -> c.primary
+                    LinkPermission.DENY -> c.error
                 }
-                Surface(
-                    shape = RoundedCornerShape(HermesRadius.lg),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, borderColor),
-                    modifier = Modifier.fillMaxWidth()
+                val bg by animateColorAsState(
+                    if (isSelected) active.copy(alpha = 0.18f) else Color.Transparent,
+                    label = "permBg"
+                )
+                val fg by animateColorAsState(
+                    if (isSelected) active else c.onSurfaceVariant,
+                    label = "permFg"
+                )
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .clip(RoundedCornerShape(HermesRadius.sm))
+                        .background(bg)
+                        .clickable { onSelect(mode) }
+                        .semantics { this.selected = isSelected },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        Modifier.padding(HermesSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
-                        ) {
-                            if (hasServiceIcon(spec.id)) {
-                                ServiceIcon(spec.id, spec.displayName)
-                            } else {
-                                RowIconBox(linkIcon(spec.id), spec.displayName)
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    spec.displayName,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                                // سطر ثانوي واحد: الحساب عند وجوده، وإلا وصف الخدمة.
-                                Text(
-                                    if (link.account.isNotBlank()) "الحساب: ${link.account}" else spec.descriptionAr,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            LinkStatusBadge(link.status, toolsReady = mcpReady)
-                        }
-                        if (link.status == LinkStatus.ERROR && link.detail.isNotBlank()) {
-                            Text(
-                                link.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        // تفصيل التجهيز فقط أثناء العمل أو الفشل — لا «مثبت وجاهز» مكررة.
-                        if (spec.mcp != null && link.mcpInstallDetail.isNotBlank() && mcpActive) {
-                            Text(
-                                link.mcpInstallDetail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (link.mcpInstallStatus == McpInstallStatus.FAILED)
-                                    MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (spec.scopes.isNotEmpty() || showMcpChip) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                spec.scopes.forEach { ScopeChip(it) }
-                                if (showMcpChip) McpStatusBadge(link)
-                            }
-                        }
-                        // الملاحظة إرشاد للربط — تُخفى عند الاتصال الناجح.
-                        if (spec.noteAr.isNotBlank() && !connected) {
-                            Text(
-                                spec.noteAr,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        when {
-                            !spec.available -> Unit
-                            busy -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                    Text(
-                                        if (link.mcpInstallStatus == McpInstallStatus.INSTALLING)
-                                            "جارٍ تجهيز أداة ${spec.displayName}…"
-                                        else "جارٍ التحقق من ${spec.displayName}…",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            connected -> {
-                                if (spec.mcp != null &&
-                                    (!link.mcpEnabled || link.mcpInstallStatus != McpInstallStatus.READY)
-                                ) {
-                                    PrimaryAction(
-                                        if (link.mcpInstallStatus == McpInstallStatus.FAILED)
-                                            "إعادة تثبيت أداة ${spec.displayName}"
-                                        else "تجهيز وتفعيل أداة ${spec.displayName}",
-                                        Modifier.fillMaxWidth().height(40.dp)
-                                    ) { state.installLinkMcp(spec) }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                                    LinkActionButton(
-                                        "إعادة التحقق", HermesIcons.Refresh,
-                                        Modifier.weight(1f), enabled = !busy
-                                    ) { state.verifyLink(spec) }
-                                    LinkActionButton(
-                                        "فصل", HermesIcons.Close,
-                                        Modifier.weight(1f), enabled = !busy, danger = true
-                                    ) { pendingDisconnect = spec }
-                                }
-                            }
-                            else -> {
-                                PrimaryAction(
-                                    if (link.status == LinkStatus.ERROR) "إعادة الربط عبر المتصفح"
-                                    else "ربط عبر المتصفح",
-                                    Modifier.fillMaxWidth().height(40.dp)
-                                ) { oauthSpec = spec; state.startOAuth(spec) }
-                            }
-                        }
-                    }
+                    Text(
+                        label, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = fg, maxLines = 1
+                    )
                 }
             }
         }
-    }
-    oauthSpec?.let { spec ->
-        state.oauthState?.let { ui ->
-            OAuthDialog(spec, ui, onDismiss = { oauthSpec = null; state.clearOAuthState() })
-        }
-    }
-    pendingDisconnect?.let { spec ->
-        ConfirmDialog(
-            title = "فصل ${spec.displayName}؟",
-            text = if (spec.mcp != null)
-                "سيُحذف رمز الوصول وتُعطَّل الأدوات المرتبطة بهذه الخدمة."
-            else "سيُحذف رمز الوصول المحفوظ لهذه الخدمة.",
-            confirmLabel = "فصل",
-            onConfirm = {
-                state.disconnectLink(spec)
-                pendingDisconnect = null
-            },
-            onDismiss = { pendingDisconnect = null }
-        )
     }
 }
 
@@ -433,8 +802,14 @@ private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss:
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(uiState.userCode, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                TextButton(onClick = { clipboard.setText(AnnotatedString(uiState.userCode)) }) { Text("نسخ") }
+                                Text(
+                                    uiState.userCode,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(onClick = {
+                                    clipboard.setText(AnnotatedString(uiState.userCode))
+                                }) { Text("نسخ") }
                             }
                         }
                         Text(
@@ -443,11 +818,17 @@ private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss:
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         PrimaryAction("فتح المتصفح", Modifier.fillMaxWidth().height(40.dp)) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uiState.verificationUri))) }
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(uiState.verificationUri))
+                                )
+                            }
                         }
                     }
-                    is OAuthUiState.OpenBrowser ->
-                        Text("فُتح المتصفح. أكمل التفويض ثم ارجع إلى التطبيق.", style = MaterialTheme.typography.bodyMedium)
+                    is OAuthUiState.OpenBrowser -> Text(
+                        "فُتح المتصفح. أكمل التفويض ثم ارجع إلى التطبيق.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     OAuthUiState.Waiting -> Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
@@ -455,21 +836,29 @@ private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss:
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Text("جارٍ التحقق من التفويض…", style = MaterialTheme.typography.bodySmall)
                     }
-                    is OAuthUiState.Error ->
-                        Text(uiState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    is OAuthUiState.Success ->
-                        Text("تم الربط بنجاح.", style = MaterialTheme.typography.bodyMedium)
+                    is OAuthUiState.Error -> Text(
+                        uiState.message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    is OAuthUiState.Success -> Text(
+                        "تم الربط بنجاح.", style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
         },
         confirmButton = {
             if (uiState is OAuthUiState.Error || uiState is OAuthUiState.Success) {
-                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text("إغلاق") }
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 44.dp)) {
+                    Text("إغلاق")
+                }
             }
         },
         dismissButton = {
             if (uiState !is OAuthUiState.Success) {
-                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text("إلغاء") }
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 44.dp)) {
+                    Text("إلغاء")
+                }
             }
         }
     )

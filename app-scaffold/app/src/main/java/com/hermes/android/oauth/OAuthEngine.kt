@@ -31,7 +31,8 @@ object HermesOAuthClients {
     const val GITLAB_CLIENT_ID = ""
     const val SLACK_CLIENT_ID = ""
     const val LINEAR_CLIENT_ID = ""
-    const val GOOGLE_DRIVE_CLIENT_ID = ""
+    const val GOOGLE_CLIENT_ID = ""
+    const val OUTLOOK_CLIENT_ID = ""
 }
 
 object HermesOAuthServices {
@@ -55,13 +56,61 @@ object HermesOAuthServices {
             redirectUri = "hermes://oauth/linear", scopes = listOf("read", "write"),
             envKeyAccess = "LINEAR_API_KEY", envKeyRefresh = "LINEAR_REFRESH_TOKEN",
             revocationUrl = "https://api.linear.app/oauth/revoke"),
-        OAuthService("drive", "Google Drive", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_DRIVE_CLIENT_ID,
+        OAuthService("gmail", "Gmail", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
             authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
             redirectUri = "http://127.0.0.1:8765/oauth2redirect",
-            scopes = listOf("https://www.googleapis.com/auth/drive.file"),
+            scopes = listOf("https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send", "openid", "email"),
+            envKeyAccess = "GOOGLE_GMAIL_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_GMAIL_REFRESH_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke",
+            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
+        OAuthService("calendar", "Google Calendar", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
+            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
+            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            scopes = listOf("https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar.events", "openid", "email"),
+            envKeyAccess = "GOOGLE_CALENDAR_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_CALENDAR_REFRESH_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke",
+            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
+        OAuthService("drive", "Google Drive", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
+            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
+            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            scopes = listOf("https://www.googleapis.com/auth/drive.file", "openid", "email"),
             envKeyAccess = "GOOGLE_DRIVE_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_DRIVE_REFRESH_TOKEN",
             revocationUrl = "https://oauth2.googleapis.com/revoke",
-            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent"))
+            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
+        OAuthService("docs", "Google Docs", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
+            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
+            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            scopes = listOf("https://www.googleapis.com/auth/documents", "openid", "email"),
+            envKeyAccess = "GOOGLE_DOCS_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_DOCS_REFRESH_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke",
+            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
+        OAuthService("sheets", "Google Sheets", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
+            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
+            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            scopes = listOf("https://www.googleapis.com/auth/spreadsheets", "openid", "email"),
+            envKeyAccess = "GOOGLE_SHEETS_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_SHEETS_REFRESH_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke",
+            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
+        OAuthService("contacts", "Google Contacts", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
+            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
+            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            scopes = listOf("https://www.googleapis.com/auth/contacts.readonly", "openid", "email"),
+            envKeyAccess = "GOOGLE_CONTACTS_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_CONTACTS_REFRESH_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke",
+            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
+        OAuthService("tasks", "Google Tasks", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
+            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
+            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            scopes = listOf("https://www.googleapis.com/auth/tasks", "openid", "email"),
+            envKeyAccess = "GOOGLE_TASKS_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_TASKS_REFRESH_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke",
+            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
+        OAuthService("outlook", "Outlook", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.OUTLOOK_CLIENT_ID,
+            authUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+            tokenUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            scopes = listOf("Mail.Read", "Mail.Send", "Calendars.ReadWrite", "User.Read", "offline_access"),
+            envKeyAccess = "OUTLOOK_ACCESS_TOKEN", envKeyRefresh = "OUTLOOK_REFRESH_TOKEN")
     )
     fun byId(id: String) = all.firstOrNull { it.id == id }
 }

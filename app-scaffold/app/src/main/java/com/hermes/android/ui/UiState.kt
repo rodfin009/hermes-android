@@ -247,7 +247,18 @@ data class LinkServiceSpec(
     val scopes: List<String> = emptyList(),
     val mcp: LinkMcpTemplate? = null,
     val noteAr: String = "",
-    val available: Boolean = true
+    val available: Boolean = true,
+    /** إعدادات خاصة بموضوع الخدمة تظهر في صفحتها. */
+    val settingsAr: List<String> = emptyList()
+)
+
+/** إذن واحد لكل نوع إجراء، مثل Muse: سماح/اسأل/رفض. */
+enum class LinkPermission { ALLOW, ASK, DENY }
+
+data class LinkPermissions(
+    val read: LinkPermission = LinkPermission.ALLOW,
+    val write: LinkPermission = LinkPermission.ASK,
+    val background: LinkPermission = LinkPermission.ASK
 )
 
 data class LinkConnectionState(
@@ -262,91 +273,135 @@ data class LinkConnectionState(
 object HermesLinksCatalog {
     val all: List<LinkServiceSpec> = listOf(
         LinkServiceSpec(
-            id = "github",
-            displayName = "GitHub",
+            id = "github", displayName = "GitHub",
             descriptionAr = "المستودعات والقضايا وطلبات السحب",
-            envKey = "GITHUB_PERSONAL_ACCESS_TOKEN",
-            tokenLabelAr = "رمز الوصول الشخصي",
-            placeholder = "ghp_… أو github_pat_…",
+            envKey = "GITHUB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("repo", "read:org"),
             mcp = LinkMcpTemplate(
-                serverName = "github",
-                command = "/usr/local/bin/github-mcp-server",
+                serverName = "github", command = "/usr/local/bin/github-mcp-server",
                 args = listOf("stdio"),
                 env = mapOf("GITHUB_PERSONAL_ACCESS_TOKEN" to "\${GITHUB_PERSONAL_ACCESS_TOKEN}"),
                 installKind = "github_release"
             ),
-            noteAr = "تُثبَّت أداة الربط تلقائياً داخل التطبيق عند توصيل الحساب."
+            noteAr = "تُثبَّت أداة الربط تلقائياً داخل التطبيق عند توصيل الحساب.",
+            settingsAr = listOf("المستودعات المسموحة", "إنشاء قضايا وطلبات سحب", "مراجعة الكود")
         ),
         LinkServiceSpec(
-            id = "gitlab",
-            displayName = "GitLab",
+            id = "gmail", displayName = "Gmail",
+            descriptionAr = "قراءة البريد والبحث فيه وإرساله",
+            envKey = "GOOGLE_GMAIL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("gmail.readonly", "gmail.send"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("التصنيفات المسموحة", "إرسال البريد", "المسودات")
+        ),
+        LinkServiceSpec(
+            id = "calendar", displayName = "Google Calendar",
+            descriptionAr = "الأحداث والمواعيد والتذكيرات",
+            envKey = "GOOGLE_CALENDAR_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("calendar.readonly", "calendar.events"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("التقاويم المسموحة", "إنشاء أحداث", "دعوة الحضور")
+        ),
+        LinkServiceSpec(
+            id = "drive", displayName = "Google Drive",
+            descriptionAr = "الملفات والمستندات",
+            envKey = "GOOGLE_DRIVE_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("drive.file"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("المجلدات المسموحة", "رفع الملفات", "المشاركة")
+        ),
+        LinkServiceSpec(
+            id = "docs", displayName = "Google Docs",
+            descriptionAr = "قراءة المستندات وتحريرها",
+            envKey = "GOOGLE_DOCS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("documents.readonly", "documents"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("المستندات المسموحة", "التحرير", "التعليقات")
+        ),
+        LinkServiceSpec(
+            id = "sheets", displayName = "Google Sheets",
+            descriptionAr = "جداول البيانات وقيم الخلايا",
+            envKey = "GOOGLE_SHEETS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("spreadsheets.readonly", "spreadsheets"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("الجداول المسموحة", "تعديل القيم", "إنشاء جداول")
+        ),
+        LinkServiceSpec(
+            id = "contacts", displayName = "Google Contacts",
+            descriptionAr = "جهات الاتصال وأرقامها وبريدها",
+            envKey = "GOOGLE_CONTACTS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("contacts.readonly"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("البحث في الجهات", "إضافة جهات")
+        ),
+        LinkServiceSpec(
+            id = "tasks", displayName = "Google Tasks",
+            descriptionAr = "قوائم المهام ومواعيدها",
+            envKey = "GOOGLE_TASKS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("tasks.readonly", "tasks"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("القوائم المسموحة", "إكمال المهام", "المواعيد")
+        ),
+        LinkServiceSpec(
+            id = "outlook", displayName = "Outlook",
+            descriptionAr = "بريد Microsoft وتقويمه",
+            envKey = "OUTLOOK_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("Mail.Read", "Mail.Send", "Calendars.ReadWrite"),
+            noteAr = "ربط عبر المتصفح بحساب Microsoft، بلا رمز شخصي.",
+            settingsAr = listOf("مجلدات البريد", "إرسال البريد", "أحداث التقويم")
+        ),
+        LinkServiceSpec(
+            id = "metaai", displayName = "Meta AI",
+            descriptionAr = "محادثات Meta AI",
+            envKey = "META_AI_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            noteAr = "Meta لا توفّر ربطاً عاماً عبر المتصفح للتطبيقات الخارجية بعد — غير متاح حالياً بصدق، ولا يوجد رمز شخصي بديل.",
+            available = false,
+            settingsAr = listOf("المحادثات")
+        ),
+        LinkServiceSpec(
+            id = "gitlab", displayName = "GitLab",
             descriptionAr = "المشاريع والقضايا وطلبات الدمج",
-            envKey = "GITLAB_PERSONAL_ACCESS_TOKEN",
-            tokenLabelAr = "رمز الوصول الشخصي",
-            placeholder = "glpat-…",
+            envKey = "GITLAB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("api", "read_repository"),
             mcp = LinkMcpTemplate(
-                serverName = "gitlab",
-                command = "npx",
+                serverName = "gitlab", command = "npx",
                 args = listOf("-y", "@zereight/mcp-gitlab"),
                 env = mapOf("GITLAB_PERSONAL_ACCESS_TOKEN" to "\${GITLAB_PERSONAL_ACCESS_TOKEN}"),
-                installKind = "npx",
-                npmPackage = "@zereight/mcp-gitlab"
+                installKind = "npx", npmPackage = "@zereight/mcp-gitlab"
             ),
-            noteAr = "تُجهَّز الأداة تلقائياً عند الربط وتُفحَص جاهزيتها قبل التفعيل."
+            noteAr = "تُجهَّز الأداة تلقائياً عند الربط وتُفحَص جاهزيتها قبل التفعيل.",
+            settingsAr = listOf("المشاريع المسموحة", "طلبات الدمج")
         ),
         LinkServiceSpec(
-            id = "notion",
-            displayName = "Notion",
+            id = "notion", displayName = "Notion",
             descriptionAr = "الصفحات وقواعد البيانات",
-            envKey = "NOTION_TOKEN",
-            tokenLabelAr = "رمز التكامل الداخلي",
-            placeholder = "ntn_… أو secret_…",
+            envKey = "NOTION_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("read", "update", "insert"),
             mcp = LinkMcpTemplate(
-                serverName = "notion",
-                command = "npx",
+                serverName = "notion", command = "npx",
                 args = listOf("-y", "@notionhq/notion-mcp-server"),
                 env = mapOf("NOTION_TOKEN" to "\${NOTION_TOKEN}"),
-                installKind = "npx",
-                npmPackage = "@notionhq/notion-mcp-server"
+                installKind = "npx", npmPackage = "@notionhq/notion-mcp-server"
             ),
             noteAr = "Notion لا يدعم الربط عبر المتصفح بلا خادم وسيط — غير متاح حالياً.",
-            available = false
+            available = false,
+            settingsAr = listOf("الصفحات المسموحة", "قواعد البيانات")
         ),
         LinkServiceSpec(
-            id = "slack",
-            displayName = "Slack",
-            descriptionAr = "التحقق من مساحة العمل وحفظ الرمز للوكيل",
-            envKey = "LINK_SLACK_TOKEN",
-            tokenLabelAr = "رمز البوت",
-            placeholder = "xoxb-…",
+            id = "slack", displayName = "Slack",
+            descriptionAr = "القنوات ورسائل مساحة العمل",
+            envKey = "LINK_SLACK_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("channels:read", "chat:write"),
-            mcp = null,
-            noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات»."
+            noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات».",
+            settingsAr = listOf("القنوات المسموحة", "إرسال الرسائل")
         ),
         LinkServiceSpec(
-            id = "linear",
-            displayName = "Linear",
-            descriptionAr = "التحقق من الحساب وحفظ مفتاح الربط للوكيل",
-            envKey = "LINEAR_API_KEY",
-            tokenLabelAr = "مفتاح API",
-            placeholder = "lin_api_…",
+            id = "linear", displayName = "Linear",
+            descriptionAr = "القضايا والمشاريع ودورات العمل",
+            envKey = "LINEAR_API_KEY", tokenLabelAr = "", placeholder = "",
             scopes = listOf("read", "write"),
-            mcp = null,
-            noteAr = "ربط عبر المتصفح فقط، بلا مفتاح شخصي."
-        ),
-        LinkServiceSpec(
-            id = "drive",
-            displayName = "Google Drive",
-            descriptionAr = "الملفات والمستندات",
-            envKey = "GOOGLE_DRIVE_ACCESS_TOKEN",
-            tokenLabelAr = "",
-            placeholder = "",
-            scopes = listOf("drive.file"),
-            mcp = null,
-            noteAr = "ربط عبر المتصفح فقط، بلا رمز شخصي."
+            noteAr = "ربط عبر المتصفح فقط، بلا مفتاح شخصي.",
+            settingsAr = listOf("الفرق المسموحة", "إنشاء قضايا")
         )
     )
 
@@ -851,6 +906,113 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun connectedLinksCount(): Int =
         linkStates.values.count { it.status == LinkStatus.CONNECTED }
+
+    // ---- أذونات الروابط وحساباتها: تُحفظ محلياً وتُطبَّق فعلياً ----
+    private val linksPrefs get() =
+        appContext.getSharedPreferences("hermes_links", android.content.Context.MODE_PRIVATE)
+
+    val linkPermissions = mutableStateMapOf<String, LinkPermissions>().apply {
+        HermesLinksCatalog.all.forEach { spec ->
+            val raw = linksPrefs.getString("perm_" + spec.id, "") ?: ""
+            val parts = raw.split(",")
+            fun at(i: Int, d: LinkPermission) =
+                parts.getOrNull(i)?.let { runCatching { LinkPermission.valueOf(it) }.getOrNull() } ?: d
+            put(spec.id, LinkPermissions(
+                at(0, LinkPermission.ALLOW), at(1, LinkPermission.ASK), at(2, LinkPermission.ASK)
+            ))
+        }
+    }
+
+    /** حسابات كل خدمة (أسماء الحسابات المرتبطة؛ الرمز نفسه في .env). */
+    val linkAccounts = mutableStateMapOf<String, List<String>>().apply {
+        HermesLinksCatalog.all.forEach { spec ->
+            val raw = linksPrefs.getString("accounts_" + spec.id, "") ?: ""
+            put(spec.id, raw.split("\n").filter { it.isNotBlank() })
+        }
+    }
+
+    fun rememberLinkAccount(spec: LinkServiceSpec, account: String) {
+        if (account.isBlank()) return
+        val cur = linkAccounts[spec.id].orEmpty()
+        if (account in cur) return
+        val next = cur + account
+        linkAccounts[spec.id] = next
+        linksPrefs.edit().putString("accounts_" + spec.id, next.joinToString("\n")).apply()
+    }
+
+    fun forgetLinkAccounts(spec: LinkServiceSpec) {
+        linkAccounts[spec.id] = emptyList()
+        linksPrefs.edit().remove("accounts_" + spec.id).apply()
+    }
+
+    /**
+     * تطبيق إذن فعلياً: يُحفظ في التطبيق، ويُكتب إلى ~/.hermes/links-permissions.json
+     * ليقرأه الوكيل، ورفض القراءة والكتابة معاً يعطّل خادم MCP للخدمة في config.yaml
+     * (وإعادة السماح تفعّله إن كان مثبّتاً). «اسأل» يلزم الوكيل بطلب الموافقة قبل الإجراء.
+     */
+    fun setLinkPermission(spec: LinkServiceSpec, kind: String, value: LinkPermission) {
+        val cur = linkPermissions[spec.id] ?: LinkPermissions()
+        val next = when (kind) {
+            "read" -> cur.copy(read = value)
+            "write" -> cur.copy(write = value)
+            else -> cur.copy(background = value)
+        }
+        linkPermissions[spec.id] = next
+        linksPrefs.edit().putString(
+            "perm_" + spec.id, "${next.read},${next.write},${next.background}"
+        ).apply()
+        if (debugLinksSeeded || !installer.isInstalled) return
+        val all = JSONObject()
+        HermesLinksCatalog.all.forEach { sp ->
+            val pm = linkPermissions[sp.id] ?: LinkPermissions()
+            all.put(sp.id, JSONObject()
+                .put("read", pm.read.name.lowercase())
+                .put("write", pm.write.name.lowercase())
+                .put("background", pm.background.name.lowercase()))
+        }
+        val mcp = spec.mcp
+        val fullyDenied = next.read == LinkPermission.DENY && next.write == LinkPermission.DENY
+        scope.launch(Dispatchers.IO) {
+            runPythonJson(
+                linksPermissionsScript,
+                JSONObject().put("path", "~/.hermes/links-permissions.json").put("data", all)
+            )
+            if (mcp != null) {
+                runPythonJson(
+                    configScript,
+                    JSONObject().put("cfg_path", "~/.hermes/config.yaml")
+                        .put("op", "toggle_mcp").put("name", mcp.serverName)
+                        .put("enabled", !fullyDenied)
+                )
+            }
+            withContext(Dispatchers.Main) {
+                if (mcp != null) {
+                    setLinkState(spec) { it.copy(mcpEnabled = !fullyDenied && it.mcpEnabled || !fullyDenied && it.status == LinkStatus.CONNECTED) }
+                    loadMcpServers()
+                }
+                banner = if (fullyDenied && mcp != null)
+                    "عُطّلت أداة ${spec.displayName} فعلياً لرفض القراءة والكتابة."
+                else "حُفظ إذن ${spec.displayName} وطُبّق."
+            }
+        }
+    }
+
+    private val linksPermissionsScript get() = """
+        import base64, json, os, sys, tempfile
+        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        path = os.path.expanduser(p['path'])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(p['data'], f, ensure_ascii=False, indent=2)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        print(json.dumps({'ok': True}))
+    """.trimIndent()
 
     fun seedDebugLinks() { DebugVerification.seedLinks(this) }
     fun seedDebugAttachments() { DebugVerification.seedAttachments(this) }
@@ -2194,6 +2356,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 if not account:
                     print(json.dumps({'ok': False, 'account': '', 'detail': 'linear-error'}))
                     sys.exit(0)
+            elif service in ('gmail', 'calendar', 'drive', 'docs', 'sheets', 'contacts', 'tasks'):
+                d = call('https://www.googleapis.com/oauth2/v3/userinfo',
+                         {**ua, 'Authorization': 'Bearer ' + token})
+                account = str(d.get('email') or d.get('name') or '')
+            elif service == 'outlook':
+                d = call('https://graph.microsoft.com/v1.0/me',
+                         {**ua, 'Authorization': 'Bearer ' + token})
+                account = str(d.get('mail') or d.get('userPrincipalName') or d.get('displayName') or '')
             else:
                 print(json.dumps({'ok': False, 'account': '', 'detail': 'unavailable'}))
                 sys.exit(0)
@@ -2644,6 +2814,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             detail = ""
                         )
                     }
+                    rememberLinkAccount(spec, obj.optString("account", ""))
                     if (installMcpOnSuccess && spec.mcp != null) {
                         installLinkMcp(spec)
                     }
@@ -2744,6 +2915,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
 
     fun disconnectLink(spec: LinkServiceSpec) {
+        forgetLinkAccounts(spec)
         if (!spec.available) return
         if (debugLinksSeeded) {
             setLinkState(spec) {

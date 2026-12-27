@@ -255,7 +255,10 @@ object DebugVerification {
                 "linear" to LinkConnectionState(
                     LinkStatus.CONNECTED, account = "demo-user"
                 ),
-                "drive" to LinkConnectionState(LinkStatus.UNAVAILABLE)
+                "gmail" to LinkConnectionState(LinkStatus.CONNECTED, account = "demo@gmail.com"),
+                "calendar" to LinkConnectionState(LinkStatus.DISCONNECTED),
+                "drive" to LinkConnectionState(LinkStatus.DISCONNECTED),
+                "metaai" to LinkConnectionState(LinkStatus.UNAVAILABLE)
             )
         )
     }

@@ -509,7 +509,15 @@ private val serviceIconColors = mapOf(
     "whatsapp" to Color(0xFF25D366),
     "matrix" to Color(0xFFEDEFF5),
     "signal" to Color(0xFF3A76F0),
-    "slack" to Color(0xFF611F69)
+    "slack" to Color(0xFF611F69),
+    "gmail" to Color(0xFFEA4335),
+    "calendar" to Color(0xFF4285F4),
+    "sheets" to Color(0xFF34A853),
+    "docs" to Color(0xFF4285F4),
+    "tasks" to Color(0xFF4285F4),
+    "metaai" to Color(0xFF0082FB),
+    "contacts" to Color(0xFF4285F4),
+    "outlook" to Color(0xFF0078D4)
 )
 
 /**
@@ -561,8 +569,24 @@ fun ServiceIcon(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
+        // خدمات بلا SVG أصلي في Simple Icons (جهات الاتصال/Outlook): أيقونتها الرسمية PNG.
+        val png = remember(key) {
+            runCatching {
+                context.assets.open("service-icons/$key.png").use {
+                    BitmapFactory.decodeStream(it)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
         val vectorRes = serviceVectorRes(key)
-        if (vectorRes != null) {
+        if (png != null) {
+            Image(
+                bitmap = png,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize().padding(size * 0.16f),
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High
+            )
+        } else if (vectorRes != null) {
             Icon(
                 painter = painterResource(vectorRes),
                 contentDescription = null,
