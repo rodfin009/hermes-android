@@ -10,7 +10,14 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.os.SystemClock
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.provider.OpenableColumns
 import android.provider.Settings
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -32,6 +39,10 @@ import com.hermes.android.net.ChatActivity
 import com.hermes.android.net.CrashReporter
 import com.hermes.android.net.HermesApiClient
 import com.hermes.android.net.UpdateManager
+import com.hermes.android.oauth.HermesOAuthServices
+import com.hermes.android.oauth.OAuthEngine
+import com.hermes.android.oauth.OAuthFlowType
+import com.hermes.android.oauth.OAuthUiState
 import com.hermes.android.service.HermesForegroundService
 import java.io.File
 import kotlin.math.roundToInt
@@ -48,6 +59,16 @@ enum class RunState(val label: String) {
     STOPPED("متوقف"), STARTING("يقلع…"), RUNNING("يعمل"), ERROR("خطأ"), NOT_INSTALLED("غير مثبّت")
 }
 
+data class PendingAttachment(
+    val id: String,
+    val uri: Uri,
+    val name: String,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val isImage: Boolean,
+    val thumbnail: ImageBitmap? = null
+)
+
 data class ChatMessage(
     val id: Long,
     val fromUser: Boolean,
@@ -57,7 +78,8 @@ data class ChatMessage(
     val done: Boolean = true,
     val isError: Boolean = false,
     val stopped: Boolean = false,
-    val at: Long = System.currentTimeMillis()
+    val at: Long = System.currentTimeMillis(),
+    val imageDataUris: List<String> = emptyList()
 )
 
 data class CronTask(
@@ -290,7 +312,8 @@ object HermesLinksCatalog {
                 installKind = "npx",
                 npmPackage = "@notionhq/notion-mcp-server"
             ),
-            noteAr = "تأكد من مشاركة الصفحات المطلوبة مع التكامل داخل إعدادات Notion."
+            noteAr = "Notion لا يدعم الربط عبر المتصفح بلا خادم وسيط — غير متاح حالياً.",
+            available = false
         ),
         LinkServiceSpec(
             id = "slack",
@@ -301,7 +324,7 @@ object HermesLinksCatalog {
             placeholder = "xoxb-…",
             scopes = listOf("channels:read", "chat:write"),
             mcp = null,
-            noteAr = "ربط بالرمز فقط حالياً. لإدارة مراسلة الفريق استخدم قسم «البوابات»."
+            noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات»."
         ),
         LinkServiceSpec(
             id = "linear",
@@ -312,19 +335,18 @@ object HermesLinksCatalog {
             placeholder = "lin_api_…",
             scopes = listOf("read", "write"),
             mcp = null,
-            noteAr = "ربط بالمفتاح فقط حالياً بدون أدوات مدمجة."
+            noteAr = "ربط عبر المتصفح فقط، بلا مفتاح شخصي."
         ),
         LinkServiceSpec(
             id = "drive",
             displayName = "Google Drive",
             descriptionAr = "الملفات والمستندات",
-            envKey = "",
+            envKey = "GOOGLE_DRIVE_ACCESS_TOKEN",
             tokenLabelAr = "",
             placeholder = "",
-            scopes = listOf("drive.readonly"),
+            scopes = listOf("drive.file"),
             mcp = null,
-            noteAr = "يتطلب تسجيل دخول من المتصفح، وغير متاح داخل التطبيق بعد.",
-            available = false
+            noteAr = "ربط عبر المتصفح فقط، بلا رمز شخصي."
         )
     )
 
@@ -400,6 +422,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         chatJob = null
         chatBusy = false
         messages.clear()
+        clearAttachments()
         dismissedPreviewPort = null
         debugSeeded = false
     }
@@ -419,6 +442,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var modelName by mutableStateOf(Prefs.model(appContext))
 
     val messages = mutableStateListOf<ChatMessage>()
+    val pendingAttachments = mutableStateListOf<PendingAttachment>()
+    private var reasoningSeq = 0
 
     var reasoningLevel by mutableStateOf("")
     var activeReasoningSpec by mutableStateOf(ReasoningCatalog.specFor(modelName))
@@ -522,6 +547,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             setReasoning(target)
             return
         }
+        val seq = ++reasoningSeq
         reasoningError = null
         reasoningSaving = true
         val p = providerId()
@@ -531,13 +557,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         scope.launch {
             val result = HermesReasoning.setEffort(appContext, target)
+            if (seq != reasoningSeq) return@launch
             reasoningSaving = false
             if (p == providerId() && m == modelName) {
                 result.onSuccess {
                     reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
                     reasoningNote = if (enabled) "فُعّل التفكير." else "أُوقف التفكير."
                 }.onFailure {
-                    thinkingEnabledOverride = !enabled
                     reasoningError = it.message ?: "تعذّر حفظ حالة التفكير"
                 }
             }
@@ -546,6 +572,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun setReasoning(level: String) {
         if (level !in activeReasoningSpec.options) return
+        val seq = ++reasoningSeq
         thinkingEnabledOverride = level != "off" && level != "none"
         reasoningLevel = level
         reasoningError = null
@@ -555,6 +582,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         UiPrefs.setReasoning(appContext, p, m, level)
         scope.launch {
             val result = HermesReasoning.setEffort(appContext, level)
+            if (seq != reasoningSeq) return@launch
             reasoningSaving = false
             if (p == providerId() && m == modelName) {
                 result.onSuccess {
@@ -825,6 +853,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         linkStates.values.count { it.status == LinkStatus.CONNECTED }
 
     fun seedDebugLinks() { DebugVerification.seedLinks(this) }
+    fun seedDebugAttachments() { DebugVerification.seedAttachments(this) }
     fun seedDebugLongConversation() { DebugVerification.seedLongConversation(this) }
 
     internal fun applySeededLinks(states: Map<String, LinkConnectionState>) {
@@ -1037,9 +1066,169 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     // ---------- المحادثة ----------
 
-    fun sendChat(text: String, appendUser: Boolean = true) {
+    fun addAttachmentUri(uri: Uri, fallbackName: String? = null, forceImage: Boolean = false) {
+        val id = UUID.randomUUID().toString()
+        scope.launch {
+            val meta = withContext(Dispatchers.IO) {
+                var displayName = fallbackName ?: uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
+                var size = 0L
+                val resolver = appContext.contentResolver
+                val mime = resolver.getType(uri) ?: if (forceImage) "image/jpeg" else "application/octet-stream"
+                runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                if (nameIdx >= 0) {
+                                    cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                                }
+                                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                    size = cursor.getLong(sizeIdx).coerceAtLeast(0L)
+                                }
+                            }
+                        }
+                }
+                val isImage = forceImage || mime.startsWith("image/")
+                val thumb = if (isImage) decodeThumbnail(uri, 160) else null
+                PendingAttachment(
+                    id = id,
+                    uri = uri,
+                    name = displayName,
+                    sizeBytes = size,
+                    mimeType = mime,
+                    isImage = isImage,
+                    thumbnail = thumb
+                )
+            }
+            pendingAttachments.add(meta)
+        }
+    }
+
+    fun removeAttachment(id: String) {
+        pendingAttachments.removeAll { it.id == id }
+    }
+
+    fun clearAttachments() {
+        pendingAttachments.clear()
+    }
+
+    private fun decodeThumbnail(uri: Uri, maxPx: Int): ImageBitmap? = runCatching {
+        val resolver = appContext.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxPx * 2) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+        }
+    }.getOrNull()
+
+    private fun sanitizeFileName(raw: String): String {
+        val cleaned = raw.trim()
+            .replace(Regex("[/\\\\:*?\"<>|\n\r]"), "_")
+            .replace(Regex("\\s+"), "_")
+            .trim('.', ' ')
+        return cleaned.ifBlank { "attachment" }.take(80)
+    }
+
+    private fun copyAttachmentToWorkspace(att: PendingAttachment): File? = runCatching {
+        val uploadsDir = File(appContext.filesDir, "ubuntu-rootfs/root/workspace/uploads")
+        if (!uploadsDir.exists()) uploadsDir.mkdirs()
+        val safeName = sanitizeFileName(att.name)
+        val dot = safeName.lastIndexOf('.')
+        val base = if (dot > 0) safeName.substring(0, dot) else safeName
+        val ext = if (dot > 0) safeName.substring(dot) else ""
+        var dest = File(uploadsDir, safeName)
+        var counter = 1
+        while (dest.exists()) {
+            dest = File(uploadsDir, "${base}_$counter$ext")
+            counter++
+        }
+        val input = appContext.contentResolver.openInputStream(att.uri) ?: return null
+        input.use { srcStream ->
+            dest.outputStream().use { dstStream -> srcStream.copyTo(dstStream) }
+        }
+        dest
+    }.getOrNull()
+
+    private fun buildImageDataUri(file: File, mimeType: String): String? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts)
+            if (bmp != null) {
+                val baos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                bmp.recycle()
+                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                return@runCatching "data:image/jpeg;base64,$b64"
+            }
+        }
+        if (file.length() <= 4L * 1024L * 1024L) {
+            val safeMime = mimeType.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+            val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+            "data:$safeMime;base64,$b64"
+        } else null
+    }.getOrNull()
+
+    fun sendChatWithAttachments(text: String) {
+        if (chatBusy) return
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() && pendingAttachments.isEmpty()) return
+        if (pendingAttachments.isEmpty()) {
+            sendChat(trimmed)
+            return
+        }
+        val snapshot = pendingAttachments.toList()
+        clearAttachments()
+        scope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                val paths = mutableListOf<String>()
+                val imageUris = mutableListOf<String>()
+                var failed = 0
+                snapshot.forEach { att ->
+                    val dest = copyAttachmentToWorkspace(att)
+                    if (dest != null) {
+                        paths += "~/workspace/uploads/${dest.name}"
+                        if (att.isImage) {
+                            buildImageDataUri(dest, att.mimeType)?.let { imageUris += it }
+                        }
+                    } else {
+                        failed++
+                    }
+                }
+                Triple(paths, imageUris, failed)
+            }
+            val (paths, imageUris, failed) = copied
+            if (paths.isEmpty()) {
+                banner = "تعذّر تجهيز المرفقات للإرسال."
+                return@launch
+            }
+            if (failed > 0) {
+                banner = "تعذّر نسخ $failed من المرفقات."
+            }
+            val attachmentsBlock = buildString {
+                append("المرفقات:\n")
+                paths.forEach { append("- ").append(it).append('\n') }
+            }.trimEnd()
+            val finalText = if (trimmed.isNotEmpty()) "$trimmed\n\n$attachmentsBlock" else attachmentsBlock
+            sendChat(finalText, appendUser = true, imageDataUris = imageUris)
+        }
+    }
+
+    fun sendChat(
+        text: String,
+        appendUser: Boolean = true,
+        imageDataUris: List<String> = emptyList()
+    ) {
         if (text.isBlank() || chatBusy) return
-        if (appendUser) messages.add(ChatMessage(nextMessageId(), true, text))
+        if (appendUser) messages.add(ChatMessage(nextMessageId(), true, text, imageDataUris = imageDataUris))
         if (!installer.isInstalled) {
             messages.add(
                 ChatMessage(
@@ -1057,7 +1246,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val history = sessionDirectives() + messages.dropLast(1)
             .filter { it.text.isNotBlank() && !it.isError }
             .map {
-                HermesApiClient.ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
+                HermesApiClient.ChatTurn(
+                    if (it.fromUser) "user" else "assistant",
+                    it.text,
+                    if (it.fromUser) it.imageDataUris else emptyList()
+                )
             }
         chatJob = scope.launch {
             val steps = mutableListOf<ChatActivityStep>()
@@ -1979,7 +2172,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 d = call('https://api.github.com/user', {**ua, 'Authorization': 'Bearer ' + token})
                 account = str(d.get('login') or '')
             elif service == 'gitlab':
-                d = call('https://gitlab.com/api/v4/user', {**ua, 'PRIVATE-TOKEN': token})
+                d = call('https://gitlab.com/api/v4/user', {**ua, 'Authorization': 'Bearer ' + token})
                 account = str(d.get('username') or '')
             elif service == 'notion':
                 d = call('https://api.notion.com/v1/users/me',
@@ -2468,6 +2661,85 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                 }
             }
+        }
+    }
+
+
+    var oauthState by mutableStateOf<OAuthUiState?>(null)
+    var oauthServiceId by mutableStateOf<String?>(null)
+
+    fun clearOAuthState() { oauthState = null; oauthServiceId = null }
+
+    private fun openBrowserUrl(url: String) {
+        runCatching {
+            appContext.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** Browser OAuth / device flow only — no personal token entry. */
+    fun startOAuth(spec: LinkServiceSpec) {
+        val oauth = HermesOAuthServices.byId(spec.id)
+        if (oauth == null) { linksError = "الربط عبر المتصفح غير متاح لهذه الخدمة."; return }
+        if (oauth.clientId.isBlank()) {
+            oauthServiceId = spec.id
+            oauthState = OAuthUiState.Error(
+                "يلزم تسجيل تطبيق OAuth لهذه الخدمة مرة واحدة أولاً، ثم يُربط الحساب من المتصفح بلا رمز شخصي."
+            )
+            return
+        }
+        if (!installer.isInstalled) { linksError = "أكمل التثبيت أولاً قبل ربط الحساب."; return }
+        oauthServiceId = spec.id
+        oauthState = OAuthUiState.Waiting
+        when (oauth.flowType) {
+            OAuthFlowType.DEVICE -> scope.launch(Dispatchers.IO) {
+                OAuthEngine.startDeviceFlow(oauth) { st -> onOAuthResult(spec, st) }
+            }
+            OAuthFlowType.PKCE_CUSTOM_SCHEME -> {
+                val url = OAuthEngine.pkceAuthUrl(oauth)
+                if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
+                else { oauthState = OAuthUiState.OpenBrowser(url); openBrowserUrl(url) }
+            }
+            OAuthFlowType.PKCE_LOOPBACK -> {
+                val url = OAuthEngine.pkceAuthUrl(oauth)
+                if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
+                else {
+                    oauthState = OAuthUiState.OpenBrowser(url)
+                    scope.launch(Dispatchers.IO) { OAuthEngine.awaitLoopback(oauth) { st -> onOAuthResult(spec, st) } }
+                    openBrowserUrl(url)
+                }
+            }
+        }
+    }
+
+    fun handleOAuthRedirect(uri: Uri) {
+        val id = uri.pathSegments.firstOrNull() ?: return
+        val spec = HermesLinksCatalog.byId(id) ?: return
+        val oauth = HermesOAuthServices.byId(id) ?: return
+        oauthServiceId = id
+        oauthState = OAuthUiState.Waiting
+        scope.launch(Dispatchers.IO) { OAuthEngine.handleRedirect(oauth, uri) { st -> onOAuthResult(spec, st) } }
+    }
+
+    private fun onOAuthResult(spec: LinkServiceSpec, st: OAuthUiState) {
+        if (st is OAuthUiState.Success) {
+            val oauth = HermesOAuthServices.byId(spec.id)
+            if (oauth != null && oauth.envKeyRefresh.isNotBlank() && st.refreshToken.isNotBlank()) {
+                runPythonJson(
+                    envUpsertScript,
+                    JSONObject().put("env_path", "~/.hermes/.env")
+                        .put("set", JSONObject().put(oauth.envKeyRefresh, st.refreshToken))
+                        .put("remove", JSONArray())
+                )
+            }
+            scope.launch {
+                oauthState = null; oauthServiceId = null
+                banner = "تم الربط عبر المتصفح — جارٍ التحقق من ${spec.displayName}…"
+                connectLink(spec, st.accessToken)
+            }
+        } else {
+            scope.launch { oauthState = st }
         }
     }
 

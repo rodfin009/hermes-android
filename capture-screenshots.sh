@@ -154,7 +154,7 @@ verify_shots() {
 }
 
 PART1_SHOTS=(
-  01-chat 02-keyboard 03-model-sheet 10-plus-options 04-drawer
+  01-chat 02-keyboard 03-model-sheet 10-plus-options 10b-thinking-page 23-attachment-preview 04-drawer
   05-tasks 06-skills 07-preview 08-providers 09-settings
   11-seeded-thinking 12-model-sheet-filled 13-light-chat 14-seeded-streaming
 )
@@ -205,7 +205,24 @@ back
 tap "خيارات المحادثة" desc
 sleep 2
 shot 10-plus-options
+tap "التفكير" exact
+sleep 2
+shot 10b-thinking-page
 back
+sleep 1
+back
+
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugAttachments true
+sleep 8
+dismiss_anr
+ensure_app
+shot 23-attachment-preview
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+dismiss_anr
+ensure_app
 
 tap "القائمة الجانبية" desc
 sleep 2
@@ -302,11 +319,15 @@ echo "SEEDED STREAMING VERIFIED"
 fi
 
 if [ "$PART" = "1" ]; then
-  assert_xml_grep 10-plus-options.xml "تفعيل التفكير"
+  assert_xml_grep 10-plus-options.xml "كاميرا"
+  assert_xml_grep 10-plus-options.xml "رفع ملف"
+  assert_xml_grep 10-plus-options.xml "رفع صورة"
   assert_xml_grep 10-plus-options.xml "التفكير"
-  if ! grep -qE "مفعّل|متوقف" shots/10-plus-options.xml; then
-    fail "10-plus-options missing visible thinking toggle state"
+  if grep -qE "المهارات والذاكرة|حالة النظام|محادثة جديدة" shots/10-plus-options.xml; then
+    fail "10-plus-options still contains deleted rows"
   fi
+  assert_xml_grep 10b-thinking-page.xml "تفعيل التفكير"
+  assert_xml_grep 23-attachment-preview.xml "تقرير-المشروع.pdf"
   assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
   assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
   assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
@@ -517,10 +538,8 @@ fi
 echo "SEEDED LONG CONVERSATION SCROLL VERIFIED (open thinking preserved, tail visible, FAB absent)"
 
 if [ "$PART" != "2" ]; then
-assert_xml_grep 10-plus-options.xml "تفعيل التفكير"
-if ! grep -qE "مفعّل|متوقف" shots/10-plus-options.xml; then
-  fail "10-plus-options missing visible thinking toggle state"
-fi
+assert_xml_grep 10-plus-options.xml "كاميرا"
+assert_xml_grep 10b-thinking-page.xml "تفعيل التفكير"
 assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
 assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
 assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"

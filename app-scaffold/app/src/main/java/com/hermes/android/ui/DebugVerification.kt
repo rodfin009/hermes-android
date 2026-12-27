@@ -343,4 +343,19 @@ object DebugVerification {
         )
         state.banner = "حالة تجريبية: محادثة طويلة مزروعة (20 دوراً + ذيل)"
     }
+
+    fun seedAttachments(state: HermesUiState) {
+        state.debugSeeded = true
+        val bmp = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(android.graphics.Color.rgb(124, 124, 240))
+        state.pendingAttachments.clear()
+        state.pendingAttachments.add(
+            PendingAttachment("seed-img", android.net.Uri.EMPTY, "صورة-تجريبية.png", 48213, "image/png", true,
+                bmp.asImageBitmap())
+        )
+        state.pendingAttachments.add(
+            PendingAttachment("seed-file", android.net.Uri.EMPTY, "تقرير-المشروع.pdf", 153600, "application/pdf", false)
+        )
+        state.banner = "حالة تجريبية: معاينة مرفقات مزروعة للتحقق البصري"
+    }
 }

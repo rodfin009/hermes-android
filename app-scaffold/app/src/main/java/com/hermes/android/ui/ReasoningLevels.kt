@@ -229,7 +229,8 @@ fun ReasoningComposerLine(
 @Composable
 fun ReasoningOptionsSection(
     state: HermesUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showContainer: Boolean = true
 ) {
     val spec = state.activeReasoningSpec
     val raw = state.reasoningLevel.ifBlank { spec.default }
@@ -242,15 +243,13 @@ fun ReasoningOptionsSection(
         else -> levelValues.firstOrNull().orEmpty()
     }
     val c = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(HermesRadius.md),
-        color = c.surfaceContainer,
-        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.60f)),
-        modifier = modifier.fillMaxWidth()
-    ) {
+    val content: @Composable () -> Unit = {
         Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.padding(
+                horizontal = if (showContainer) 12.dp else 4.dp,
+                vertical = if (showContainer) 10.dp else 4.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -272,7 +271,7 @@ fun ReasoningOptionsSection(
                         when {
                             !thinkingOn -> "متوقف"
                             levelValues.isNotEmpty() -> "المستوى: ${ReasoningCatalog.labelOf(effectiveLevel)}"
-                            spec == ReasoningSpec.None -> "تفضيل محفوظ — يُطبَّق عند دعم النموذج"
+                            spec == ReasoningSpec.None -> "مفعّل — يُطبَّق عند دعم النموذج"
                             else -> "مفعّل"
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -290,7 +289,6 @@ fun ReasoningOptionsSection(
                 Switch(
                     checked = thinkingOn,
                     onCheckedChange = { on -> state.setThinkingEnabled(on) },
-                    enabled = !state.reasoningSaving,
                     colors = SwitchDefaults.colors(
                         checkedTrackColor = c.primary,
                         checkedThumbColor = c.onPrimary,
@@ -311,7 +309,6 @@ fun ReasoningOptionsSection(
                         val selected = level == effectiveLevel
                         Surface(
                             onClick = { state.setReasoning(level) },
-                            enabled = !state.reasoningSaving,
                             shape = RoundedCornerShape(999.dp),
                             color = if (selected) c.primary.copy(alpha = 0.14f) else Color.Transparent,
                             border = BorderStroke(
@@ -358,5 +355,15 @@ fun ReasoningOptionsSection(
                 )
             }
         }
+    }
+    if (showContainer) {
+        Surface(
+            shape = RoundedCornerShape(HermesRadius.md),
+            color = c.surfaceContainer,
+            border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.60f)),
+            modifier = modifier.fillMaxWidth()
+        ) { content() }
+    } else {
+        content()
     }
 }

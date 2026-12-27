@@ -36,6 +36,11 @@ class MainActivity : ComponentActivity() {
         setContent { HermesApp() }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= 33 &&
             !Prefs.notificationPermissionAsked(this) &&

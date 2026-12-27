@@ -460,7 +460,7 @@ private fun ProviderEditor(
                 return
             }
             provider.keyRequired && apiKey.isBlank() && !hasSavedKey -> {
-                error = "أدخل مفتاح API الخاص بـ${provider.displayName}؛ سيُحفظ في ~/.hermes/.env بصلاحية 600."
+                error = "أدخل مفتاح API الخاص بـ${provider.displayName}؛ سيُحفظ في \u2066~/.hermes/.env\u2069 بصلاحية 600."
                 return
             }
         }
@@ -539,7 +539,7 @@ private fun ProviderEditor(
                 }
                 EditorField(
                     label = "مفتاح API",
-                    hint = "يُحفظ في ~/.hermes/.env بصلاحيات 600",
+                    hint = "يُحفظ في \u2066~/.hermes/.env\u2069 بصلاحيات 600",
                     value = apiKey,
                     onValueChange = { apiKey = it },
                     isPassword = true,

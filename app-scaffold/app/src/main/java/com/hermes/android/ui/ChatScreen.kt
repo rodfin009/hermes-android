@@ -24,6 +24,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -104,6 +105,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -497,7 +499,7 @@ fun ChatScreen(
     suggestions: List<String> = DefaultChatSuggestions
 ) {
     ChatPanel(
-        messages = state.messages, busy = state.chatBusy, onSend = { state.sendChat(it) },
+        messages = state.messages, busy = state.chatBusy, onSend = { state.sendChatWithAttachments(it) },
         modifier = modifier, providerId = state.providerId(), providerName = state.provider,
         modelName = state.modelName, onStop = onStop, onOpenOptions = onOpenOptions,
         previewCard = state.previewCard, previewOpen = state.previewOpen, previewReloads = state.previewReloads,
@@ -505,7 +507,9 @@ fun ChatScreen(
         onPreviewRefresh = { state.refreshPreview() },
         suggestions = suggestions, onRetry = { state.retryReply(it) },
         providerMissingKey = state.providerMissingKey,
-        onOpenProviders = onOpenProviders
+        onOpenProviders = onOpenProviders,
+        pendingAttachments = state.pendingAttachments,
+        onRemoveAttachment = { state.removeAttachment(it) }
     )
 }
 
@@ -545,7 +549,9 @@ fun ChatPanel(
     suggestions: List<String> = DefaultChatSuggestions,
     onRetry: (Long) -> Unit = {},
     providerMissingKey: Boolean = false,
-    onOpenProviders: () -> Unit = {}
+    onOpenProviders: () -> Unit = {},
+    pendingAttachments: List<PendingAttachment> = emptyList(),
+    onRemoveAttachment: (String) -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -653,7 +659,7 @@ fun ChatPanel(
                 }
             }
         }
-        ChatInputBar(busy, onSend, onStop, onOpenOptions)
+        ChatInputBar(busy, onSend, onStop, onOpenOptions, pendingAttachments, onRemoveAttachment)
     }
 }
 
@@ -853,65 +859,210 @@ private fun WelcomeLogo() {
  * المؤلِّف المدمج والنحيف: صندوق واحد بصف واحد — إرفاق (+)، حقل نص، زر إرسال.
  * شريحة «التفكير» أُزيلت من هنا؛ مستوى التفكير يعيش في UiState ويُعرض داخل ورقة «+» فقط.
  */
+private fun formatAttachmentSize(bytes: Long): String = when {
+    bytes <= 0L -> ""
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+    else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+@Composable
+private fun AttachmentPreviewStrip(
+    attachments: List<PendingAttachment>,
+    onRemove: (String) -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        attachments.forEach { att ->
+            if (att.isImage) {
+                Box(Modifier.size(56.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(HermesRadius.md),
+                        color = c.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (att.thumbnail != null) {
+                            Image(
+                                bitmap = att.thumbnail,
+                                contentDescription = att.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(contentAlignment = Alignment.Center) {
+                                HermesIcon(
+                                    HermesIcons.Image,
+                                    att.name,
+                                    modifier = Modifier.size(22.dp),
+                                    tint = c.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = { onRemove(att.id) },
+                        shape = CircleShape,
+                        color = c.surfaceContainerHighest,
+                        border = BorderStroke(1.dp, c.outlineVariant),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 4.dp, y = (-4).dp)
+                            .size(20.dp)
+                            .semantics {
+                                contentDescription = "إزالة ${att.name}"
+                                role = Role.Button
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            HermesIcon(
+                                HermesIcons.Close,
+                                null,
+                                modifier = Modifier.size(12.dp),
+                                tint = c.onSurface
+                            )
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(HermesRadius.md),
+                    color = c.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.65f)),
+                    modifier = Modifier.height(56.dp).widthIn(min = 120.dp, max = 210.dp)
+                ) {
+                    Row(
+                        Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HermesIcon(
+                            HermesIcons.FileRead,
+                            null,
+                            modifier = Modifier.size(18.dp),
+                            tint = c.primary
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                att.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = c.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val sizeLabel = formatAttachmentSize(att.sizeBytes)
+                            if (sizeLabel.isNotEmpty()) {
+                                Text(
+                                    sizeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        HermesIconButton(
+                            HermesIcons.Close,
+                            "إزالة ${att.name}",
+                            onClick = { onRemove(att.id) },
+                            size = 24.dp,
+                            iconSize = 14.dp,
+                            containerColor = Color.Transparent,
+                            contentColor = c.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChatInputBar(
-    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit
+    busy: Boolean,
+    onSend: (String) -> Unit,
+    onStop: (() -> Unit)?,
+    onOpenOptions: () -> Unit,
+    pendingAttachments: List<PendingAttachment> = emptyList(),
+    onRemoveAttachment: (String) -> Unit = {}
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    fun submit() { val t = input.trim(); if (t.isNotEmpty() && !busy) { onSend(t); input = "" } }
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-        shadowElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                start = 12.dp,
-                end = 12.dp,
-                top = 2.dp,
-                bottom = if (imeVisible) 2.dp else 6.dp
-            )
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+    val canSend = input.isNotBlank() || pendingAttachments.isNotEmpty()
+    fun submit() {
+        val t = input.trim()
+        if ((t.isNotEmpty() || pendingAttachments.isNotEmpty()) && !busy) {
+            onSend(t)
+            input = ""
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        AnimatedVisibility(
+            visible = pendingAttachments.isNotEmpty(),
+            enter = expandVertically(tween(180)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(140)) + fadeOut(tween(120))
         ) {
-            HermesIconButton(
-                HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
-                modifier = Modifier.size(40.dp),
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Box(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart
+            AttachmentPreviewStrip(pendingAttachments, onRemoveAttachment)
+        }
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 2.dp,
+                    bottom = if (imeVisible) 2.dp else 6.dp
+                )
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (input.isEmpty()) Text(
-                    "رسالة إلى Hermes…", style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                HermesIconButton(
+                    HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
+                    modifier = Modifier.size(40.dp),
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                BasicTextField(
-                    value = input, onValueChange = { input = it },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "رسالة إلى Hermes" }
-                        .onPreviewKeyEvent { e ->
-                            if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
-                        },
-                    textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(onSend = { submit() })
-                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (input.isEmpty()) Text(
+                        "رسالة إلى Hermes…", style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    BasicTextField(
+                        value = input, onValueChange = { input = it },
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "رسالة إلى Hermes" }
+                            .onPreviewKeyEvent { e ->
+                                if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
+                            },
+                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(onSend = { submit() })
+                    )
+                }
+                SendStopButton(busy, canSend, { submit() }, onStop)
             }
-            SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
         }
     }
 }

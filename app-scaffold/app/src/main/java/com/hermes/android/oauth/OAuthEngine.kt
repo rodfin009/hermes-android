@@ -1,0 +1,192 @@
+package com.hermes.android.oauth
+
+import android.net.Uri
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+enum class OAuthFlowType { DEVICE, PKCE_CUSTOM_SCHEME, PKCE_LOOPBACK }
+
+data class OAuthService(
+    val id: String, val displayNameAr: String, val flowType: OAuthFlowType,
+    val clientId: String, val authUrl: String = "", val tokenUrl: String = "",
+    val deviceCodeUrl: String = "", val redirectUri: String = "",
+    val scopes: List<String> = emptyList(), val envKeyAccess: String,
+    val envKeyRefresh: String = "", val revocationUrl: String = "",
+    val extraAuthParams: Map<String, String> = emptyMap()
+)
+
+/** Public client_ids only (registered once by the owner); never any secret. Blank = not configured. */
+object HermesOAuthClients {
+    const val GITHUB_CLIENT_ID = ""
+    const val GITLAB_CLIENT_ID = ""
+    const val SLACK_CLIENT_ID = ""
+    const val LINEAR_CLIENT_ID = ""
+    const val GOOGLE_DRIVE_CLIENT_ID = ""
+}
+
+object HermesOAuthServices {
+    val all = listOf(
+        OAuthService("github", "GitHub", OAuthFlowType.DEVICE, HermesOAuthClients.GITHUB_CLIENT_ID,
+            tokenUrl = "https://github.com/login/oauth/access_token",
+            deviceCodeUrl = "https://github.com/login/device/code",
+            scopes = listOf("repo", "read:org"), envKeyAccess = "GITHUB_PERSONAL_ACCESS_TOKEN"),
+        OAuthService("gitlab", "GitLab", OAuthFlowType.PKCE_CUSTOM_SCHEME, HermesOAuthClients.GITLAB_CLIENT_ID,
+            authUrl = "https://gitlab.com/oauth/authorize", tokenUrl = "https://gitlab.com/oauth/token",
+            redirectUri = "hermes://oauth/gitlab", scopes = listOf("api", "read_repository"),
+            envKeyAccess = "GITLAB_PERSONAL_ACCESS_TOKEN", envKeyRefresh = "GITLAB_REFRESH_TOKEN",
+            revocationUrl = "https://gitlab.com/oauth/revoke"),
+        OAuthService("slack", "Slack", OAuthFlowType.PKCE_CUSTOM_SCHEME, HermesOAuthClients.SLACK_CLIENT_ID,
+            authUrl = "https://slack.com/oauth/v2/authorize", tokenUrl = "https://slack.com/api/oauth.v2.access",
+            redirectUri = "hermes://oauth/slack", scopes = listOf("channels:read", "chat:write"),
+            envKeyAccess = "LINK_SLACK_TOKEN", envKeyRefresh = "LINK_SLACK_REFRESH_TOKEN",
+            revocationUrl = "https://slack.com/api/auth.revoke"),
+        OAuthService("linear", "Linear", OAuthFlowType.PKCE_CUSTOM_SCHEME, HermesOAuthClients.LINEAR_CLIENT_ID,
+            authUrl = "https://linear.app/oauth/authorize", tokenUrl = "https://api.linear.app/oauth/token",
+            redirectUri = "hermes://oauth/linear", scopes = listOf("read", "write"),
+            envKeyAccess = "LINEAR_API_KEY", envKeyRefresh = "LINEAR_REFRESH_TOKEN",
+            revocationUrl = "https://api.linear.app/oauth/revoke"),
+        OAuthService("drive", "Google Drive", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_DRIVE_CLIENT_ID,
+            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
+            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            scopes = listOf("https://www.googleapis.com/auth/drive.file"),
+            envKeyAccess = "GOOGLE_DRIVE_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_DRIVE_REFRESH_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke",
+            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent"))
+    )
+    fun byId(id: String) = all.firstOrNull { it.id == id }
+}
+
+sealed class OAuthUiState {
+    data class DeviceCode(val userCode: String, val verificationUri: String, val expiresInSec: Int) : OAuthUiState()
+    data class OpenBrowser(val url: String) : OAuthUiState()
+    object Waiting : OAuthUiState()
+    data class Success(val accessToken: String, val refreshToken: String = "") : OAuthUiState()
+    data class Error(val message: String) : OAuthUiState()
+}
+
+/** Browser OAuth / device flow only — no personal token entry anywhere. Call from IO. */
+object OAuthEngine {
+    private data class PendingPkce(val state: String, val verifier: String, val createdAt: Long = System.currentTimeMillis())
+    private val pending = ConcurrentHashMap<String, PendingPkce>()
+    private const val STATE_TTL_MS = 10 * 60 * 1000L
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+    private fun verifier(): String { val b = ByteArray(32); SecureRandom().nextBytes(b); return b64(b) }
+    private fun challenge(v: String) = b64(MessageDigest.getInstance("SHA-256").digest(v.toByteArray(Charsets.US_ASCII)))
+
+    private fun httpForm(url: String, body: String): JSONObject {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true
+        c.connectTimeout = 15000; c.readTimeout = 30000
+        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        c.setRequestProperty("Accept", "application/json")
+        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val text = (if (c.responseCode in 200..299) c.inputStream else c.errorStream)
+            .bufferedReader().use(BufferedReader::readText)
+        return JSONObject(text.ifBlank { "{}" })
+    }
+
+    fun startDeviceFlow(service: OAuthService, emit: (OAuthUiState) -> Unit) {
+        if (service.clientId.isBlank()) { emit(OAuthUiState.Error("لم يُسجَّل OAuth لهذه الخدمة بعد — يلزم تسجيل تطبيق OAuth مرة واحدة.")); return }
+        try {
+            val json = httpForm(service.deviceCodeUrl,
+                "client_id=${enc(service.clientId)}&scope=${enc(service.scopes.joinToString(" "))}")
+            val deviceCode = json.optString("device_code"); val userCode = json.optString("user_code")
+            if (deviceCode.isBlank() || userCode.isBlank()) { emit(OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")); return }
+            emit(OAuthUiState.DeviceCode(userCode, json.optString("verification_uri"), json.optInt("expires_in", 900)))
+            pollDevice(service, deviceCode, json.optInt("interval", 5), json.optInt("expires_in", 900), emit)
+        } catch (_: Exception) { emit(OAuthUiState.Error("تعذّر الاتصال بخدمة ${service.displayNameAr}.")) }
+    }
+
+    private fun pollDevice(service: OAuthService, deviceCode: String, intervalSec: Int, expiresSec: Int, emit: (OAuthUiState) -> Unit) {
+        val deadline = System.currentTimeMillis() + expiresSec * 1000L
+        var interval = intervalSec
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(interval * 1000L)
+            try {
+                val json = httpForm(service.tokenUrl,
+                    "client_id=${enc(service.clientId)}&device_code=${enc(deviceCode)}" +
+                        "&grant_type=${enc("urn:ietf:params:oauth:grant-type:device_code")}")
+                val token = json.optString("access_token")
+                if (token.isNotBlank()) { emit(OAuthUiState.Success(token, json.optString("refresh_token"))); return }
+                when (json.optString("error")) {
+                    "authorization_pending" -> Unit
+                    "slow_down" -> interval += 5
+                    "expired_token" -> { emit(OAuthUiState.Error("انتهت صلاحية رمز الربط. أعد المحاولة.")); return }
+                    "access_denied" -> { emit(OAuthUiState.Error("رُفض التفويض.")); return }
+                    else -> { emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح.")); return }
+                }
+            } catch (_: Exception) { emit(OAuthUiState.Error("تعذّر التحقق من التفويض.")); return }
+        }
+        emit(OAuthUiState.Error("انتهت مهلة التفويض."))
+    }
+
+    fun pkceAuthUrl(service: OAuthService): String? {
+        if (service.clientId.isBlank()) return null
+        val state = UUID.randomUUID().toString().replace("-", "")
+        val v = verifier()
+        pending[service.id] = PendingPkce(state, v)
+        return Uri.parse(service.authUrl).buildUpon()
+            .appendQueryParameter("client_id", service.clientId)
+            .appendQueryParameter("redirect_uri", service.redirectUri)
+            .appendQueryParameter("response_type", "code")
+            .appendQueryParameter("scope", service.scopes.joinToString(" "))
+            .appendQueryParameter("state", state)
+            .appendQueryParameter("code_challenge", challenge(v))
+            .appendQueryParameter("code_challenge_method", "S256")
+            .apply { service.extraAuthParams.forEach { (k, value) -> appendQueryParameter(k, value) } }
+            .build().toString()
+    }
+
+    fun handleRedirect(service: OAuthService, uri: Uri, emit: (OAuthUiState) -> Unit) {
+        val stored = pending.remove(service.id)
+        if (stored == null || System.currentTimeMillis() - stored.createdAt > STATE_TTL_MS) {
+            emit(OAuthUiState.Error("حالة الربط غير صالحة أو منتهية.")); return
+        }
+        if (uri.getQueryParameter("state") != stored.state) { emit(OAuthUiState.Error("تعذّر التحقق من حالة الربط.")); return }
+        uri.getQueryParameter("error")?.let { emit(OAuthUiState.Error("رُفض التفويض.")); return }
+        val code = uri.getQueryParameter("code") ?: run { emit(OAuthUiState.Error("لم يُعد رمز التفويض.")); return }
+        try {
+            val json = httpForm(service.tokenUrl,
+                "client_id=${enc(service.clientId)}&code=${enc(code)}&code_verifier=${enc(stored.verifier)}" +
+                    "&grant_type=authorization_code&redirect_uri=${enc(service.redirectUri)}")
+            val token = json.optString("access_token")
+            if (token.isBlank()) emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح."))
+            else emit(OAuthUiState.Success(token, json.optString("refresh_token")))
+        } catch (_: Exception) { emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح.")) }
+    }
+
+    /** Google Drive loopback: one request on 127.0.0.1:8765, 3-minute timeout. Call from IO. */
+    fun awaitLoopback(service: OAuthService, emit: (OAuthUiState) -> Unit) {
+        try {
+            ServerSocket(8765, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 180_000
+                server.accept().use { socket ->
+                    val line = socket.getInputStream().bufferedReader().readLine().orEmpty()
+                    val path = line.split(" ").getOrNull(1).orEmpty()
+                    val body = "<html><body dir=rtl><h3>تم الربط — ارجع إلى Hermes</h3></body></html>"
+                    socket.getOutputStream().write(
+                        ("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
+                            "Content-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n" + body).toByteArray())
+                    handleRedirect(service, Uri.parse("http://127.0.0.1:8765$path"), emit)
+                }
+            }
+        } catch (_: Exception) { emit(OAuthUiState.Error("انتهت مهلة الربط عبر المتصفح.")) }
+    }
+
+    fun revoke(service: OAuthService, token: String) {
+        if (service.revocationUrl.isBlank() || token.isBlank()) return
+        runCatching { httpForm(service.revocationUrl, "token=${enc(token)}&client_id=${enc(service.clientId)}") }
+    }
+}

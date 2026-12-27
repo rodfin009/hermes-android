@@ -1,8 +1,18 @@
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -389,24 +401,33 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     }
 }
 
-/**
- * خيارات المحادثة: النموذج، ثم ReasoningOptionsSection — المستويات المجلوبة
- * من Hermes تظهر صراحةً هنا فقط (لا Chip في المؤلِّف).
- */
+private enum class ChatOptionsPage { MAIN, THINKING }
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ChatOptionsSheet(
     state: HermesUiState,
     onDismiss: () -> Unit,
-    onOpenModelPicker: () -> Unit,
-    onNewChat: () -> Unit,
-    onOpenPreview: () -> Unit,
-    onOpenSkills: () -> Unit,
-    onOpenSystem: () -> Unit
+    onCamera: () -> Unit,
+    onPickFile: () -> Unit,
+    onPickImage: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var page by remember { mutableStateOf(ChatOptionsPage.MAIN) }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val spec = state.activeReasoningSpec
+    val rawLevel = state.reasoningLevel.ifBlank { spec.default }
+    val thinkingOn = state.thinkingEnabledOverride
+        ?: (rawLevel.isNotBlank() && rawLevel != "off" && rawLevel != "none")
+    val thinkingStatus = when {
+        !thinkingOn -> "متوقف"
+        spec is ReasoningSpec.Levels && rawLevel in spec.values -> ReasoningCatalog.labelOf(rawLevel)
+        else -> "مفعّل"
+    }
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss, sheetState = sheetState,
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = {
@@ -415,55 +436,108 @@ fun ChatOptionsSheet(
             }
         }
     ) {
-        Column(
-            Modifier.fillMaxWidth()
+        Box(
+            Modifier
+                .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
+                .height(300.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = HermesSpacing.sm, bottom = HermesSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("خيارات المحادثة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                HermesIconButton(HermesIcons.Close, "إغلاق", onDismiss, containerColor = Color.Transparent)
-            }
-            Surface(
-                onClick = onOpenModelPicker,
-                shape = RoundedCornerShape(HermesRadius.md),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth().semantics {
-                    contentDescription = "النموذج الحالي ${state.modelName.ifBlank { "غير محدد" }} — اضغط للتبديل"; role = Role.Button
-                }
-            ) {
-                Row(Modifier.padding(HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                    ProviderLogo(state.providerId(), state.provider, size = 32.dp)
-                    Spacer(Modifier.width(HermesSpacing.md))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            state.modelName.ifBlank { "اختر نموذجاً" },
-                            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = {
+                    val forward = targetState == ChatOptionsPage.THINKING
+                    val dir = (if (forward) 1 else -1) * (if (isRtl) -1 else 1)
+                    (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { dir * it / 4 })
+                        .togetherWith(
+                            fadeOut(tween(140)) +
+                                slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -dir * it / 5 }
                         )
-                        Text(
-                            state.provider.ifBlank { "بلا مزوّد بعد" },
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                },
+                label = "chatOptionsPage"
+            ) { current ->
+                when (current) {
+                    ChatOptionsPage.MAIN -> Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().height(48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "خيارات المحادثة",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            HermesIconButton(
+                                HermesIcons.Close,
+                                "إغلاق",
+                                onDismiss,
+                                modifier = Modifier.size(40.dp),
+                                containerColor = Color.Transparent
+                            )
+                        }
+                        Spacer(Modifier.height(HermesSpacing.xs))
+                        OptionAction(
+                            icon = HermesIcons.Camera,
+                            label = "كاميرا",
+                            onClick = { onDismiss(); onCamera() }
+                        )
+                        OptionAction(
+                            icon = HermesIcons.Upload,
+                            label = "رفع ملف",
+                            onClick = { onDismiss(); onPickFile() }
+                        )
+                        OptionAction(
+                            icon = HermesIcons.Image,
+                            label = "رفع صورة",
+                            onClick = { onDismiss(); onPickImage() }
+                        )
+                        OptionAction(
+                            icon = HermesIcons.Thinking,
+                            label = "التفكير",
+                            trailingText = thinkingStatus,
+                            onClick = { page = ChatOptionsPage.THINKING }
                         )
                     }
-                    HermesForwardChevron()
+
+                    ChatOptionsPage.THINKING -> Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().height(48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BackIconButton(onClick = { page = ChatOptionsPage.MAIN })
+                            Spacer(Modifier.width(HermesSpacing.xs))
+                            Text(
+                                "التفكير",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            HermesIconButton(
+                                HermesIcons.Close,
+                                "إغلاق",
+                                onDismiss,
+                                modifier = Modifier.size(40.dp),
+                                containerColor = Color.Transparent
+                            )
+                        }
+                        Spacer(Modifier.height(HermesSpacing.sm))
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = HermesSpacing.md)
+                        ) {
+                            ReasoningOptionsSection(
+                                state = state,
+                                showContainer = false
+                            )
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(HermesSpacing.xs))
-            ReasoningOptionsSection(state)
-            Spacer(Modifier.height(HermesSpacing.sm))
-            OptionAction(HermesIcons.NewChat, "محادثة جديدة", Modifier.fillMaxWidth(), onNewChat)
-            OptionAction(
-                HermesIcons.Preview,
-                if (state.previewOpen) "المعاينة :${state.previewPort}" else "المعاينة",
-                Modifier.fillMaxWidth(), onOpenPreview
-            )
-            OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.fillMaxWidth(), onOpenSkills)
-            OptionAction(HermesIcons.System, "حالة النظام", Modifier.fillMaxWidth(), onOpenSystem)
         }
     }
 }
@@ -473,28 +547,53 @@ private fun OptionAction(
     @DrawableRes icon: Int,
     label: String,
     modifier: Modifier = Modifier,
+    trailingText: String? = null,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val c = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(HermesRadius.md),
         color = Color.Transparent,
         interactionSource = interaction,
-        modifier = modifier.height(44.dp).pressScale(interaction)
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .pressScale(interaction)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            }
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            HermesIcon(icon, null, modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            HermesIcon(
+                icon,
+                null,
+                modifier = Modifier.size(20.dp),
+                tint = c.onSurfaceVariant
+            )
             Text(
                 label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
+                color = c.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            if (trailingText != null) {
+                Text(
+                    trailingText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            HermesForwardChevron(tint = c.onSurfaceVariant)
         }
     }
 }

@@ -96,7 +96,11 @@ class HermesApiClient(private val context: Context) {
         }
     }
 
-    data class ChatTurn(val role: String, val content: String)
+    data class ChatTurn(
+        val role: String,
+        val content: String,
+        val imageDataUris: List<String> = emptyList()
+    )
 
     /**
      * POST /v1/chat/completions مع بث SSE؛ كل جزء نصي يصل إلى
@@ -118,7 +122,23 @@ class HermesApiClient(private val context: Context) {
             put("stream", true)
             put("messages", JSONArray().apply {
                 history.forEach { turn ->
-                    put(JSONObject().put("role", turn.role).put("content", turn.content))
+                    val message = JSONObject().put("role", turn.role)
+                    if (turn.imageDataUris.isEmpty()) {
+                        message.put("content", turn.content)
+                    } else {
+                        val parts = JSONArray().apply {
+                            put(JSONObject().put("type", "text").put("text", turn.content))
+                            turn.imageDataUris.forEach { dataUri ->
+                                put(
+                                    JSONObject()
+                                        .put("type", "image_url")
+                                        .put("image_url", JSONObject().put("url", dataUri))
+                                )
+                            }
+                        }
+                        message.put("content", parts)
+                    }
+                    put(message)
                 }
             })
         }

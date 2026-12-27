@@ -1,5 +1,12 @@
 package com.hermes.android.ui
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import com.hermes.android.oauth.OAuthUiState
+
 import androidx.annotation.DrawableRes
 
 import androidx.compose.foundation.BorderStroke
@@ -28,7 +35,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -53,9 +59,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -210,7 +213,7 @@ private fun ScopeChip(label: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LinksScreen(state: HermesUiState) {
-    var connecting by remember { mutableStateOf<LinkServiceSpec?>(null) }
+    var oauthSpec by remember { mutableStateOf<LinkServiceSpec?>(null) }
     var pendingDisconnect by remember { mutableStateOf<LinkServiceSpec?>(null) }
     LaunchedEffect(Unit) { state.loadLinksStatus() }
     Column(
@@ -223,7 +226,7 @@ fun LinksScreen(state: HermesUiState) {
     ) {
         PlainSection("الخدمات المرتبطة") {
             Text(
-                "اربط حساباتك برمز وصول مباشرة من الواجهة. يُحفظ الرمز محلياً وبأمان داخل الجهاز، وتُجهَّز أدوات الربط تلقائياً للخدمات المدعومة.",
+                "اربط حساباتك من المتصفح فقط، بلا رمز شخصي. يُحفظ التفويض محلياً وبأمان داخل الجهاز، وتُجهَّز أدوات الربط تلقائياً للخدمات المدعومة.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -374,10 +377,10 @@ fun LinksScreen(state: HermesUiState) {
                             }
                             else -> {
                                 PrimaryAction(
-                                    if (link.status == LinkStatus.ERROR) "إعادة ربط ${spec.displayName}"
-                                    else "ربط ${spec.displayName}",
+                                    if (link.status == LinkStatus.ERROR) "إعادة الربط عبر المتصفح"
+                                    else "ربط عبر المتصفح",
                                     Modifier.fillMaxWidth().height(40.dp)
-                                ) { connecting = spec }
+                                ) { oauthSpec = spec; state.startOAuth(spec) }
                             }
                         }
                     }
@@ -385,15 +388,10 @@ fun LinksScreen(state: HermesUiState) {
             }
         }
     }
-    connecting?.let { spec ->
-        LinkTokenDialog(
-            spec = spec,
-            onDismiss = { connecting = null },
-            onSubmit = { token ->
-                connecting = null
-                state.connectLink(spec, token)
-            }
-        )
+    oauthSpec?.let { spec ->
+        state.oauthState?.let { ui ->
+            OAuthDialog(spec, ui, onDismiss = { oauthSpec = null; state.clearOAuthState() })
+        }
     }
     pendingDisconnect?.let { spec ->
         ConfirmDialog(
@@ -412,76 +410,67 @@ fun LinksScreen(state: HermesUiState) {
 }
 
 @Composable
-private fun LinkTokenDialog(
-    spec: LinkServiceSpec,
-    onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
-) {
-    var token by remember(spec.id) { mutableStateOf("") }
-    var visible by remember(spec.id) { mutableStateOf(false) }
+private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(HermesRadius.xl),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text("ربط ${spec.displayName}") },
+        title = { Text("ربط ${spec.displayName} عبر المتصفح") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                Text(
-                    "الصق ${spec.tokenLabelAr}. يُحفظ محلياً وبأمان داخل الجهاز فقط، ولا يبقى ظاهراً بعد الإرسال.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text(spec.tokenLabelAr) },
-                    placeholder = { Text(spec.placeholder, style = MaterialTheme.typography.bodySmall) },
-                    singleLine = true,
-                    visualTransformation = if (visible) VisualTransformation.None
-                    else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = {
-                        IconButton(
-                            onClick = { visible = !visible },
-                            modifier = Modifier.semantics {
-                                contentDescription = if (visible) "إخفاء الرمز" else "إظهار الرمز"
-                            }
+                when (uiState) {
+                    is OAuthUiState.DeviceCode -> {
+                        Text("افتح المتصفح وأدخل هذا الرمز:", style = MaterialTheme.typography.bodySmall)
+                        Surface(
+                            shape = RoundedCornerShape(HermesRadius.md),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            HermesIcon(
-                                if (visible) HermesIcons.EyeOff else HermesIcons.Eye,
-                                null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                Modifier.fillMaxWidth().padding(HermesSpacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(uiState.userCode, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                TextButton(onClick = { clipboard.setText(AnnotatedString(uiState.userCode)) }) { Text("نسخ") }
+                            }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (spec.scopes.isNotEmpty()) {
-                    Text(
-                        "الصلاحيات المقترحة: ${spec.scopes.joinToString("، ")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        Text(
+                            "الرمز صالح لمدة ${uiState.expiresInSec / 60} دقيقة تقريباً.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        PrimaryAction("فتح المتصفح", Modifier.fillMaxWidth().height(40.dp)) {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uiState.verificationUri))) }
+                        }
+                    }
+                    is OAuthUiState.OpenBrowser ->
+                        Text("فُتح المتصفح. أكمل التفويض ثم ارجع إلى التطبيق.", style = MaterialTheme.typography.bodyMedium)
+                    OAuthUiState.Waiting -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                    ) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("جارٍ التحقق من التفويض…", style = MaterialTheme.typography.bodySmall)
+                    }
+                    is OAuthUiState.Error ->
+                        Text(uiState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    is OAuthUiState.Success ->
+                        Text("تم الربط بنجاح.", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = token.isNotBlank(),
-                onClick = {
-                    val submitted = token
-                    token = ""
-                    onSubmit(submitted)
-                },
-                modifier = Modifier.heightIn(min = 44.dp)
-            ) { Text("ربط والتحقق") }
+            if (uiState is OAuthUiState.Error || uiState is OAuthUiState.Success) {
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text("إغلاق") }
+            }
         },
         dismissButton = {
-            TextButton(
-                onClick = { token = ""; onDismiss() },
-                modifier = Modifier.heightIn(min = 44.dp)
-            ) { Text("إلغاء") }
+            if (uiState !is OAuthUiState.Success) {
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text("إلغاء") }
+            }
         }
     )
 }
