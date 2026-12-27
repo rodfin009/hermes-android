@@ -151,7 +151,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         scope.launch {
             val cap = HermesReasoning.capability(appContext, p, m)
-            if (p == providerId() && m == modelName) {
+            if (!debugReasoningSeeded && p == providerId() && m == modelName) {
                 activeReasoningSpec = cap.spec
                 reasoningProvenance = cap.provenance
                 reasoningNote = cap.note
@@ -210,6 +210,17 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     /** مسار تحقق تجريبي — بدون مفتاح API. */
     fun seedDebugThinking() { DebugVerification.seedThinkingInTurn(this) }
+
+    var debugReasoningSeeded = false
+        private set
+
+    fun seedDebugReasoning(level: String = "medium") {
+        debugReasoningSeeded = true
+        activeReasoningSpec = ReasoningSpec.Levels(listOf("low", "medium", "high"))
+        reasoningLevel = level
+        reasoningSaving = false
+        reasoningError = null
+    }
     fun seedDebugDiscovery() { DebugVerification.seedModelDiscoveryBanner(this) }
 
     private fun sessionDirectives(): List<HermesApiClient.ChatTurn> {

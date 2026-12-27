@@ -123,8 +123,11 @@ fun HermesApp() {
     // مسار التحقق التجريبي: extras من الـIntent (بدون مفتاح API).
     LaunchedEffect(Unit) {
         val intent = activity?.intent
-        if (intent?.getBooleanExtra("hermes_seed_thinking", false) == true) {
+        if (intent?.getBooleanExtra("hermes_seed_thinking", false) == true ||
+            intent?.getBooleanExtra("seedDebugThinking", false) == true
+        ) {
             state.seedDebugThinking()
+            state.seedDebugReasoning("medium")
         }
         if (intent?.getBooleanExtra("hermes_seed_discovery", false) == true) {
             state.seedDebugDiscovery()

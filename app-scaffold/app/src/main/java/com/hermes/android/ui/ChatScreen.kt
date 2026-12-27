@@ -397,15 +397,15 @@ private fun WelcomeEmpty(
         MaterialTheme.colorScheme.secondary,
         MaterialTheme.colorScheme.primary
     )
-    BoxWithConstraints(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = maxHeight)
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
+            Spacer(Modifier.height(1.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Appear { WelcomeLogo() }
                 Spacer(Modifier.height(16.dp))
@@ -459,32 +459,35 @@ private fun SuggestionCell(
         onClick = { onPick(s) },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(HermesRadius.md),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
             1.dp,
-            Brush.linearGradient(listOf(tint.copy(alpha = 0.75f), tint.copy(alpha = 0.12f)))
+            Brush.linearGradient(listOf(tint.copy(alpha = 0.85f), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)))
         ),
         shadowElevation = rememberPressElevation(interaction, rest = 6.dp, pressed = 1.dp),
-        modifier = modifier.height(56.dp).pressScale(interaction)
+        modifier = modifier.height(52.dp).pressScale(interaction)
             .semantics { contentDescription = s; role = Role.Button }
     ) {
         Row(
             Modifier.fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.06f), Color.Transparent)
+                        0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        0.55f to Color.Transparent
                     )
                 )
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            HermesIcon(suggestionIcon(s), null, modifier = Modifier.size(14.dp), tint = tint)
+            HermesIcon(suggestionIcon(s), null, modifier = Modifier.size(20.dp), tint = tint)
             Text(
-                s, style = MaterialTheme.typography.labelMedium,
+                s, style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
         }
     }

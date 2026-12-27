@@ -85,7 +85,7 @@ private fun HermesProvider.matchesCurrent(current: String): Boolean {
 
 @Composable
 private fun ProviderMark(provider: HermesProvider, selected: Boolean) {
-    ProviderLogo(provider.id, provider.displayName, size = 40.dp)
+    ProviderLogo(provider.id, provider.displayName, size = 32.dp)
 }
 
 @Composable
@@ -174,8 +174,8 @@ private fun ProvidersList(
                 .padding(
                     start = HermesSpacing.md,
                     end = HermesSpacing.lg,
-                    top = HermesSpacing.sm,
-                    bottom = HermesSpacing.sm
+                    top = HermesSpacing.xs,
+                    bottom = HermesSpacing.xs
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -284,18 +284,18 @@ private fun ProviderListRow(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(HermesRadius.lg),
+        shape = RoundedCornerShape(HermesRadius.md),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
         else MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             1.dp,
             if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = 52.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = buildString {
                     append(provider.displayName)
@@ -308,7 +308,7 @@ private fun ProviderListRow(
             }
     ) {
         Row(
-            Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+            Modifier.padding(horizontal = HermesSpacing.md, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ProviderMark(provider, selected)
@@ -320,7 +320,7 @@ private fun ProviderListRow(
                 Text(
                     provider.displayName,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -340,7 +340,7 @@ private fun ProviderListRow(
                     HermesIcon(
                         HermesIcons.Lock,
                         "مفتاح محفوظ",
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(12.dp),
                         tint = MaterialTheme.semanticColors.success
                     )
                 }
@@ -362,7 +362,7 @@ private fun AuthBadge(auth: ProviderAuth) {
     Surface(shape = CircleShape, color = bg) {
         Text(
             auth.labelAr,
-            modifier = Modifier.padding(horizontal = HermesSpacing.sm, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = fg,
             maxLines = 1

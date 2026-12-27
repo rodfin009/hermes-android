@@ -66,7 +66,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -118,34 +117,16 @@ fun rememberPressElevation(
 fun Modifier.hermesBackdrop(): Modifier {
     val c = MaterialTheme.colorScheme
     val glowA = c.primary
-    val glowB = c.tertiary
     return this.drawBehind {
-        drawRect(
-            brush = Brush.verticalGradient(
-                listOf(
-                    c.background,
-                    c.surfaceContainerLow.copy(alpha = 0.85f),
-                    lerp(c.background, glowB, 0.14f)
-                )
-            )
-        )
+        drawRect(c.background)
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(glowA.copy(alpha = 0.16f), Color.Transparent),
+                listOf(glowA.copy(alpha = 0.05f), Color.Transparent),
                 center = Offset(size.width * 0.14f, 0f),
-                radius = size.width * 0.95f
+                radius = size.width * 0.9f
             ),
-            radius = size.width * 0.95f,
+            radius = size.width * 0.9f,
             center = Offset(size.width * 0.14f, 0f)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(glowB.copy(alpha = 0.26f), Color.Transparent),
-                center = Offset(size.width * 0.92f, size.height),
-                radius = size.width * 1.2f
-            ),
-            radius = size.width * 1.2f,
-            center = Offset(size.width * 0.92f, size.height)
         )
     }
 }

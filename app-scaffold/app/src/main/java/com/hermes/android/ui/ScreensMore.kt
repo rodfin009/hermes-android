@@ -3,6 +3,8 @@ package com.hermes.android.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -92,6 +94,7 @@ private fun Destination.toRoute(): HermesRoute = when (this) {
 }
 
 /** المهام: جدولة فقط — العمليات انتقلت لحالة النظام، ولا تكرار لزر Gateway. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     var newName by remember { mutableStateOf("") }
@@ -112,16 +115,26 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(HermesSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
 
         PlainSection("المهام المجدولة") {
             if (state.cronTasks.isEmpty()) {
-                EmptyState(
-                    HermesIcons.Cron,
-                    "لا مهام بعد",
-                    "أضف أول مهمة من النموذج بالأسفل."
-                )
+                Row(
+                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                ) {
+                    HermesIcon(
+                        HermesIcons.Tasks, null, modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "لا مهام مجدولة — أضف أول مهمة أدناه.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             state.cronTasks.forEach { task ->
@@ -174,7 +187,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                     HermesIcon(HermesIcons.Add, null, modifier = Modifier.size(22.dp))
                 },
                 isError = nameError,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(HermesRadius.md),
                 singleLine = true
             )
@@ -188,28 +201,24 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                scheduleOptions.chunked(2).forEach { rowOptions ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowOptions.forEach { option ->
-                            val selected = newSchedule == option
-                            FilterChip(
-                                selected = selected,
-                                onClick = { newSchedule = option },
-                                label = { Text(option) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = HermesIconSize.touchTarget)
-                                    .semantics {
-                                        contentDescription = "جدولة: $option"
-                                        stateDescription = if (selected) "محدد" else "غير محدد"
-                                    }
-                            )
-                        }
-                    }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                scheduleOptions.forEach { option ->
+                    val selected = newSchedule == option
+                    FilterChip(
+                        selected = selected,
+                        onClick = { newSchedule = option },
+                        label = { Text(option) },
+                        shape = RoundedCornerShape(HermesRadius.md),
+                        modifier = Modifier
+                            .heightIn(min = 36.dp)
+                            .semantics {
+                                contentDescription = "جدولة: $option"
+                                stateDescription = if (selected) "محدد" else "غير محدد"
+                            }
+                    )
                 }
             }
 
@@ -248,8 +257,9 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                         selected = selected,
                         onClick = { state.updateSubagentLimit(n.toFloat()) },
                         label = { Text(n.toString()) },
+                        shape = RoundedCornerShape(HermesRadius.md),
                         modifier = Modifier
-                            .heightIn(min = HermesIconSize.touchTarget)
+                            .heightIn(min = 36.dp)
                             .semantics {
                                 contentDescription = "الحد الأقصى للوكلاء الفرعيين: $n"
                                 stateDescription = if (selected) "محدد" else "غير محدد"

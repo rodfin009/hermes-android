@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -221,6 +222,7 @@ fun AppDrawerContent(
     ModalDrawerSheet(
         modifier = Modifier.fillMaxWidth(HermesLayout.DRAWER_WIDTH_FRACTION),
         drawerShape = drawerShape,
+        windowInsets = WindowInsets(0, 0, 0, 0),
         drawerContainerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(Modifier.fillMaxHeight().hermesBackdrop().statusBarsPadding().navigationBarsPadding()) {
@@ -263,13 +265,14 @@ fun AppDrawerContent(
             }
             Spacer(Modifier.height(HermesSpacing.md))
             BoxWithConstraints(
-                Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    .padding(horizontal = HermesSpacing.md)
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = HermesSpacing.md)
             ) {
                 Column(
-                    Modifier.heightIn(min = maxHeight),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
+                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DrawerSectionTitle("الجلسات الأخيرة")
                     if (recentSessions.isNotEmpty()) {
                         recentSessions.take(6).forEach { session ->
@@ -311,12 +314,14 @@ fun AppDrawerContent(
                     MAIN_ENTRIES.map(::spec).forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
-                    Spacer(Modifier.weight(1f))
+                  }
+                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DrawerSectionTitle("الضبط والأدوات")
                     TOOL_ENTRIES.map(::spec).forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
                     Spacer(Modifier.height(HermesSpacing.md))
+                  }
                 }
             }
         }
@@ -349,8 +354,8 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
         }
     ) {
         Row(
-            Modifier.defaultMinSize(minHeight = 52.dp)
-                .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm),
+            Modifier.defaultMinSize(minHeight = 48.dp)
+                .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

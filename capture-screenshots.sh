@@ -143,5 +143,25 @@ for pair in "المهام:05-tasks" "المهارات:06-skills" "المعاين
   shot "$file"
 done
 
+# Seeded thinking + reasoning composer line verification (round10).
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugThinking true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+shot 11-seeded-thinking
+SEEDED_OK=1
+grep -q "تفكير الرسالة السابقة بقي ظاهراً" shots/11-seeded-thinking.xml || SEEDED_OK=0
+grep -q "التفكير" shots/11-seeded-thinking.xml || SEEDED_OK=0
+grep -q "متوسط" shots/11-seeded-thinking.xml || SEEDED_OK=0
+if [ "$SEEDED_OK" != "1" ]; then
+  echo "ERROR: seeded thinking/reasoning screen absent in 11-seeded-thinking.xml"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "SEEDED THINKING VERIFIED"
+
 adb logcat -d > shots/logcat.txt || true
 ls -lh shots/

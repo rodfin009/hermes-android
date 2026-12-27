@@ -132,7 +132,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     ) {
         Column(
             Modifier.fillMaxWidth()
-                .then(if (fullHeight) Modifier.fillMaxHeight(0.88f) else Modifier)
+                .fillMaxHeight(if (fullHeight) 0.88f else 0.6f)
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
         ) {
@@ -194,7 +194,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                 )
             }
             Surface(
-                shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(HermesRadius.md), color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -235,8 +235,8 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                 }
             }
             LazyColumn(
-                Modifier.then(if (fullHeight) Modifier.weight(1f) else Modifier.heightIn(max = 220.dp)),
-                verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (providerMode) {
                     if (shownProviders.isEmpty()) {
@@ -260,8 +260,8 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                 query = ""
                             },
                             shape = RoundedCornerShape(HermesRadius.md),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { contentDescription = p.displayName; role = Role.Button }
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = p.displayName; role = Role.Button }
                         ) {
                             Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                                 ProviderLogo(p.id, p.displayName, size = 28.dp)
@@ -287,7 +287,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                 shape = RoundedCornerShape(HermesRadius.md),
                                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics {
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
                                     contentDescription = "استخدام $trimmedQuery كنموذج"; role = Role.Button
                                 }
                             ) {
@@ -312,9 +312,9 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                         Surface(
                             onClick = { state.updateModel(name); onDismiss() },
                             shape = RoundedCornerShape(HermesRadius.md),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                             border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { contentDescription = "نموذج $name"; role = Role.Button }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "نموذج $name"; role = Role.Button }
                         ) {
                             Row(Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -424,15 +424,14 @@ fun ChatOptionsSheet(
             }
             Surface(
                 onClick = onOpenModelPicker,
-                shape = RoundedCornerShape(HermesRadius.xl),
+                shape = RoundedCornerShape(HermesRadius.md),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = "النموذج الحالي ${state.modelName.ifBlank { "غير محدد" }} — اضغط للتبديل"; role = Role.Button
                 }
             ) {
-                Row(Modifier.padding(HermesSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-                    ProviderLogo(state.providerId(), state.provider, size = 44.dp)
+                Row(Modifier.padding(HermesSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    ProviderLogo(state.providerId(), state.provider, size = 32.dp)
                     Spacer(Modifier.width(HermesSpacing.md))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -452,19 +451,14 @@ fun ChatOptionsSheet(
             Spacer(Modifier.height(HermesSpacing.xs))
             ReasoningOptionsSection(state)
             Spacer(Modifier.height(HermesSpacing.md))
-            Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                OptionAction(HermesIcons.NewChat, "محادثة جديدة", Modifier.weight(1f), onNewChat)
-                OptionAction(
-                    HermesIcons.Preview,
-                    if (state.previewOpen) "المعاينة :${state.previewPort}" else "المعاينة",
-                    Modifier.weight(1f), onOpenPreview
-                )
-            }
-            Spacer(Modifier.height(HermesSpacing.sm))
-            Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.weight(1f), onOpenSkills)
-                OptionAction(HermesIcons.System, "حالة النظام", Modifier.weight(1f), onOpenSystem)
-            }
+            OptionAction(HermesIcons.NewChat, "محادثة جديدة", Modifier.fillMaxWidth(), onNewChat)
+            OptionAction(
+                HermesIcons.Preview,
+                if (state.previewOpen) "المعاينة :${state.previewPort}" else "المعاينة",
+                Modifier.fillMaxWidth(), onOpenPreview
+            )
+            OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.fillMaxWidth(), onOpenSkills)
+            OptionAction(HermesIcons.System, "حالة النظام", Modifier.fillMaxWidth(), onOpenSystem)
             Spacer(Modifier.height(HermesSpacing.md))
         }
     }
@@ -480,30 +474,20 @@ private fun OptionAction(
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(HermesRadius.lg),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            1.dp,
-            Brush.linearGradient(
-                listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
-                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)
-                )
-            )
-        ),
-        shadowElevation = rememberPressElevation(interaction, rest = 5.dp, pressed = 1.dp),
+        shape = RoundedCornerShape(HermesRadius.md),
+        color = Color.Transparent,
         interactionSource = interaction,
         modifier = modifier.height(48.dp).pressScale(interaction)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            HermesIcon(icon, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            HermesIcon(icon, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

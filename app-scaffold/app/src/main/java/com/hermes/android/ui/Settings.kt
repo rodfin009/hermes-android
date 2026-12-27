@@ -645,15 +645,15 @@ fun AccentPickerCard(
 ) {
     FlowRow(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
-        verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         hermesAccentOptions.forEach { option ->
             val isSelected = option.id == selected.id
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()
             val scale by animateFloatAsState(
-                targetValue = if (pressed) 0.93f else 1f,
+                targetValue = if (pressed) 0.9f else 1f,
                 animationSpec = tween(90),
                 label = "accentScale"
             )
@@ -665,20 +665,6 @@ fun AccentPickerCard(
                         scaleX = scale
                         scaleY = scale
                     }
-                    .shadow(
-                        elevation = if (isSelected) 5.dp else 1.5.dp,
-                        shape = CircleShape,
-                        clip = false
-                    )
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(option.primary, option.gradientPartner)))
-                    .then(
-                        if (isSelected) {
-                            Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                        } else {
-                            Modifier
-                        }
-                    )
                     .clickable(
                         interactionSource = interaction,
                         indication = null
@@ -689,13 +675,33 @@ fun AccentPickerCard(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (isSelected) {
-                    HermesIcon(
-                        HermesIcons.Check,
-                        null,
-                        modifier = Modifier.size(20.dp),
-                        tint = Color.White
-                    )
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .shadow(
+                            elevation = if (isSelected) 3.dp else 1.dp,
+                            shape = CircleShape,
+                            clip = false
+                        )
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(option.primary, option.gradientPartner)))
+                        .then(
+                            if (isSelected) {
+                                Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        HermesIcon(
+                            HermesIcons.Check,
+                            null,
+                            modifier = Modifier.size(16.dp),
+                            tint = Color.White
+                        )
+                    }
                 }
             }
         }
