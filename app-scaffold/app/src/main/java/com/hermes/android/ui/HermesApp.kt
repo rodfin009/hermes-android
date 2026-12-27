@@ -148,6 +148,11 @@ fun HermesApp() {
         ) {
             state.seedDebugMemorySaved()
         }
+        if (intent?.getBooleanExtra("hermes_seed_session_restore", false) == true ||
+            intent?.getBooleanExtra("seedDebugSessionArchiveRestore", false) == true
+        ) {
+            state.seedDebugSessionArchiveRestore()
+        }
     }
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
     var backStack by rememberSaveable(
@@ -476,21 +481,24 @@ private fun HermesHeader(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     )
-                    if (state.chatBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        HermesIcon(
-                            HermesIcons.Expand,
-                            null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    // خانة محجوزة ثابتة 16dp: النقطة/المؤشر لا يُقصّ عند الحافة أبداً.
+                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        if (state.chatBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            HermesIcon(
+                                HermesIcons.Expand,
+                                null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

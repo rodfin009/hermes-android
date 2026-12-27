@@ -24,6 +24,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -74,7 +75,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -432,6 +438,35 @@ fun LoadingRow(text: String) {
     }
 }
 
+/** التفاف متوازن: قسمة عند حد كلمة تُصغّر أطول سطر، فقط إن كان الالتفاف الطبيعي سطرين. */
+private fun balancedBannerText(
+    text: String, style: TextStyle, measurer: TextMeasurer, maxWidthPx: Int
+): String {
+    if (maxWidthPx <= 0) return text
+    val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.size < 4) return text
+    fun width(s: String): Int = measurer.measure(
+        AnnotatedString(s), style, constraints = Constraints(maxWidth = Int.MAX_VALUE)
+    ).size.width
+    if (width(text) <= maxWidthPx) return text
+    val natural = measurer.measure(
+        AnnotatedString(text), style, constraints = Constraints(maxWidth = maxWidthPx)
+    )
+    if (natural.lineCount != 2) return text
+    var best: String? = null
+    var bestMax = Int.MAX_VALUE
+    for (i in 1 until words.size) {
+        val a = words.subList(0, i).joinToString(" ")
+        val b = words.subList(i, words.size).joinToString(" ")
+        val wa = width(a); val wb = width(b)
+        if (wa <= maxWidthPx && wb <= maxWidthPx) {
+            val m = maxOf(wa, wb)
+            if (m < bestMax) { bestMax = m; best = "$a\n$b" }
+        }
+    }
+    return best ?: text
+}
+
 @Composable
 fun Banner(message: String?, onDismiss: () -> Unit) {
     var lastMessage by remember { mutableStateOf(message) }
@@ -469,7 +504,14 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                         modifier = Modifier.size(HermesIconSize.compact),
                         tint = accent
                     )
-                    Text(shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = content)
+                    val bannerStyle = MaterialTheme.typography.bodyMedium
+                    val measurer = rememberTextMeasurer()
+                    BoxWithConstraints(Modifier.weight(1f)) {
+                        val balanced = remember(shown, constraints.maxWidth, bannerStyle) {
+                            balancedBannerText(shown, bannerStyle, measurer, constraints.maxWidth)
+                        }
+                        Text(balanced, style = bannerStyle, color = content)
+                    }
                     HermesIconButton(
                         HermesIcons.Close, "إغلاق التنبيه", onDismiss,
                         containerColor = Color.Transparent, contentColor = content

@@ -19,6 +19,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -53,7 +55,7 @@ val hermesAccentOptions: List<HermesAccentOption> = listOf(
     HermesAccentOption(
         id = "indigo", labelAr = "نيلي",
         primary = Color(0xFF4F46E5), primaryDark = Color(0xFF818CF8), onPrimaryDark = Color(0xFF0B0D14),
-        containerLight = Color(0xFFE0E7FF), containerDark = Color(0xFF2E1065),
+        containerLight = Color(0xFFE0E7FF), containerDark = Color(0xFF262A3A),
         onContainerLight = Color(0xFF1E1B4B), onContainerDark = Color(0xFFE0E7FF),
         gradientPartner = Color(0xFF6D28D9)
     ),
@@ -67,7 +69,7 @@ val hermesAccentOptions: List<HermesAccentOption> = listOf(
     HermesAccentOption(
         id = "violet", labelAr = "بنفسجي",
         primary = Color(0xFF6D28D9), primaryDark = Color(0xFFA78BFA), onPrimaryDark = Color(0xFF0B0D14),
-        containerLight = Color(0xFFEDE9FE), containerDark = Color(0xFF3B0764),
+        containerLight = Color(0xFFEDE9FE), containerDark = Color(0xFF2A2440),
         onContainerLight = Color(0xFF2E1065), onContainerDark = Color(0xFFEDE9FE),
         gradientPartner = Color(0xFF86198F)
     ),
@@ -123,11 +125,11 @@ object HermesCodeSurface {
 
 private val NightInkDark = darkColorScheme(
     primary = Color(0xFF818CF8), onPrimary = Color(0xFF0B0D14),
-    primaryContainer = Color(0xFF2E1065), onPrimaryContainer = Color(0xFFE0E7FF),
+    primaryContainer = Color(0xFF262A3A), onPrimaryContainer = Color(0xFFE0E7FF),
     secondary = Color(0xFFA78BFA), onSecondary = Color(0xFF0B0D14),
     secondaryContainer = Color(0xFF2D304D), onSecondaryContainer = Color(0xFFE6E8EE),
     tertiary = Color(0xFFA78BFA), onTertiary = Color(0xFF0B0D14),
-    tertiaryContainer = Color(0xFF3B0764), onTertiaryContainer = Color(0xFFEDE9FE),
+    tertiaryContainer = Color(0xFF2A2440), onTertiaryContainer = Color(0xFFEDE9FE),
     background = Color(0xFF0A0B0F), onBackground = Color(0xFFE6E8EE),
     surface = Color(0xFF12141C), onSurface = Color(0xFFE6E8EE),
     surfaceVariant = Color(0xFF1E2130), onSurfaceVariant = Color(0xFF9BA2B8),
@@ -231,7 +233,13 @@ object HermesMotion {
 @Composable
 fun hermesAccentBrush(): Brush {
     val a = LocalHermesAccent.current
-    return Brush.linearGradient(listOf(a.primary, a.gradientPartner))
+    val c = MaterialTheme.colorScheme
+    // الداكن: تدرج هادئ من primaryDark نحو سطح الحاوية — لا بنفسجي مشبع يكسر الأسطح.
+    return if (c.background.luminance() < 0.5f) {
+        Brush.linearGradient(listOf(a.primaryDark, lerp(a.primaryDark, c.surfaceContainerHigh, 0.15f)))
+    } else {
+        Brush.linearGradient(listOf(a.primary, a.gradientPartner))
+    }
 }
 
 @Composable

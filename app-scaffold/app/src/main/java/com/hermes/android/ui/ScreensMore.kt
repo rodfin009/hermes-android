@@ -2,6 +2,7 @@ package com.hermes.android.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -111,15 +112,21 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
         "كل 30 دقيقة"
     )
 
-    Column(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+    ) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .heightIn(min = maxHeight)
             .padding(horizontal = HermesSpacing.screen)
             .padding(top = HermesSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
+        Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)) {
             PlainSection("المهام المجدولة") {
                 if (state.cronTasks.isEmpty()) {
                     EmptyState(
@@ -211,6 +218,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 IconOutlinedButton(HermesIcons.Bot, "مراقبة الوكلاء", Modifier.fillMaxWidth()) {
                     onAskAgent("اعرض حالة الوكلاء الفرعيين الآن، وأوقف أي وكيل عالق أو زائد عن الحد.")
                 }
+        }
         }
 
         Surface(
@@ -306,6 +314,7 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 }
             }
         }
+    }
     }
 
     pendingDelete?.let { task ->

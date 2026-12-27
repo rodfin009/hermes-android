@@ -254,6 +254,30 @@ if [ "$MEM_OK" != "1" ]; then
 fi
 echo "MEMORY PERSISTENCE VERIFIED (write + read-back)"
 
+# ---- 16: session archive/restore with thinking+steps (markers must exist) ----
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugSessionArchiveRestore true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "عرض التفكير والخطوات" desc || true
+sleep 2
+shot 16-session-restored
+adb logcat -d -s HermesSessionVerify > shots/session-verify-logcat.txt || true
+cat shots/session-verify-logcat.txt
+SES_OK=1
+grep -q "SESSION_VERIFY_WRITE_OK" shots/session-verify-logcat.txt || SES_OK=0
+grep -q "SESSION_VERIFY_READBACK_OK" shots/session-verify-logcat.txt || SES_OK=0
+grep -q "رد مستعاد مع تفكير" shots/16-session-restored.xml || SES_OK=0
+if [ "$SES_OK" != "1" ]; then
+  echo "ERROR: session archive/restore markers absent (SESSION_VERIFY_WRITE_OK / SESSION_VERIFY_READBACK_OK)"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "SESSION ARCHIVE/RESTORE VERIFIED (write + read-back)"
+
 FAIL=0
 assert_xml_grep() {
   if ! grep -q -- "$2" "shots/$1"; then

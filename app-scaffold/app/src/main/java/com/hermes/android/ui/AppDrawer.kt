@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -85,6 +87,41 @@ object ChatSessions {
         p(c).edit().putString(CURRENT_KEY, UUID.randomUUID().toString()).apply()
     }
 
+    private fun stepsToJson(steps: List<ChatActivityStep>): JSONArray {
+        val arr = JSONArray()
+        steps.forEach { s ->
+            arr.put(
+                JSONObject()
+                    .put("id", s.id)
+                    .put("kind", s.kind.name)
+                    .put("title", s.title)
+                    .put("detail", s.detail)
+                    .put("result", s.result)
+                    .put("running", s.running)
+            )
+        }
+        return arr
+    }
+
+    private fun stepsFromJson(arr: JSONArray?): List<ChatActivityStep> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ChatActivityStep(
+                id = o.optString("id", "step-$i"),
+                kind = try {
+                    ChatActivityStep.Kind.valueOf(o.optString("kind", "STATUS"))
+                } catch (_: Exception) {
+                    ChatActivityStep.Kind.STATUS
+                },
+                title = o.optString("title", ""),
+                detail = o.optString("detail", ""),
+                result = o.optString("result", ""),
+                running = o.optBoolean("running", false)
+            )
+        }
+    }
+
     fun archive(c: Context, messages: List<ChatMessage>) {
         val firstUser = messages.firstOrNull { it.fromUser && it.text.isNotBlank() } ?: return
         val id = currentId(c)
@@ -99,6 +136,8 @@ object ChatSessions {
                     .put("at", m.at)
                     .put("err", m.isError)
                     .put("stop", m.stopped)
+                    .put("think", m.thinkingMs)
+                    .put("steps", stepsToJson(m.steps))
             )
         }
         val index = readIndex(c).toMutableList()
@@ -151,7 +190,9 @@ object ChatSessions {
                     done = true,
                     isError = o.optBoolean("err", false),
                     stopped = o.optBoolean("stop", false),
-                    at = o.optLong("at", base)
+                    at = o.optLong("at", base),
+                    thinkingMs = o.optLong("think", 0L),
+                    steps = stepsFromJson(o.optJSONArray("steps"))
                 )
             }
             if (restored.isEmpty()) return false
@@ -263,11 +304,14 @@ fun AppDrawerContent(
                 }
             }
             Spacer(Modifier.height(HermesSpacing.md))
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = HermesSpacing.md)
+            ) {
             Column(
-                Modifier.weight(1f).fillMaxWidth()
-                    .padding(horizontal = HermesSpacing.md)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.Top
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
                   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DrawerSectionTitle("الجلسات الأخيرة")
@@ -312,8 +356,8 @@ fun AppDrawerContent(
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
                   }
-                  Spacer(Modifier.height(HermesSpacing.lg))
                   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Spacer(Modifier.height(HermesSpacing.lg))
                     HorizontalDivider(
                         Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -324,6 +368,7 @@ fun AppDrawerContent(
                     }
                     Spacer(Modifier.height(HermesSpacing.md))
                   }
+            }
             }
         }
     }

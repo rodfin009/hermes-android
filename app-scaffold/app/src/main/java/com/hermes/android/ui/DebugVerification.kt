@@ -1,5 +1,7 @@
 package com.hermes.android.ui
 
+import android.util.Log
+
 /**
  * مسار تحقق تجريبي بدون مفتاح API:
  * يزرع محادثة فيها تفكير داخل الدور (فوق الرد)، ورسالة لاحقة تثبت بقاء التفكير
@@ -150,6 +152,42 @@ object DebugVerification {
 
     fun seedModelDiscoveryBanner(state: HermesUiState) {
         state.banner = "اكتشاف النماذج التجريبي: 41 مزوّداً + Custom (بدون مفتاح)"
+    }
+
+    fun verifySessionArchiveRestore(state: HermesUiState) {
+        val ctx = state.debugAppContext()
+        val now = System.currentTimeMillis()
+        val seed = listOf(
+            ChatMessage(id = now + 1, fromUser = true, text = "تحقق من استعادة الجلسة", done = true, at = now),
+            ChatMessage(
+                id = now + 2, fromUser = false,
+                text = "رد مستعاد مع تفكير وخطوات محفوظة.",
+                done = true, at = now + 1_000, thinkingMs = 1_234,
+                steps = listOf(
+                    ChatActivityStep("verify-r1", ChatActivityStep.Kind.REASONING, "التفكير",
+                        detail = "أرشف الجلسة ثم أستعيدها للتحقق.", running = false),
+                    ChatActivityStep("verify-t1", ChatActivityStep.Kind.TOOL, "read_file",
+                        detail = "path=README.md", result = "تمت القراءة", running = false),
+                    ChatActivityStep("verify-s1", ChatActivityStep.Kind.STATUS, "اكتمل التحقق",
+                        detail = "", result = "", running = false)
+                )
+            )
+        )
+        state.messages.clear()
+        state.markDebugSeeded()
+        state.messages.addAll(seed)
+        ChatSessions.archive(ctx, seed)
+        Log.i("HermesSessionVerify", "SESSION_VERIFY_WRITE_OK")
+        val id = ChatSessions.currentId(ctx)
+        state.messages.clear()
+        val restored = ChatSessions.restore(ctx, state, id)
+        val a = state.messages.lastOrNull()
+        val ok = restored && a != null && a.text == seed[1].text &&
+            a.thinkingMs == 1_234L && a.steps == seed[1].steps
+        if (ok) Log.i("HermesSessionVerify", "SESSION_VERIFY_READBACK_OK")
+        else Log.e("HermesSessionVerify", "SESSION_VERIFY_READBACK_FAIL restored=$restored think=${a?.thinkingMs} steps=${a?.steps?.size}")
+        state.banner = if (ok) "حالة تجريبية: استعادة الجلسة مع التفكير والخطوات"
+            else "حالة تجريبية: فشل التحقق من استعادة الجلسة"
     }
 
     fun seedMemorySaved(state: HermesUiState) {

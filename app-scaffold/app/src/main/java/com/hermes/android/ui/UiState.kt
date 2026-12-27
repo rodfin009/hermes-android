@@ -247,6 +247,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
     fun seedDebugDiscovery() { DebugVerification.seedModelDiscoveryBanner(this) }
     fun seedDebugMemorySaved() { DebugVerification.seedMemorySaved(this) }
+    fun seedDebugSessionArchiveRestore() { DebugVerification.verifySessionArchiveRestore(this) }
+    internal fun debugAppContext(): Context = appContext
     internal fun applySeededMemorySaved(mem: String, usr: String) {
         memoryText = mem; userText = usr
         memoryBaselineText = mem; memoryBaselineUser = usr
