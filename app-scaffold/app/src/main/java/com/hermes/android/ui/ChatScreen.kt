@@ -158,6 +158,29 @@ fun MutableList<ChatActivityStep>.finishChatActivity() {
     for (i in indices) if (this[i].running) this[i] = this[i].copy(running = false)
 }
 
+/** Regression guard: a completed tool is never left spinning; a tool followed by
+ *  reasoning/status is closed; parallel tools without an intervening non-tool stay open. */
+fun MutableList<ChatActivityStep>.enforceToolCompletionGuards() {
+    for (i in indices) {
+        val s = this[i]
+        if (s.kind == ChatActivityStep.Kind.TOOL && s.running && s.result.isNotBlank()) {
+            this[i] = s.copy(running = false)
+        }
+    }
+    var sawNonToolAfter = false
+    for (i in indices.reversed()) {
+        val s = this[i]
+        when (s.kind) {
+            ChatActivityStep.Kind.REASONING,
+            ChatActivityStep.Kind.STATUS -> sawNonToolAfter = true
+            ChatActivityStep.Kind.TOOL -> if (sawNonToolAfter && s.running) {
+                this[i] = s.copy(running = false)
+            }
+        }
+    }
+}
+
+
 fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
     fun closeReasoning() {
         val i = indexOfLast { it.kind == ChatActivityStep.Kind.REASONING && it.running }
@@ -283,6 +306,7 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
             if (event.reason == "tool_calls") closeReasoning() else finishChatActivity()
         }
     }
+    enforceToolCompletionGuards()
 }
 
 private fun secondsLabel(s: Int): String = when {
@@ -511,8 +535,8 @@ fun ChatPanel(
     val lastDetailLength = lastMsg?.steps?.lastOrNull()?.detail?.length ?: 0
     LaunchedEffect(totalItems, lastTextLength, lastStepsSize, lastDetailLength) {
         if (totalItems == 0) stickToBottom = true
-        else if (stickToBottom && !userDragging) {
-            val target = (messages.size + if (previewCard != null) 1 else 0 - 1).coerceAtLeast(0)
+        else if (stickToBottom && !userDragging && !listState.isScrollInProgress) {
+            val target = (messages.size + (if (previewCard != null) 1 else 0) - 1).coerceAtLeast(0)
             // scrollOffset كبير يلتصق بنهاية العنصر الأخير مباشرةً (حتى لو تجاوز ارتفاعُه الشاشة)
             // دون إطار وسيط يضع رأسه أعلى الشاشة.
             runCatching { listState.scrollToItem(target, 1_000_000) }
@@ -562,7 +586,7 @@ fun ChatPanel(
                             onClick = {
                                 stickToBottom = true
                                 scope.launch {
-                                    val target = (messages.size + if (previewCard != null) 1 else 0 - 1).coerceAtLeast(0)
+                                    val target = (messages.size + (if (previewCard != null) 1 else 0) - 1).coerceAtLeast(0)
                                     runCatching { listState.animateScrollToItem(target) }
                                 }
                             },
@@ -1016,7 +1040,7 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(200), label = "thinkChevron")
     val toolCount = steps.count { it.kind == ChatActivityStep.Kind.TOOL }
     val hasReasoning = steps.any { it.kind == ChatActivityStep.Kind.REASONING }
-    val runningStep = steps.lastOrNull { it.running }
+    val runningStep = if (msg.done) null else steps.lastOrNull { it.running }
     val status = when {
         running && runningStep?.kind == ChatActivityStep.Kind.REASONING -> "يفكّر…"
         running && runningStep != null ->
@@ -1041,7 +1065,6 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
             }
         }
     }
-
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 36.dp)
@@ -1057,8 +1080,8 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
             Text(
                 status, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                // fill=true يدفع السهم إلى الطرف المقابل بدل التصاقه بالنص.
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                // fill=false: السهم يلتصق بنهاية النص بدل القفز إلى الطرف المقابل.
+                modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
             HermesIcon(
@@ -1073,17 +1096,17 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
             exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
         ) {
             val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
-            Column(
-                Modifier.padding(top = 2.dp, bottom = 6.dp)
-                    .drawBehind {
-                        val iconCenterFromEdge = 24.dp.toPx() + 14.dp.toPx()
-                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - iconCenterFromEdge else iconCenterFromEdge
-                        drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f.dp.toPx())
+            Column(Modifier.padding(start = 24.dp, end = 4.dp, top = 2.dp, bottom = 6.dp)) {
+                steps.forEachIndexed { index, step ->
+                    if (index > 0) {
+                        // وصلة قصيرة في الفراغ بين الصفوف فقط — لا تخترق الأيقونات ولا النص.
+                        Box(
+                            Modifier.height(8.dp).width(28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(Modifier.width(1.5.dp).fillMaxHeight().background(lineColor))
+                        }
                     }
-                    .padding(start = 24.dp, end = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                steps.forEach { step ->
                     when (step.kind) {
                         ChatActivityStep.Kind.REASONING -> SelectionContainer {
                             Text(
@@ -1093,7 +1116,7 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        ChatActivityStep.Kind.TOOL -> ToolStepRow(step, msg.id, expandedStates)
+                        ChatActivityStep.Kind.TOOL -> ToolStepRow(step, msg.id, expandedStates, messageDone = msg.done)
                         ChatActivityStep.Kind.STATUS -> Text(
                             step.title + if (step.detail.isNotBlank()) " — ${step.detail}" else "",
                             modifier = Modifier.padding(start = 36.dp),
@@ -1111,8 +1134,10 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
 @Composable
 private fun ToolStepRow(
     step: ChatActivityStep, messageId: Long,
-    expandedStates: MutableMap<String, Boolean>
+    expandedStates: MutableMap<String, Boolean>,
+    messageDone: Boolean = false
 ) {
+    val isRunning = step.running && !messageDone && step.result.isBlank()
     val openKey = "$messageId:${step.id}:open"
     val open = expandedStates[openKey] ?: false
     val spec = remember(step.title) { hermesToolSpec(step.title) }
@@ -1133,24 +1158,24 @@ private fun ToolStepRow(
             // بلاطة الأداة: الأيقونة الدلالية ثابتة، لا يحل محلها مؤشر الحالة أبداً
             Box(
                 Modifier.size(28.dp).clip(RoundedCornerShape(HermesRadius.sm))
-                    .background(if (step.running) c.primary.copy(alpha = 0.12f) else c.surfaceContainerHigh),
+                    .background(if (isRunning) c.primary.copy(alpha = 0.12f) else c.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 HermesIcon(
                     spec.icon, null,
                     modifier = Modifier.size(16.dp),
-                    tint = if (step.running) c.primary else c.onSurfaceVariant
+                    tint = if (isRunning) c.primary else c.onSurfaceVariant
                 )
             }
             Spacer(Modifier.width(8.dp))
             Text(
                 spec.titleAr, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                color = c.onSurface, modifier = Modifier.weight(1f),
+                color = c.onSurface, modifier = Modifier.weight(1f, fill = false),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
-            // الحالة إلى جانب الأيقونة لا فوقها: دوران أثناء العمل، نجاح عند الاكتمال
-            if (step.running) SpinningIcon(HermesIcons.Loading, "قيد التنفيذ", modifier = Modifier.size(15.dp), tint = c.primary)
+            // الحالة ملاصقة للعنوان: دوران أثناء العمل، نجاح عند الاكتمال
+            if (isRunning) SpinningIcon(HermesIcons.Loading, "قيد التنفيذ", modifier = Modifier.size(15.dp), tint = c.primary)
             else SuccessCheck(contentDescription = "اكتملت", modifier = Modifier.size(16.dp))
             if (hasDetail) {
                 Spacer(Modifier.width(4.dp))

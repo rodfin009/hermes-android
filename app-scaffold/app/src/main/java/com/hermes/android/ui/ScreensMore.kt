@@ -71,6 +71,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -570,8 +573,14 @@ internal fun SearchField(
 }
 
 private fun gatewayIcon(id: String): Int = when (id) {
-    "telegram", "discord", "slack", "whatsapp", "email", "matrix", "signal" -> HermesIcons.Gateways
+    "telegram" -> HermesIcons.Send
+    "discord" -> HermesIcons.Chats
+    "slack" -> HermesIcons.Chat
+    "whatsapp" -> HermesIcons.Notifications
+    "email" -> HermesIcons.Mail
+    "matrix" -> HermesIcons.Globe
     "ntfy" -> HermesIcons.Webhook
+    "signal" -> HermesIcons.Lock
     "api_server" -> HermesIcons.HealthCheck
     else -> HermesIcons.Gateways
 }
@@ -685,7 +694,11 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
                         ) {
-                            RowIconBox(gatewayIcon(platform.id), platform.name)
+                            if (hasServiceIcon(platform.id)) {
+                                ServiceIcon(platform.id, platform.name)
+                            } else {
+                                RowIconBox(gatewayIcon(platform.id), platform.name)
+                            }
                             Column(
                                 Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -911,12 +924,14 @@ private fun GatewayConfigForm(
                 shape = RoundedCornerShape(HermesRadius.md),
                 modifier = Modifier.fillMaxWidth()
             )
-            Text(
-                field.envKey,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    field.envKey,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+                )
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
@@ -981,13 +996,16 @@ private fun McpServerCard(
                     } else {
                         (listOf(server.command) + server.args).filter { it.isNotBlank() }.joinToString(" ")
                     }
-                    Text(
-                        summary.ifBlank { "بدون أمر" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            summary.ifBlank { "—" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GatewayBadge(server.transport.uppercase(), active = false)
                         server.lastTestOk?.let { ok ->

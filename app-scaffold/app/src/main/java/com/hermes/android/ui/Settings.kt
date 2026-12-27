@@ -195,7 +195,7 @@ fun SettingsScreen(
                     "Telegram · Discord · أدوات إضافية"
                 ) { go(HermesRoute.GATEWAYS) }
                 SettingsNavCard(
-                    HermesIcons.Providers,
+                    HermesIcons.ExternalLink,
                     "الروابط",
                     "ربط الحسابات والأدوات الخارجية"
                 ) { go(HermesRoute.LINKS) }

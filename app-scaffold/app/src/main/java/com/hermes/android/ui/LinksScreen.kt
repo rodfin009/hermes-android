@@ -53,13 +53,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private fun linkIcon(id: String): Int = when (id) {
-    "github" -> HermesIcons.Git
-    "gitlab" -> HermesIcons.Workflow
-    "notion" -> HermesIcons.FileRead
+    "github" -> HermesIcons.Code
+    "gitlab" -> HermesIcons.Git
+    "notion" -> HermesIcons.Layers
     "slack" -> HermesIcons.Chat
     "linear" -> HermesIcons.Tasks
-    "drive" -> HermesIcons.Folder
-    else -> HermesIcons.Providers
+    "drive" -> HermesIcons.Database
+    else -> HermesIcons.ExternalLink
 }
 
 @Composable
@@ -223,7 +223,11 @@ fun LinksScreen(state: HermesUiState) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
                         ) {
-                            RowIconBox(linkIcon(spec.id), spec.displayName)
+                            if (hasServiceIcon(spec.id)) {
+                                ServiceIcon(spec.id, spec.displayName)
+                            } else {
+                                RowIconBox(linkIcon(spec.id), spec.displayName)
+                            }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -270,8 +274,7 @@ fun LinksScreen(state: HermesUiState) {
                         }
                         if (spec.mcp != null &&
                             link.status == LinkStatus.CONNECTED &&
-                            link.mcpInstallDetail.isNotBlank() &&
-                            link.mcpInstallStatus != McpInstallStatus.READY
+                            link.mcpInstallDetail.isNotBlank()
                         ) {
                             Text(
                                 link.mcpInstallDetail,

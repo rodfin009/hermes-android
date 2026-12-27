@@ -4,13 +4,18 @@ import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hermes.android.linux.ProotRunner
@@ -73,7 +79,6 @@ object HermesReasoning {
             return@withContext ReasoningCapability.unknown(providerId, model)
         }
         val runner = ProotRunner(context)
-
         val current = runCatching {
             runner.runShellCapture("hermes config get agent.reasoning_effort 2>/dev/null").output
         }.getOrNull()
@@ -106,7 +111,6 @@ object HermesReasoning {
                 note = describeSpec(cliSpec, fromHermes = true)
             )
         }
-
         val table = ReasoningCatalog.specFor(model)
         return@withContext ReasoningCapability(
             providerId = providerId,
@@ -148,7 +152,6 @@ object HermesReasoning {
         val start = raw.indexOf('{')
         if (start < 0) return null
         val obj = runCatching { JSONObject(raw.substring(start)) }.getOrNull() ?: return null
-
         val levels = obj.optJSONArray("reasoning_effort_levels")
             ?: obj.optJSONArray("reasoning_levels")
             ?: obj.optJSONArray("thinking_levels")
@@ -158,7 +161,6 @@ object HermesReasoning {
                 .distinct()
             if (values.isNotEmpty()) return ReasoningSpec.Levels(values)
         }
-
         val effort = obj.optString("reasoning_effort")
             .ifBlank { obj.optString("reasoningEffort") }
             .ifBlank { obj.optString("thinking") }
@@ -169,7 +171,6 @@ object HermesReasoning {
                 else -> ReasoningSpec.Levels(listOf("low", "medium", "high"))
             }
         }
-
         val supports = obj.optBoolean("supports_reasoning", false) ||
             obj.optBoolean("reasoning", false) ||
             obj.optBoolean("thinking", false)
@@ -221,103 +222,140 @@ fun ReasoningComposerLine(
 }
 
 /**
- * قسم جاهز داخل ورقة خيارات «+» فقط: يعرض المستويات المجلوبة صراحةً
- * ويسمح باختيارها. الكتابة إلى Hermes مسؤولية [HermesUiState.setReasoning].
+ * قسم ورقة «+»: مفتاح تشغيل/إيقاف ظاهر فوراً لكل نموذج، والمستويات كشرائح
+ * عند توفرها. الكتابة إلى Hermes تبقى مسؤولية [HermesUiState.setReasoning].
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReasoningOptionsSection(
     state: HermesUiState,
     modifier: Modifier = Modifier
 ) {
     val spec = state.activeReasoningSpec
-    val current = state.reasoningLevel.ifBlank { spec.default }
-    val thinkingOn = spec != ReasoningSpec.None && current != "off"
-
-    Column(
-        modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            "مستوى التفكير",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
-        when (spec) {
-            ReasoningSpec.None -> Text(
-                "لا مستويات تفكير معلنة لهذا النموذج بعد — تُجلب تلقائياً عند توفرها.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            ReasoningSpec.Toggle -> {
-                ReasoningOptionRow(
-                    label = "تشغيل",
-                    selected = thinkingOn,
-                    enabled = !state.reasoningSaving,
-                    onClick = { state.setReasoning("on") }
-                )
-                ReasoningOptionRow(
-                    label = "إيقاف",
-                    selected = !thinkingOn,
-                    enabled = !state.reasoningSaving,
-                    onClick = { state.setReasoning("off") }
-                )
-            }
-            is ReasoningSpec.Levels -> {
-                spec.values.forEach { level ->
-                    ReasoningOptionRow(
-                        label = ReasoningCatalog.labelOf(level),
-                        selected = thinkingOn && current == level,
-                        enabled = !state.reasoningSaving,
-                        onClick = { state.setReasoning(level) }
-                    )
-                }
-            }
-        }
-        state.reasoningError?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
+    val raw = state.reasoningLevel.ifBlank { spec.default }
+    val thinkingOn = state.thinkingEnabledOverride
+        ?: (raw.isNotBlank() && raw != "off" && raw != "none")
+    val levelValues = (spec as? ReasoningSpec.Levels)?.values.orEmpty()
+    val effectiveLevel = when {
+        raw in levelValues -> raw
+        spec.default in levelValues -> spec.default
+        else -> levelValues.firstOrNull().orEmpty()
     }
-}
-
-@Composable
-private fun ReasoningOptionRow(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
     val c = MaterialTheme.colorScheme
     Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) c.primary.copy(alpha = 0.12f) else Color.Transparent,
-        border = BorderStroke(
-            1.dp,
-            if (selected) c.primary.copy(alpha = 0.55f) else c.outlineVariant.copy(alpha = 0.40f)
-        ),
-        modifier = Modifier.fillMaxWidth().semantics {
-            role = Role.Button
-            contentDescription = if (selected) "$label، محدد" else label
-        }
+        shape = RoundedCornerShape(HermesRadius.md),
+        color = c.surfaceContainer,
+        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.60f)),
+        modifier = modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = c.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            if (selected) {
-                HermesIcon(HermesIcons.Check, null, modifier = Modifier.size(16.dp), tint = c.primary)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HermesIcon(
+                    HermesIcons.Thinking, null,
+                    modifier = Modifier.size(18.dp),
+                    tint = if (thinkingOn) c.primary else c.onSurfaceVariant
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "التفكير",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.onSurface
+                    )
+                    Text(
+                        when {
+                            !thinkingOn -> "متوقف"
+                            levelValues.isNotEmpty() -> "المستوى: ${ReasoningCatalog.labelOf(effectiveLevel)}"
+                            spec == ReasoningSpec.None -> "تفضيل محفوظ — يُطبَّق عند دعم النموذج"
+                            else -> "مفعّل"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                if (state.reasoningSaving) {
+                    Text(
+                        "جارٍ الحفظ…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = thinkingOn,
+                    onCheckedChange = { on -> state.setThinkingEnabled(on) },
+                    enabled = !state.reasoningSaving,
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = c.primary,
+                        checkedThumbColor = c.onPrimary,
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedTrackColor = c.surfaceContainerHighest,
+                        uncheckedThumbColor = c.onSurfaceVariant,
+                        uncheckedBorderColor = c.outlineVariant
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "تفعيل التفكير" }
+                )
+            }
+            if (thinkingOn && levelValues.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    levelValues.forEach { level ->
+                        val selected = level == effectiveLevel
+                        Surface(
+                            onClick = { state.setReasoning(level) },
+                            enabled = !state.reasoningSaving,
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) c.primary.copy(alpha = 0.14f) else Color.Transparent,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) c.primary.copy(alpha = 0.55f) else c.outlineVariant.copy(alpha = 0.50f)
+                            ),
+                            modifier = Modifier.heightIn(min = 32.dp).semantics {
+                                role = Role.Button
+                                contentDescription = "مستوى التفكير ${ReasoningCatalog.labelOf(level)}"
+                                stateDescription = if (selected) "محدد" else "غير محدد"
+                            }
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (selected) {
+                                    HermesIcon(HermesIcons.Check, null, modifier = Modifier.size(13.dp), tint = c.primary)
+                                }
+                                Text(
+                                    ReasoningCatalog.labelOf(level),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) c.primary else c.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (spec == ReasoningSpec.None) {
+                Text(
+                    "لا مستويات معلنة لهذا النموذج بعد — تُجلب تلقائياً عند توفرها.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant
+                )
+            }
+            state.reasoningError?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.error
+                )
             }
         }
     }

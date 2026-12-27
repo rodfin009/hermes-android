@@ -328,15 +328,15 @@ object DebugVerification {
                         result = "وجدت نتائج موثقة", running = false
                     ),
                     ChatActivityStep(
+                        id = "long-tail-r2", kind = ChatActivityStep.Kind.REASONING,
+                        title = "التفكير",
+                        detail = "اكتمل بحث الويب بعلامة خضراء؛ أشغّل الاختبار الآن وأنتظر نتيجته.",
+                        running = false
+                    ),
+                    ChatActivityStep(
                         id = "long-tail-term", kind = ChatActivityStep.Kind.TOOL,
                         title = "terminal", detail = "./run-tests.sh",
                         result = "", running = true
-                    ),
-                    ChatActivityStep(
-                        id = "long-tail-r2", kind = ChatActivityStep.Kind.REASONING,
-                        title = "التفكير",
-                        detail = "أنتظر نتيجة أمر الطرفية قبل صياغة الخلاصة النهائية.",
-                        running = true
                     )
                 )
             )

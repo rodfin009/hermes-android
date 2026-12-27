@@ -426,6 +426,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var reasoningNote by mutableStateOf("اختر مستوى التفكير.")
     var reasoningSaving by mutableStateOf(false)
     var reasoningError by mutableStateOf<String?>(null)
+    var thinkingEnabledOverride by mutableStateOf<Boolean?>(null)
     var subagentLimit by mutableStateOf(UiPrefs.subagentLimit(appContext))
     var toolConfigSource by mutableStateOf("المصدر: قيم محلية حتى تتم القراءة من Hermes")
     var subagentConfigSource by mutableStateOf("المصدر: قيمة محلية حتى تتم القراءة من Hermes")
@@ -474,9 +475,19 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 reasoningNote = cap.note
                 reasoningError = null
                 val saved = UiPrefs.reasoning(appContext, p, m)
-                reasoningLevel = saved?.takeIf { it in cap.spec.options }
+                reasoningLevel = saved?.takeIf {
+                    it in cap.spec.options ||
+                        (cap.spec == ReasoningSpec.None && it in setOf("medium", "off"))
+                }
                     ?: cap.current?.takeIf { it in cap.spec.options }
                     ?: cap.spec.default
+                thinkingEnabledOverride = when {
+                    reasoningLevel == "off" || reasoningLevel == "none" -> false
+                    reasoningLevel.isNotBlank() -> true
+                    cap.current == "none" -> false
+                    !cap.current.isNullOrBlank() -> true
+                    else -> null
+                }
                 if (reasoningLevel.isNotBlank() && reasoningLevel != cap.current) {
                     scope.launch {
                         HermesReasoning.setEffort(appContext, reasoningLevel).onSuccess {
@@ -491,8 +502,51 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
+    fun setThinkingEnabled(enabled: Boolean) {
+        thinkingEnabledOverride = enabled
+        val target = if (!enabled) {
+            "off"
+        } else {
+            val spec = activeReasoningSpec
+            val saved = UiPrefs.reasoning(appContext, providerId(), modelName)
+                ?.takeIf { it != "off" && it != "none" }
+            when (spec) {
+                ReasoningSpec.None -> "medium"
+                ReasoningSpec.Toggle -> "on"
+                is ReasoningSpec.Levels -> saved?.takeIf { it in spec.values }
+                    ?: reasoningLevel.takeIf { it in spec.values && it != "off" && it != "none" }
+                    ?: spec.default
+            }
+        }
+        if (activeReasoningSpec != ReasoningSpec.None && target in activeReasoningSpec.options) {
+            setReasoning(target)
+            return
+        }
+        reasoningError = null
+        reasoningSaving = true
+        val p = providerId()
+        val m = modelName
+        if (enabled && activeReasoningSpec == ReasoningSpec.None) {
+            UiPrefs.setReasoning(appContext, p, m, target)
+        }
+        scope.launch {
+            val result = HermesReasoning.setEffort(appContext, target)
+            reasoningSaving = false
+            if (p == providerId() && m == modelName) {
+                result.onSuccess {
+                    reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
+                    reasoningNote = if (enabled) "فُعّل التفكير." else "أُوقف التفكير."
+                }.onFailure {
+                    thinkingEnabledOverride = !enabled
+                    reasoningError = it.message ?: "تعذّر حفظ حالة التفكير"
+                }
+            }
+        }
+    }
+
     fun setReasoning(level: String) {
         if (level !in activeReasoningSpec.options) return
+        thinkingEnabledOverride = level != "off" && level != "none"
         reasoningLevel = level
         reasoningError = null
         reasoningSaving = true
@@ -635,6 +689,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         debugReasoningSeeded = true
         activeReasoningSpec = ReasoningSpec.Levels(listOf("low", "medium", "high"))
         reasoningLevel = level
+        thinkingEnabledOverride = level != "off" && level != "none"
         reasoningSaving = false
         reasoningError = null
     }
@@ -1367,7 +1422,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             if (result.exitCode == 0) {
                 Result.success(result.output.trim())
             } else {
-                Result.failure(IllegalStateException(result.output.ifBlank { "تعذر تنفيذ الأمر داخل Ubuntu" }.take(300)))
+                Result.failure(IllegalStateException(humanizeGuestError(result.output)))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -1861,9 +1916,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             }.getOrNull()
             withContext(Dispatchers.Main) {
                 mcpBusy = false
-                val ok = result?.exitCode == 0
-                val text = result?.output?.trim().orEmpty().ifBlank {
-                    if (ok) "اتصال ناجح" else "فشل الاختبار"
+                val (ok, text) = if (result == null) {
+                    false to "تعذّر تشغيل اختبار MCP."
+                } else {
+                    parseMcpTestResult(result.exitCode, result.output)
                 }
                 val idx = mcpServers.indexOfFirst { it.name == name }
                 if (idx >= 0) {
@@ -1957,10 +2013,16 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val installGithubMcpScript get() = """
         import hashlib, io, json, os, platform, shutil, stat, sys, tarfile, urllib.request
+        import subprocess
         target = '/usr/local/bin/github-mcp-server'
         if os.path.isfile(target) and os.access(target, os.X_OK):
-            print(json.dumps({'ok': True, 'installed': True, 'already': True, 'detail': 'جاهز'}))
-            sys.exit(0)
+            try:
+                chk = subprocess.run([target, '--version'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5, text=True)
+                if chk.returncode == 0:
+                    print(json.dumps({'ok': True, 'installed': True, 'already': True, 'detail': 'مثبّت — بانتظار فحص الأدوات'}))
+                    sys.exit(0)
+            except Exception:
+                pass
         machine = platform.machine().lower()
         if machine in ('aarch64', 'arm64'):
             arch = 'arm64'
@@ -1989,39 +2051,47 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 sys.exit(0)
             with urllib.request.urlopen(urllib.request.Request(tar_url, headers=ua), timeout=60) as r:
                 blob = r.read()
-            if sum_url:
-                with urllib.request.urlopen(urllib.request.Request(sum_url, headers=ua), timeout=20) as r:
-                    sums_text = r.read().decode('utf-8', 'ignore')
-                expected = ''
-                for line in sums_text.splitlines():
-                    parts = line.strip().split()
-                    if len(parts) >= 2 and parts[-1].lstrip('*') == asset_name:
-                        expected = parts[0].lower()
-                        break
-                if expected:
-                    actual = hashlib.sha256(blob).hexdigest().lower()
-                    if actual != expected:
-                        print(json.dumps({'ok': False, 'installed': False, 'detail': 'فشل التحقق من سلامة الملف'}))
-                        sys.exit(0)
+            if not sum_url:
+                print(json.dumps({'ok': False, 'installed': False, 'detail': 'ملف التحقق checksum غير متاح في الإصدار'}))
+                sys.exit(0)
+            with urllib.request.urlopen(urllib.request.Request(sum_url, headers=ua), timeout=20) as r:
+                sums_text = r.read().decode('utf-8', 'ignore')
+            expected = ''
+            for line in sums_text.splitlines():
+                parts = line.strip().split()
+                if len(parts) >= 2 and parts[-1].lstrip('*') == asset_name:
+                    expected = parts[0].lower()
+                    break
+            if not expected:
+                print(json.dumps({'ok': False, 'installed': False, 'detail': 'لم يُعثر على بصمة التحقق لهذه المعمارية'}))
+                sys.exit(0)
+            actual = hashlib.sha256(blob).hexdigest().lower()
+            if actual != expected:
+                print(json.dumps({'ok': False, 'installed': False, 'detail': 'فشل التحقق من سلامة الملف'}))
+                sys.exit(0)
             os.makedirs('/usr/local/bin', exist_ok=True)
             tmp_path = target + '.tmp'
             found = False
-            with tarfile.open(fileobj=io.BytesIO(blob), mode='r:gz') as tf:
-                for member in tf.getmembers():
-                    base = os.path.basename(member.name)
-                    if base == 'github-mcp-server' and member.isfile():
-                        src = tf.extractfile(member)
-                        if src is None:
-                            continue
-                        with open(tmp_path, 'wb') as out:
-                            shutil.copyfileobj(src, out)
-                        found = True
-                        break
-            if not found:
-                print(json.dumps({'ok': False, 'installed': False, 'detail': 'الملف التنفيذي غير موجود في الحزمة'}))
-                sys.exit(0)
-            os.chmod(tmp_path, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
-            os.replace(tmp_path, target)
+            try:
+                with tarfile.open(fileobj=io.BytesIO(blob), mode='r:gz') as tf:
+                    for member in tf.getmembers():
+                        base = os.path.basename(member.name)
+                        if base == 'github-mcp-server' and member.isfile():
+                            src = tf.extractfile(member)
+                            if src is None:
+                                continue
+                            with open(tmp_path, 'wb') as out:
+                                shutil.copyfileobj(src, out)
+                            found = True
+                            break
+                if not found:
+                    print(json.dumps({'ok': False, 'installed': False, 'detail': 'الملف التنفيذي غير موجود في الحزمة'}))
+                    sys.exit(0)
+                os.chmod(tmp_path, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+                os.replace(tmp_path, target)
+            finally:
+                if os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
             tag = str(release.get('tag_name') or '')
             print(json.dumps({'ok': True, 'installed': True, 'already': False, 'version': tag, 'detail': 'مثبّت وجاهز'}))
         except Exception as e:
@@ -2051,20 +2121,58 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     timeout=35,
                     text=True
                 )
-                ready = proc.returncode == 0 or bool(proc.stdout.strip()) or bool(proc.stderr.strip())
-                detail = 'جاهز' if ready else 'تعذّر تجهيز الحزمة'
+                ready = proc.returncode == 0
+                detail = 'مثبّت — بانتظار فحص الأدوات' if ready else 'تعذّر تجهيز الحزمة'
                 print(json.dumps({'ready': ready, 'detail': detail}))
             except subprocess.TimeoutExpired:
                 print(json.dumps({'ready': False, 'detail': 'انتهت مهلة تجهيز الأداة'}))
             except Exception:
                 print(json.dumps({'ready': False, 'detail': 'تعذّر تشغيل الأداة'}))
             sys.exit(0)
-        print(json.dumps({'ready': True, 'detail': 'متاح عند التشغيل'}))
+        print(json.dumps({'ready': False, 'unverified': True, 'detail': 'متاح عند التشغيل — يحتاج فحصاً'}))
     """.trimIndent()
 
     private fun setLinkState(spec: LinkServiceSpec, transform: (LinkConnectionState) -> LinkConnectionState) {
         val current = linkStates[spec.id] ?: LinkConnectionState()
         linkStates[spec.id] = transform(current)
+    }
+
+    private fun humanizeGuestError(raw: String): String {
+        val low = raw.lowercase()
+        return when {
+            raw.isBlank() -> "تعذّر تنفيذ الأمر داخل بيئة التطبيق."
+            "no such file" in low || "not found" in low -> "البيئة أو الملف المطلوب غير جاهز بعد. تأكد من اكتمال التثبيت ثم أعد المحاولة."
+            "permission denied" in low -> "تعذّر الوصول إلى ملف الإعدادات بسبب الصلاحيات."
+            "pyyaml" in low -> "حزمة PyYAML غير متاحة داخل بيئة Python."
+            "proot" in low -> "تعذّر تشغيل العملية داخل بيئة Linux. أعد تشغيل التطبيق أو تحقق من حالة النظام."
+            "timeout" in low || "timed out" in low -> "انتهت مهلة العملية، تحقق من الاتصال ثم أعد المحاولة."
+            else -> "تعذّر إكمال العملية. تحقق من حالة النظام ثم أعد المحاولة."
+        }
+    }
+
+    private fun parseMcpTestResult(exitCode: Int, raw: String): Pair<Boolean, String> {
+        val trimmed = raw.trim()
+        val low = trimmed.lowercase()
+        val failMarkers = listOf(
+            "connection failed", "failed to connect", "auth failed", "authentication failed",
+            "unauthorized", "http 401", "http 403", "forbidden", "traceback",
+            "error:", "exception", "timed out", "timeout", "command not found",
+            "no such file", "permission denied", "invalid token", "bad credentials"
+        )
+        if (exitCode != 0 || failMarkers.any { it in low }) {
+            return false to humanizeGuestError(trimmed)
+        }
+        val positive = "connected" in low || Regex("""found\s+[1-9]\d*\s+tool""").containsMatchIn(low)
+        if (!positive) {
+            return false to "لم يُثبت الاختبار اكتشاف أي أدوات فعلية من الخادم."
+        }
+        val countMatch = Regex("""found\s+(\d+)\s+tool""").find(low)
+        val msg = if (countMatch != null) {
+            "اجتاز الفحص — ${countMatch.groupValues[1]} أداة متاحة. أعد تشغيل Gateway لتحديث الجلسات النشطة."
+        } else {
+            "اجتاز الفحص واتصل بنجاح. أعد تشغيل Gateway لتحديث الجلسات النشطة."
+        }
+        return true to msg
     }
 
     private fun humanizeLinkError(raw: String): String {
@@ -2107,15 +2215,18 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             val presentObj = presentRes.getOrNull()?.let {
                 runCatching { JSONObject(it).optJSONObject("present") }.getOrNull()
             }
-            val mcpNames = mutableSetOf<String>()
+            val mcpEnabledNames = mutableSetOf<String>()
             cfgRes.getOrNull()?.let { raw ->
                 val arr = runCatching { JSONObject(raw).optJSONArray("mcp_servers") }.getOrNull()
                 if (arr != null) for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.optString("name")?.takeIf { n -> n.isNotBlank() }
-                        ?.let { n -> mcpNames.add(n) }
+                    val entry = arr.optJSONObject(i) ?: continue
+                    val n = entry.optString("name").trim()
+                    if (n.isNotBlank() && entry.optBoolean("enabled", false)) {
+                        mcpEnabledNames.add(n)
+                    }
                 }
             }
-            val runtimeReadyMap = mutableMapOf<String, Pair<Boolean, String>>()
+            val runtimeReadyMap = mutableMapOf<String, Triple<Boolean, String, Boolean>>()
             HermesLinksCatalog.all.forEach { spec ->
                 val tpl = spec.mcp ?: return@forEach
                 val rtRes = runPythonJson(
@@ -2126,7 +2237,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         .put("verify_pkg", false)
                 )
                 val obj = rtRes.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
-                runtimeReadyMap[spec.id] = (obj?.optBoolean("ready", false) == true) to (obj?.optString("detail", "") ?: "")
+                runtimeReadyMap[spec.id] = Triple(
+                    obj?.optBoolean("ready", false) == true,
+                    obj?.optString("detail", "") ?: "",
+                    obj?.optBoolean("unverified", false) == true
+                )
             }
             withContext(Dispatchers.Main) {
                 if (presentRes.isFailure) {
@@ -2137,11 +2252,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 HermesLinksCatalog.all.forEach { spec ->
                     if (!spec.available) return@forEach
                     val has = presentObj?.optBoolean(spec.envKey, false) == true
-                    val mcpOn = spec.mcp != null && spec.mcp.serverName in mcpNames
+                    val mcpOn = spec.mcp != null && spec.mcp.serverName in mcpEnabledNames
                     val rt = runtimeReadyMap[spec.id]
                     val installStatus = when {
                         spec.mcp == null -> McpInstallStatus.NONE
-                        rt?.first == true -> McpInstallStatus.READY
+                        mcpOn && (rt?.first == true || rt?.third == true) -> McpInstallStatus.IDLE
                         mcpOn -> McpInstallStatus.FAILED
                         else -> McpInstallStatus.IDLE
                     }
@@ -2206,6 +2321,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
             var savedOk = false
             var testOk = false
+            var testDetail = ""
             if (ready) {
                 val envObj = JSONObject()
                 tpl.env.forEach { (k, v) -> if (k.isNotBlank()) envObj.put(k.trim(), v) }
@@ -2221,9 +2337,26 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     .put("enabled", true)
                 savedOk = runPythonJson(configScript, savePayload).isSuccess
                 if (savedOk) {
-                    testOk = runCatching {
-                        runner.runShellCapture("timeout 30 hermes mcp test ${shq(tpl.serverName)} 2>&1").exitCode == 0
-                    }.getOrDefault(false)
+                    val testRes = runCatching {
+                        runner.runShellCapture("timeout 30 hermes mcp test ${shq(tpl.serverName)} 2>&1")
+                    }.getOrNull()
+                    val parsed = if (testRes == null) {
+                        false to "تعذّر تشغيل اختبار MCP."
+                    } else {
+                        parseMcpTestResult(testRes.exitCode, testRes.output)
+                    }
+                    testOk = parsed.first
+                    testDetail = parsed.second
+                    if (!testOk) {
+                        runPythonJson(
+                            configScript,
+                            JSONObject()
+                                .put("cfg_path", "~/.hermes/config.yaml")
+                                .put("op", "toggle_mcp")
+                                .put("name", tpl.serverName)
+                                .put("enabled", false)
+                        )
+                    }
                 }
             }
 
@@ -2232,12 +2365,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     loadMcpServers()
                     setLinkState(spec) {
                         it.copy(
-                            mcpEnabled = true,
+                            mcpEnabled = testOk,
                             mcpInstallStatus = if (testOk) McpInstallStatus.READY else McpInstallStatus.FAILED,
-                            mcpInstallDetail = if (testOk) detail else "ثُبّتت الأداة لكن فحص الاتصال لم يكتمل بنجاح"
+                            mcpInstallDetail = if (testOk) testDetail else testDetail.ifBlank { "ثُبّتت الأداة لكن فحص الاتصال لم يكتمل بنجاح" }
                         )
                     }
-                    banner = if (testOk) "أداة ${spec.displayName} جاهزة ومفعّلة." else "ثُبّتت أداة ${spec.displayName} مع تعذّر التحقق منها."
+                    banner = if (testOk) "أداة ${spec.displayName} جاهزة ومفعّلة." else "ثُبّتت أداة ${spec.displayName} لكنها بقيت متوقفة لعدم اجتياز الفحص."
                 } else {
                     setLinkState(spec) {
                         it.copy(
@@ -2328,7 +2461,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         it.copy(
                             status = if (detail == "no-token") LinkStatus.DISCONNECTED else LinkStatus.ERROR,
                             account = "",
-                            detail = if (detail == "no-token") "" else humanizeLinkError(detail)
+                            detail = if (detail == "no-token") "" else humanizeLinkError(detail),
+                            mcpInstallStatus = if (detail == "no-token" && spec.mcp != null) McpInstallStatus.IDLE
+                                else if (it.mcpEnabled) McpInstallStatus.FAILED else it.mcpInstallStatus
                         )
                     }
                 }
@@ -2358,17 +2493,38 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     .put("set", JSONObject())
                     .put("remove", JSONArray(listOf(spec.envKey)))
             )
+            val mcpRes = if (envRes.isSuccess && spec.mcp != null) {
+                runPythonJson(
+                    configScript,
+                    JSONObject()
+                        .put("cfg_path", "~/.hermes/config.yaml")
+                        .put("op", "delete_mcp")
+                        .put("name", spec.mcp.serverName)
+                )
+            } else Result.success("{}")
             withContext(Dispatchers.Main) {
                 linksBusyId = null
                 if (envRes.isSuccess) {
-                    spec.mcp?.let { deleteMcpServer(it.serverName) }
-                    setLinkState(spec) {
-                        LinkConnectionState(
-                            status = LinkStatus.DISCONNECTED,
-                            mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
-                        )
+                    if (spec.mcp != null) loadMcpServers()
+                    if (mcpRes.isSuccess) {
+                        setLinkState(spec) {
+                            LinkConnectionState(
+                                status = LinkStatus.DISCONNECTED,
+                                mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
+                            )
+                        }
+                        banner = "فُصل ${spec.displayName} وحُذف رمزه والأداة المرتبطة به."
+                    } else {
+                        setLinkState(spec) {
+                            LinkConnectionState(
+                                status = LinkStatus.DISCONNECTED,
+                                mcpEnabled = true,
+                                mcpInstallStatus = McpInstallStatus.FAILED,
+                                mcpInstallDetail = "حُذف الرمز لكن تعذّر حذف إدخال MCP من config.yaml"
+                            )
+                        }
+                        linksError = "حُذف الرمز لكن تعذّر حذف الأداة المرتبطة من config.yaml."
                     }
-                    banner = "فُصل ${spec.displayName} وحُذف رمزه والأداة المرتبطة به."
                 } else {
                     linksError = "تعذّر فصل الحساب."
                 }

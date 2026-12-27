@@ -77,7 +77,7 @@ fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.SETTINGS -> HermesIcons.Settings
     HermesRoute.PROVIDERS -> HermesIcons.Layers
     HermesRoute.GATEWAYS -> HermesIcons.Gateways
-    HermesRoute.LINKS -> HermesIcons.Providers
+    HermesRoute.LINKS -> HermesIcons.ExternalLink
     HermesRoute.TERMINAL -> HermesIcons.Terminal
 }
 
