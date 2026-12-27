@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -77,7 +78,7 @@ fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.SETTINGS -> HermesIcons.Settings
     HermesRoute.PROVIDERS -> HermesIcons.Layers
     HermesRoute.GATEWAYS -> HermesIcons.Gateways
-    HermesRoute.LINKS -> HermesIcons.ExternalLink
+    HermesRoute.LINKS -> HermesIcons.Links
     HermesRoute.TERMINAL -> HermesIcons.Terminal
 }
 
@@ -503,22 +504,18 @@ private fun HermesHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    // خانة محجوزة ثابتة 16dp: النقطة/المؤشر لا يُقصّ عند الحافة أبداً.
-                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                        if (state.chatBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            HermesIcon(
-                                HermesIcons.Expand,
-                                null,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    HermesIcon(
+                        HermesIcons.Expand,
+                        null,
+                        modifier = Modifier.requiredSize(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (state.chatBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.requiredSize(14.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.dp
+                        )
                     }
                 }
             }

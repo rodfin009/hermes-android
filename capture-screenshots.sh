@@ -458,7 +458,8 @@ adb shell input keyevent 111; sleep 2
 shot 20-long-bottom
 for i in 1 2 3; do adb shell input swipe 540 700 540 1800 350; sleep 1; done
 shot 21-long-scrolled-up
-for i in 1 2 3; do adb shell input swipe 540 1800 540 700 350; sleep 1; done
+for i in 1 2 3 4 5; do adb shell input swipe 540 1800 540 700 350; sleep 1; done
+if tap "النزول إلى آخر رسالة" desc; then sleep 2; fi
 sleep 2
 shot 22-long-back-down
 LONG_OK=1
@@ -472,11 +473,48 @@ if ! grep -q "طي التفكير والخطوات" shots/22-long-back-down.xml;
   fail "thinking panel collapsed after scroll up/down (22)"
   LONG_OK=0
 fi
+if grep -q "النزول إلى آخر رسالة" shots/22-long-back-down.xml; then
+  fail "scroll-to-bottom FAB still visible at bottom in 22-long-back-down.xml"
+  LONG_OK=0
+fi
+if ! python3 - <<'PY'
+import re, sys
+import xml.etree.ElementTree as ET
+
+def parse_bounds(node):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    return tuple(map(int, m.groups())) if m else None
+
+root = ET.parse("shots/22-long-back-down.xml").getroot()
+tail_y2 = None
+composer_y1 = None
+for n in root.iter("node"):
+    text = n.get("text", "") or ""
+    desc = n.get("content-desc", "") or ""
+    b = parse_bounds(n)
+    if not b:
+        continue
+    if "ذيل المحادثة الطويلة" in text:
+        tail_y2 = b[3] if tail_y2 is None else max(tail_y2, b[3])
+    if "رسالة إلى Hermes" in desc or "خيارات المحادثة" in desc:
+        composer_y1 = b[1] if composer_y1 is None else min(composer_y1, b[1])
+if tail_y2 is None or composer_y1 is None:
+    print(f"MISSING BOUNDS tail_y2={tail_y2} composer_y1={composer_y1}")
+    sys.exit(1)
+if tail_y2 > composer_y1:
+    print(f"TAIL CLIPPED BEHIND COMPOSER tail_y2={tail_y2} > composer_y1={composer_y1}")
+    sys.exit(1)
+print(f"TAIL CLEAR OF COMPOSER tail_y2={tail_y2} <= composer_y1={composer_y1}")
+PY
+then
+  fail "tail text clipped behind composer in 22-long-back-down.xml"
+  LONG_OK=0
+fi
 if [ "$LONG_OK" != "1" ]; then
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
 fi
-echo "SEEDED LONG CONVERSATION SCROLL VERIFIED (open thinking preserved)"
+echo "SEEDED LONG CONVERSATION SCROLL VERIFIED (open thinking preserved, tail visible, FAB absent)"
 
 if [ "$PART" != "2" ]; then
 assert_xml_grep 10-plus-options.xml "تفعيل التفكير"

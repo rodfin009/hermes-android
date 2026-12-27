@@ -22,6 +22,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as LucideR
+import com.hermes.android.R
 
 /** أيقونات Hermes — مصدر Lucide واحد، تلوين صلب فقط. */
 object HermesIcons {
@@ -95,6 +96,8 @@ object HermesIcons {
     @DrawableRes val Retry: Int = LucideR.drawable.lucide_ic_rotate_ccw
     @DrawableRes val ScrollBottom: Int = LucideR.drawable.lucide_ic_chevrons_down
     @DrawableRes val ExternalLink: Int = LucideR.drawable.lucide_ic_external_link
+    // أيقونة روابط مميزة (سلسلة) — ليست سهماً خارجياً مضللاً.
+    @DrawableRes val Links: Int = R.drawable.ic_hermes_links
     @DrawableRes val Lock: Int = LucideR.drawable.lucide_ic_lock
     @DrawableRes val Eraser: Int = LucideR.drawable.lucide_ic_eraser
     // أدوات الوكيل: أيقونات دلالية حقيقية + مراقبة الوكلاء

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.annotation.DrawableRes
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -505,8 +508,22 @@ private val serviceIconColors = mapOf(
     "discord" to Color(0xFF5865F2),
     "whatsapp" to Color(0xFF25D366),
     "matrix" to Color(0xFFEDEFF5),
-    "signal" to Color(0xFF3A76F0)
+    "signal" to Color(0xFF3A76F0),
+    "slack" to Color(0xFF611F69)
 )
+
+/**
+ * أيقونات تُرسم من vector drawables لا من PathParser: مسارات Simple Icons
+ * لـDiscord/WhatsApp تحمل أعلام أقواس مضغوطة يسيء PathParser تحليلها فتُقصّ،
+ * بينما aapt يحلّلها صحيحة. Slack علامة hash بألوان العلامة.
+ */
+@DrawableRes
+private fun serviceVectorRes(key: String): Int? = when (key) {
+    "discord" -> com.hermes.android.R.drawable.ic_service_discord
+    "whatsapp" -> com.hermes.android.R.drawable.ic_service_whatsapp
+    "slack" -> com.hermes.android.R.drawable.ic_service_slack
+    else -> null
+}
 
 fun hasServiceIcon(id: String): Boolean = id.lowercase() in serviceIconColors
 
@@ -544,8 +561,16 @@ fun ServiceIcon(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
-        if (paths.isNotEmpty()) {
-            Canvas(Modifier.matchParentSize().padding(size * 0.22f)) {
+        val vectorRes = serviceVectorRes(key)
+        if (vectorRes != null) {
+            Icon(
+                painter = painterResource(vectorRes),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize().padding(size * 0.20f),
+                tint = Color.Unspecified
+            )
+        } else if (paths.isNotEmpty()) {
+            Canvas(Modifier.matchParentSize().padding(size * 0.20f)) {
                 val s = minOf(this.size.width / 24f, this.size.height / 24f)
                 withTransform({ scale(s, s, Offset.Zero) }) {
                     paths.forEach { drawPath(it, serviceIconColors[key] ?: Color(0xFFEDEFF5)) }

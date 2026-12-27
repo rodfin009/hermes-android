@@ -1,6 +1,10 @@
 package com.hermes.android.ui
 
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 
 import androidx.compose.ui.text.input.VisualTransformation
 
@@ -657,7 +661,14 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
 
         PlainSection("بوابات المراسلة") {
             Text(
-                "أدخل التوكن أو بيانات المنصة واضغط حفظ وتفعيل؛ تُخزَّن الأسرار محلياً في ~/.hermes/.env بصلاحية 600.",
+                buildAnnotatedString {
+                    append("أدخل التوكن أو بيانات المنصة واضغط حفظ وتفعيل؛ تُخزَّن الأسرار محلياً في ")
+                    // مسار تقني باتجاه LTR صريح حتى لا ينعكس داخل النص العربي.
+                    withStyle(SpanStyle(textDirection = TextDirection.Ltr)) {
+                        append("\u200E~/.hermes/.env\u200E")
+                    }
+                    append(" بصلاحية 600.")
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -803,7 +814,7 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     pendingClearSpec?.let { spec ->
         ConfirmDialog(
             title = "مسح بيانات ${spec.displayName}؟",
-            text = "ستُحذف مفاتيح المنصة من ~/.hermes/.env وتُعطَّل في config.yaml. لن تتأثر بقية المنصات أو مفاتيح المزوّدين.",
+            text = "ستُحذف مفاتيح المنصة من \u2066~/.hermes/.env\u2069 وتُعطَّل في config.yaml. لن تتأثر بقية المنصات أو مفاتيح المزوّدين.",
             confirmLabel = "مسح",
             onConfirm = {
                 state.clearGatewayConfig(spec)

@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -104,6 +105,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -140,8 +142,22 @@ data class ChatActivityStep(
     val title: String,
     val detail: String = "",
     val result: String = "",
-    val running: Boolean = false
+    val running: Boolean = false,
+    val failed: Boolean = false
 ) { enum class Kind { REASONING, TOOL, STATUS } }
+
+/** استنتاج فشل أداة من نص نتيجتها — فشل صريح فقط، لا تخمين على نتائج عادية. */
+fun inferToolFailure(preview: String): Boolean {
+    val t = preview.trim().lowercase()
+    if (t.isEmpty()) return false
+    if (Regex("\"(error|failed|failure)\"\s*:\s*(true|\"|\{)").containsMatchIn(t)) return true
+    if (Regex("exit[_ ]?code\s*[:=]?\s*[1-9]").containsMatchIn(t)) return true
+    return listOf(
+        "traceback (most recent call last)", "exception:", "error:", "failed:",
+        "command not found", "permission denied", "no such file or directory",
+        "خطأ:", "فشل:", "تعذّر", "تعذر"
+    ).any { t.startsWith(it) || t.contains("\n$it") }
+}
 
 /** يغلق كل أداة ما تزال «قيد التنفيذ» — عودة التفكير/حالة/أداة جديدة تعني أن السابقة انتهت. */
 fun MutableList<ChatActivityStep>.closeRunningTools(exceptId: String? = null) {
@@ -163,7 +179,8 @@ fun MutableList<ChatActivityStep>.finishChatActivity() {
 fun MutableList<ChatActivityStep>.enforceToolCompletionGuards() {
     for (i in indices) {
         val s = this[i]
-        if (s.kind == ChatActivityStep.Kind.TOOL && s.running && s.result.isNotBlank()) {
+        if (s.kind == ChatActivityStep.Kind.TOOL && s.running &&
+            (s.result.isNotBlank() || s.failed)) {
             this[i] = s.copy(running = false)
         }
     }
@@ -212,23 +229,31 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
      * المعرّف، وأخيراً تُسجّل خطوة نتيجة مكتملة حتى لا تضيع النتيجة ولا يبقى دوّار.
      */
     fun attachToolResult(id: String?, name: String?, preview: String) {
+        val failed = inferToolFailure(preview)
         var i = findToolIndex(id, name, runningOnly = true)
         if (i < 0) i = findToolIndex(id, name, runningOnly = false)
         if (i >= 0) {
-            this[i] = this[i].copy(running = false, result = preview.take(2_000))
+            // نتيجة فارغة تُغلق الأداة أيضاً — لا دوّار بلا نهاية.
+            this[i] = this[i].copy(
+                running = false, result = preview.take(2_000),
+                failed = this[i].failed || failed
+            )
             return
         }
         // لا تطابق (خادم أسقط/بدّل المعرّف): أغلق أقدم أداة جارية بدل تركها تدور.
         i = indexOfFirst { it.kind == ChatActivityStep.Kind.TOOL && it.running }
         if (i >= 0) {
-            this[i] = this[i].copy(running = false, result = preview.take(2_000))
+            this[i] = this[i].copy(
+                running = false, result = preview.take(2_000),
+                failed = this[i].failed || failed
+            )
             return
         }
         if (preview.isNotBlank()) {
             add(
                 ChatActivityStep(
                     "result-$size", ChatActivityStep.Kind.TOOL,
-                    name ?: "أداة", result = preview.take(2_000)
+                    name ?: "أداة", result = preview.take(2_000), failed = failed
                 )
             )
         }
@@ -252,7 +277,12 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
             // أحداث بلا معرّف تُفترض تسلسلية: الأداة الجديدة تُنهي السابقة.
             // أحداث تحمل معرّفاً قد تكون متوازية، فلا نغلق الجيران.
             if (event.id == null) closeRunningTools()
-            val dup = any {
+            // إعادة إعلان بدء أداة مكتملة (نفس المعرّف) لا تعيد تدويرها أبداً.
+            val alreadyDone = event.id != null && any {
+                it.kind == ChatActivityStep.Kind.TOOL && it.id == event.id &&
+                    !it.running && (it.result.isNotBlank() || it.failed)
+            }
+            val dup = alreadyDone || any {
                 it.kind == ChatActivityStep.Kind.TOOL && it.running &&
                     ((event.id != null && it.id == event.id) ||
                         (event.id == null && it.title == event.name))
@@ -272,7 +302,8 @@ fun MutableList<ChatActivityStep>.applyChatActivity(event: ChatActivity) {
             }
             if (i >= 0) {
                 val s = this[i]
-                this[i] = s.copy(detail = (s.detail + event.delta).take(1_200))
+                // معطيات متأخرة بعد الاكتمال/الفشل تُتجاهل — لا لمس لأداة منتهية.
+                if (s.running) this[i] = s.copy(detail = (s.detail + event.delta).take(1_200))
             } else add(
                 ChatActivityStep(
                     event.id ?: "tool-$size", ChatActivityStep.Kind.TOOL,
@@ -478,6 +509,30 @@ fun ChatScreen(
     )
 }
 
+private suspend fun LazyListState.scrollToTrueBottom() {
+    val lastIndex = layoutInfo.totalItemsCount - 1
+    if (lastIndex < 0) return
+    runCatching { scrollToItem(lastIndex) }
+    var attempts = 0
+    while (canScrollForward && attempts < 8) {
+        val step = (layoutInfo.viewportSize.height.takeIf { it > 0 } ?: 2000).toFloat()
+        runCatching { scrollBy(step) }
+        attempts++
+    }
+}
+
+private suspend fun LazyListState.animateToTrueBottom() {
+    val lastIndex = layoutInfo.totalItemsCount - 1
+    if (lastIndex < 0) return
+    runCatching { animateScrollToItem(lastIndex) }
+    var attempts = 0
+    while (canScrollForward && attempts < 8) {
+        val step = (layoutInfo.viewportSize.height.takeIf { it > 0 } ?: 2000).toFloat()
+        runCatching { animateScrollBy(step) }
+        attempts++
+    }
+}
+
 @Composable
 fun ChatPanel(
     messages: List<ChatMessage>, busy: Boolean, onSend: (String) -> Unit,
@@ -504,8 +559,9 @@ fun ChatPanel(
             if (info.totalItemsCount == 0) true
             else {
                 val last = info.visibleItemsInfo.lastOrNull()
-                last != null && last.index >= info.totalItemsCount - 1 &&
-                    last.offset + last.size <= info.viewportEndOffset + 8
+                !listState.canScrollForward && last != null &&
+                    last.index >= info.totalItemsCount - 1 &&
+                    last.offset + last.size + info.afterContentPadding <= info.viewportEndOffset + 4
             }
         }
     }
@@ -536,10 +592,7 @@ fun ChatPanel(
     LaunchedEffect(totalItems, lastTextLength, lastStepsSize, lastDetailLength) {
         if (totalItems == 0) stickToBottom = true
         else if (stickToBottom && !userDragging && !listState.isScrollInProgress) {
-            val target = (messages.size + (if (previewCard != null) 1 else 0) - 1).coerceAtLeast(0)
-            // scrollOffset كبير يلتصق بنهاية العنصر الأخير مباشرةً (حتى لو تجاوز ارتفاعُه الشاشة)
-            // دون إطار وسيط يضع رأسه أعلى الشاشة.
-            runCatching { listState.scrollToItem(target, 1_000_000) }
+            listState.scrollToTrueBottom()
         }
     }
     Column(
@@ -555,7 +608,7 @@ fun ChatPanel(
             } else {
                 LazyColumn(
                     state = listState, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp)
                 ) {
                     itemsIndexed(messages, key = { _, m -> m.id }) { index, msg ->
                         val prev = messages.getOrNull(index - 1)
@@ -580,23 +633,20 @@ fun ChatPanel(
                         }
                     }
                 }
-                if (!atBottom && !stickToBottom && messages.isNotEmpty()) {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
+                if (!atBottom && messages.isNotEmpty()) {
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
                         Surface(
                             onClick = {
                                 stickToBottom = true
-                                scope.launch {
-                                    val target = (messages.size + (if (previewCard != null) 1 else 0) - 1).coerceAtLeast(0)
-                                    runCatching { listState.animateScrollToItem(target) }
-                                }
+                                scope.launch { listState.animateToTrueBottom() }
                             },
                             shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.size(40.dp).semantics { contentDescription = "النزول إلى آخر رسالة" }
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.size(38.dp).semantics { contentDescription = "النزول إلى آخر رسالة" }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                HermesIcon(HermesIcons.ScrollBottom, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                HermesIcon(HermesIcons.ScrollBottom, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -808,17 +858,38 @@ private fun ChatInputBar(
     busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit
 ) {
     var input by rememberSaveable { mutableStateOf("") }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     fun submit() { val t = input.trim(); if (t.isNotEmpty() && !busy) { onSend(t); input = "" } }
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         shadowElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = 2.dp,
+                bottom = if (imeVisible) 2.dp else 6.dp
+            )
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HermesIconButton(
+                HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
+                modifier = Modifier.size(40.dp),
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Box(
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (input.isEmpty()) Text(
@@ -840,20 +911,7 @@ private fun ChatInputBar(
                     keyboardActions = KeyboardActions(onSend = { submit() })
                 )
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                HermesIconButton(
-                    HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
-                    modifier = Modifier.size(40.dp),
-                    containerColor = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.weight(1f))
-                SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
-            }
+            SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
         }
     }
 }
@@ -1055,6 +1113,7 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
             if (toolCount > 0) {
                 if (isNotEmpty()) append(" · ")
                 append("استخدم ${toolsLabel(toolCount)}")
+                if (steps.any { it.failed }) append(" · فشلت أداة")
             }
             if (isEmpty()) {
                 val lastStep = steps.lastOrNull()
@@ -1080,8 +1139,8 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
             Text(
                 status, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                // fill=false: السهم يلتصق بنهاية النص بدل القفز إلى الطرف المقابل.
-                modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis
+                // النص يملأ العرض والسهم عند الطرف المقابل — صف متماسك بعرض المحادثة.
+                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
             HermesIcon(
@@ -1096,7 +1155,13 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
             exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
         ) {
             val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
-            Column(Modifier.padding(start = 24.dp, end = 4.dp, top = 2.dp, bottom = 6.dp)) {
+            Surface(
+                shape = RoundedCornerShape(HermesRadius.md),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)
+            ) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 steps.forEachIndexed { index, step ->
                     if (index > 0) {
                         // وصلة قصيرة في الفراغ بين الصفوف فقط — لا تخترق الأيقونات ولا النص.
@@ -1127,6 +1192,7 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
                     }
                 }
             }
+            }
         }
     }
 }
@@ -1137,7 +1203,7 @@ private fun ToolStepRow(
     expandedStates: MutableMap<String, Boolean>,
     messageDone: Boolean = false
 ) {
-    val isRunning = step.running && !messageDone && step.result.isBlank()
+    val isRunning = step.running && !messageDone && step.result.isBlank() && !step.failed
     val openKey = "$messageId:${step.id}:open"
     val open = expandedStates[openKey] ?: false
     val spec = remember(step.title) { hermesToolSpec(step.title) }
@@ -1170,13 +1236,19 @@ private fun ToolStepRow(
             Spacer(Modifier.width(8.dp))
             Text(
                 spec.titleAr, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                color = c.onSurface, modifier = Modifier.weight(1f, fill = false),
+                color = c.onSurface, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
-            // الحالة ملاصقة للعنوان: دوران أثناء العمل، نجاح عند الاكتمال
-            if (isRunning) SpinningIcon(HermesIcons.Loading, "قيد التنفيذ", modifier = Modifier.size(15.dp), tint = c.primary)
-            else SuccessCheck(contentDescription = "اكتملت", modifier = Modifier.size(16.dp))
+            // الحالة عند نهاية الصف: دوران أثناء العمل، أخضر عند الاكتمال، تحذير عند الفشل
+            when {
+                isRunning -> SpinningIcon(HermesIcons.Loading, "قيد التنفيذ", modifier = Modifier.size(15.dp), tint = c.primary)
+                step.failed -> HermesIcon(
+                    HermesIcons.Warning, "فشلت",
+                    modifier = Modifier.size(16.dp), tint = MaterialTheme.semanticColors.warning
+                )
+                else -> SuccessCheck(contentDescription = "اكتملت", modifier = Modifier.size(16.dp))
+            }
             if (hasDetail) {
                 Spacer(Modifier.width(4.dp))
                 HermesIcon(

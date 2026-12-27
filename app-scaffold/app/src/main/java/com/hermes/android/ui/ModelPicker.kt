@@ -313,7 +313,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     }
                     items(filteredModels, key = { it }) { name ->
                         val selected = name == state.modelName
-                        val s = ReasoningCatalog.specFor(name)
+                        val s = if (selected) state.reasoningSpec() else ReasoningCatalog.specFor(name)
                         Surface(
                             onClick = { state.updateModel(name); onDismiss() },
                             shape = RoundedCornerShape(HermesRadius.md),
@@ -331,7 +331,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                     )
                                     Text(
                                         when (s) {
-                                            ReasoningSpec.None -> "بدون مستويات تفكير"
+                                            ReasoningSpec.None -> if (selected) "لا مستويات تفكير معلنة بعد" else "مستويات التفكير تُجلب عند الاختيار"
                                             ReasoningSpec.Toggle -> "تفكير: تشغيل/إيقاف"
                                             is ReasoningSpec.Levels -> "تفكير: " + s.values.joinToString(" / ") { ReasoningCatalog.labelOf(it) }
                                         },
@@ -421,7 +421,7 @@ fun ChatOptionsSheet(
                 .padding(horizontal = HermesSpacing.lg)
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(top = HermesSpacing.md, bottom = HermesSpacing.sm),
+                Modifier.fillMaxWidth().padding(top = HermesSpacing.sm, bottom = HermesSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("خيارات المحادثة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -455,7 +455,7 @@ fun ChatOptionsSheet(
             }
             Spacer(Modifier.height(HermesSpacing.xs))
             ReasoningOptionsSection(state)
-            Spacer(Modifier.height(HermesSpacing.md))
+            Spacer(Modifier.height(HermesSpacing.sm))
             OptionAction(HermesIcons.NewChat, "محادثة جديدة", Modifier.fillMaxWidth(), onNewChat)
             OptionAction(
                 HermesIcons.Preview,
@@ -481,17 +481,17 @@ private fun OptionAction(
         shape = RoundedCornerShape(HermesRadius.md),
         color = Color.Transparent,
         interactionSource = interaction,
-        modifier = modifier.height(48.dp).pressScale(interaction)
+        modifier = modifier.height(44.dp).pressScale(interaction)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            HermesIcon(icon, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            HermesIcon(icon, null, modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 label,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
