@@ -231,6 +231,7 @@ fun ChatScreen(
 
 /**
  * تخطيط عمودي حقيقي: القائمة تأخذ الوزن، والمؤلِّف ملتصق أسفلها مباشرة.
+ * مستوى التفكير شريحة مدمجة داخل المؤلِّف نفسه — لا عنصر عائم منفصل.
  * لا Box عائم ولا قياس ارتفاع يدوي — مع adjustResize في MainActivity
  * يزول الفراغ الأسود فوق الكيبورد نهائياً ولا يحجب المؤلِّف شيئاً.
  */
@@ -288,7 +289,7 @@ fun ChatPanel(
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                WelcomeEmpty(suggestions, !busy, providerId, providerName, onSend)
+                WelcomeEmpty(suggestions, !busy, providerId, providerName, modelName, onSend)
             } else {
                 LazyColumn(
                     state = listState, modifier = Modifier.fillMaxSize(),
@@ -318,53 +319,28 @@ fun ChatPanel(
                 }
                 if (!atBottom && !stickToBottom && messages.isNotEmpty()) {
                     Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
-                    Surface(
-                        onClick = {
-                            stickToBottom = true
-                            scope.launch {
-                                if (totalItems > 0) {
-                                    listState.animateScrollToItem(totalItems - 1)
-                                    if (stickToBottom) listState.scrollBy(Float.MAX_VALUE)
+                        Surface(
+                            onClick = {
+                                stickToBottom = true
+                                scope.launch {
+                                    if (totalItems > 0) {
+                                        listState.animateScrollToItem(totalItems - 1)
+                                        if (stickToBottom) listState.scrollBy(Float.MAX_VALUE)
+                                    }
                                 }
+                            },
+                            shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 3.dp,
+                            modifier = Modifier.size(44.dp).semantics { contentDescription = "النزول إلى آخر رسالة" }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                HermesIcon(HermesIcons.ScrollBottom, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        },
-                        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 3.dp,
-                        modifier = Modifier.size(44.dp).semantics { contentDescription = "النزول إلى آخر رسالة" }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            HermesIcon(HermesIcons.ScrollBottom, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    }
                 }
             }
         }
-        if (reasoningLabel != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-                Surface(
-                    onClick = onReasoningClick, shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                    modifier = Modifier.heightIn(min = 36.dp).semantics {
-                        contentDescription = "مستوى التفكير: $reasoningLabel — اضغط للتبديل"; role = Role.Button
-                    }
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HermesIcon(HermesIcons.Thinking, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "تفكير: $reasoningLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-        ChatInputBar(busy, onSend, onStop, onOpenOptions)
+        ChatInputBar(busy, onSend, onStop, onOpenOptions, reasoningLabel, onReasoningClick)
     }
 }
 
@@ -376,23 +352,27 @@ private fun suggestionIcon(s: String): Int = when {
     else -> HermesIcons.Skills
 }
 
-/** ترحيب مدمج يتوسّط المساحة: شعار المزوّد الحالي فقط، وبطاقتان صغيرتان في كل صف. */
+/**
+ * ترحيب مثبّت أعلى المساحة (لا يطفو في الثلث الأوسط تاركاً فراغين):
+ * شعار المزوّد، تحية قصيرة، الاقتراحات 2×2 كما هي، ثم بطاقة جاهزية
+ * حقيقية (المزوّد/النموذج/طريقة العمل) تملأ الأسفل بمحتوى مفيد.
+ */
 @Composable
 private fun WelcomeEmpty(
     suggestions: List<String>, enabled: Boolean,
-    providerId: String, providerName: String, onPick: (String) -> Unit
+    providerId: String, providerName: String, modelName: String, onPick: (String) -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxWidth().align(Alignment.Center)
+            Modifier.fillMaxWidth().align(Alignment.TopCenter)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 40.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Appear { ProviderLogo(providerId, providerName, size = 64.dp) }
-            Spacer(Modifier.height(14.dp))
+            Appear { ProviderLogo(providerId, providerName, size = 56.dp) }
+            Spacer(Modifier.height(12.dp))
             Appear(60) { Text("مرحباً، أنا Hermes", style = MaterialTheme.typography.headlineSmall) }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Appear(120) {
                 Text(
                     "اسألني أي شيء، أو ابدأ بإحدى هذه:",
@@ -400,7 +380,7 @@ private fun WelcomeEmpty(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
                 )
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             suggestions.chunked(2).forEachIndexed { rowIndex, row ->
                 Appear(180 + rowIndex * 60) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -428,13 +408,62 @@ private fun WelcomeEmpty(
                 }
                 Spacer(Modifier.height(10.dp))
             }
+            Spacer(Modifier.height(4.dp))
+            Appear(320) { WelcomeReadiness(providerId, providerName, modelName) }
         }
     }
 }
 
+/** بطاقة جاهزية صادقة: من يعمل الآن وبأي نموذج، وكيف تبدأ — لا حشو زخرفي. */
+@Composable
+private fun WelcomeReadiness(providerId: String, providerName: String, modelName: String) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProviderLogo(providerId, providerName, size = 30.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        providerName.ifBlank { "بلا مزوّد بعد" },
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (modelName.isBlank()) "لم يُختر نموذج بعد — اضغط شارة النموذج بالأعلى."
+                        else modelName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                HermesIcon(HermesIcons.Providers, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(verticalAlignment = Alignment.Top) {
+                HermesIcon(HermesIcons.Info, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "يعمل الوكيل داخل Ubuntu على جهازك: ملفات وويب وطرفية، ومعاينة المشاريع تظهر هنا في المحادثة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/**
+ * المؤلِّف: صف الإدخال، وتحته — داخل نفس الحاوية — شريحة مستوى التفكير
+ * المدمجة (تظهر فقط للنماذج التي تعلن مستويات). لا شريحة عائمة منفصلة.
+ */
 @Composable
 private fun ChatInputBar(
-    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit
+    busy: Boolean, onSend: (String) -> Unit, onStop: (() -> Unit)?, onOpenOptions: () -> Unit,
+    reasoningLabel: String? = null, onReasoningClick: () -> Unit = {}
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     fun submit() { val t = input.trim(); if (t.isNotEmpty() && !busy) { onSend(t); input = "" } }
@@ -444,39 +473,66 @@ private fun ChatInputBar(
         shadowElevation = 3.dp,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Row(
-            Modifier.padding(start = 4.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            HermesIconButton(
-                HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
-                modifier = Modifier.size(44.dp),
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.width(2.dp))
-            Box(Modifier.weight(1f).padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
-                if (input.isEmpty()) Text(
-                    "رسالة إلى Hermes…", style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+        Column {
+            Row(
+                Modifier.padding(start = 4.dp, end = 6.dp, top = 6.dp, bottom = if (reasoningLabel != null) 2.dp else 6.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                HermesIconButton(
+                    HermesIcons.Add, "خيارات المحادثة", onOpenOptions,
+                    modifier = Modifier.size(44.dp),
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                BasicTextField(
-                    value = input, onValueChange = { input = it },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "رسالة إلى Hermes" }
-                        .onPreviewKeyEvent { e ->
-                            if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
-                        },
-                    textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 24.sp),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 6,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(onSend = { submit() })
-                )
+                Spacer(Modifier.width(2.dp))
+                Box(Modifier.weight(1f).padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
+                    if (input.isEmpty()) Text(
+                        "رسالة إلى Hermes…", style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    BasicTextField(
+                        value = input, onValueChange = { input = it },
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "رسالة إلى Hermes" }
+                            .onPreviewKeyEvent { e ->
+                                if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
+                            },
+                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 24.sp),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 6,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(onSend = { submit() })
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
             }
-            Spacer(Modifier.width(6.dp))
-            SendStopButton(busy, input.isNotBlank(), { submit() }, onStop)
+            if (reasoningLabel != null) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                    Surface(
+                        onClick = onReasoningClick, shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier.heightIn(min = 30.dp).semantics {
+                            contentDescription = "مستوى التفكير: $reasoningLabel — اضغط للتبديل"; role = Role.Button
+                        }
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            HermesIcon(HermesIcons.Thinking, null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "تفكير: $reasoningLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

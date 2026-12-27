@@ -13,9 +13,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,12 +21,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +36,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +46,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -67,7 +62,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class HermesRoute {
     CHAT, PREVIEW, TASKS, SKILLS, MORE, SETTINGS, PROVIDERS, GATEWAYS, TERMINAL
@@ -78,7 +75,7 @@ fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.PREVIEW -> HermesIcons.Preview
     HermesRoute.TASKS -> HermesIcons.Tasks
     HermesRoute.SKILLS -> HermesIcons.Skills
-    HermesRoute.MORE -> HermesIcons.More
+    HermesRoute.MORE -> HermesIcons.System
     HermesRoute.SETTINGS -> HermesIcons.Settings
     HermesRoute.PROVIDERS -> HermesIcons.Providers
     HermesRoute.GATEWAYS -> HermesIcons.Gateways
@@ -105,7 +102,6 @@ private const val DIRECTION_KEY = "visual_direction"
 fun HermesApp() {
     val appContext = LocalContext.current.applicationContext
     val activity = LocalContext.current as? ComponentActivity
-
     val state = remember(activity) {
         if (activity != null) {
             ViewModelProvider(
@@ -121,13 +117,11 @@ fun HermesApp() {
             HermesUiState(appContext)
         }
     }
-
     DisposableEffect(state) {
         onDispose {
             if (activity == null) state.dispose()
         }
     }
-
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
     var backStack by rememberSaveable(
         stateSaver = listSaver(
@@ -135,13 +129,11 @@ fun HermesApp() {
             restore = { n -> n.map { HermesRoute.valueOf(it) } }
         )
     ) { mutableStateOf<List<HermesRoute>>(emptyList()) }
-
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var modelSheetOpen by rememberSaveable { mutableStateOf(false) }
     var chatOptionsOpen by rememberSaveable { mutableStateOf(false) }
     var providerAutoEdit by rememberSaveable { mutableStateOf(false) }
-
     var accent by remember {
         val saved = appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .getString(ACCENT_KEY, null)
@@ -155,7 +147,6 @@ fun HermesApp() {
         appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .edit().putString(ACCENT_KEY, o.id).apply()
     }
-
     var direction by remember {
         val saved = appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .getString(DIRECTION_KEY, null)
@@ -169,21 +160,18 @@ fun HermesApp() {
         appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .edit().putString(DIRECTION_KEY, o.name).apply()
     }
-
     fun navigate(d: HermesRoute) {
         route = d
         backStack = emptyList()
         providerAutoEdit = false
         scope.launch { drawerState.close() }
     }
-
     fun push(d: HermesRoute) {
         if (d != route) {
             backStack = backStack + route
             route = d
         }
     }
-
     fun goBack() {
         val prev = backStack.lastOrNull()
         if (prev != null) {
@@ -193,15 +181,27 @@ fun HermesApp() {
             route = HermesRoute.CHAT
         }
     }
-
     fun newChat() {
+        // أرشفة الجلسة الحالية قبل مسحها، ثم تدوير معرّف الجلسة الجديدة.
+        ChatSessions.archive(appContext, state.messages.toList())
+        ChatSessions.rotate(appContext)
         state.newChat()
         state.banner = "بدأت محادثة جديدة."
         navigate(HermesRoute.CHAT)
     }
-
     fun askAndGo(p: String) {
         if (state.askAgent(p)) navigate(HermesRoute.CHAT)
+    }
+
+    // لقطة حيّة للجلسة الحالية: تُحفظ عند تغيّر عدد الرسائل أو اكتمال رد،
+    // فتظهر في «الجلسات الأخيرة» بالدرجويمكنك استعادتها لاحقاً.
+    val sessionSize = state.messages.size
+    val sessionLastDone = state.messages.lastOrNull()?.done
+    LaunchedEffect(sessionSize, sessionLastDone) {
+        if (sessionSize > 0) {
+            val snapshot = state.messages.toList()
+            withContext(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot) }
+        }
     }
 
     BackHandler(enabled = drawerState.isOpen) {
@@ -213,7 +213,6 @@ fun HermesApp() {
     ) {
         goBack()
     }
-
     HermesTheme(state.themeMode, direction) {
         val dark = hermesIsDark(state.themeMode, direction)
         val base = MaterialTheme.colorScheme
@@ -225,14 +224,12 @@ fun HermesApp() {
             surfaceTint = if (dark) accent.primaryDark else accent.primary,
             inversePrimary = if (dark) accent.containerLight else accent.containerDark
         )
-
         MaterialTheme(
             colorScheme = accentColors,
             typography = MaterialTheme.typography,
             shapes = MaterialTheme.shapes
         ) {
             val contentDirection = if (state.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-
             CompositionLocalProvider(LocalHermesAccent provides accent) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     ModalNavigationDrawer(
@@ -301,7 +298,6 @@ fun HermesApp() {
                                         }
                                 ) {
                                     Banner(state.banner) { state.banner = null }
-
                                     AnimatedContent(
                                         targetState = route,
                                         transitionSpec = {
@@ -323,11 +319,11 @@ fun HermesApp() {
                                                     )
                                                 ) { dir * it / 10 }
                                                 ).togetherWith(
-                                                    fadeOut(tween(HermesMotion.EXIT_MS)) +
-                                                        slideOutHorizontally(
-                                                            tween(HermesMotion.EXIT_MS)
-                                                        ) { -dir * it / 14 }
-                                                )
+                                                fadeOut(tween(HermesMotion.EXIT_MS)) +
+                                                    slideOutHorizontally(
+                                                        tween(HermesMotion.EXIT_MS)
+                                                    ) { -dir * it / 14 }
+                                            )
                                         },
                                         label = "route"
                                     ) { dest ->
@@ -339,19 +335,14 @@ fun HermesApp() {
                                                 onPreviewExpand = { push(HermesRoute.PREVIEW) },
                                                 onReasoningClick = { state.cycleReasoning() }
                                             )
-
                                             HermesRoute.PREVIEW ->
                                                 PreviewScreen(state, ::goBack, ::askAndGo)
-
                                             HermesRoute.TASKS ->
                                                 TasksScreen(state, ::askAndGo)
-
                                             HermesRoute.SKILLS ->
                                                 SkillsScreen(state, ::askAndGo)
-
                                             HermesRoute.MORE ->
                                                 MoreScreen(state, ::navigate, ::askAndGo)
-
                                             HermesRoute.SETTINGS -> SettingsScreen(
                                                 state,
                                                 { push(it) },
@@ -360,7 +351,6 @@ fun HermesApp() {
                                             ) {
                                                 AccentPickerCard(accent, ::pickAccent)
                                             }
-
                                             HermesRoute.PROVIDERS -> ProvidersScreen(
                                                 initialProvider = state.provider,
                                                 initialModel = state.modelName,
@@ -376,10 +366,8 @@ fun HermesApp() {
                                                     goBack()
                                                 }
                                             )
-
                                             HermesRoute.GATEWAYS ->
                                                 GatewaysScreen(state, ::askAndGo)
-
                                             HermesRoute.TERMINAL ->
                                                 TerminalScreen(state)
                                         }
@@ -389,46 +377,44 @@ fun HermesApp() {
                         }
                     }
                 }
-            }
-
-            CompositionLocalProvider(LocalLayoutDirection provides contentDirection) {
-                if (chatOptionsOpen) {
-                    ChatOptionsSheet(
-                        state = state,
-                        onDismiss = { chatOptionsOpen = false },
-                        onOpenModelPicker = {
-                            chatOptionsOpen = false
-                            modelSheetOpen = true
-                        },
-                        onNewChat = {
-                            chatOptionsOpen = false
-                            newChat()
-                        },
-                        onOpenPreview = {
-                            chatOptionsOpen = false
-                            push(HermesRoute.PREVIEW)
-                        },
-                        onOpenSkills = {
-                            chatOptionsOpen = false
-                            navigate(HermesRoute.SKILLS)
-                        },
-                        onOpenSystem = {
-                            chatOptionsOpen = false
-                            navigate(HermesRoute.MORE)
-                        }
-                    )
-                }
-
-                if (modelSheetOpen) {
-                    ModelPickerSheet(
-                        state = state,
-                        onDismiss = { modelSheetOpen = false },
-                        onOpenProviders = {
-                            modelSheetOpen = false
-                            providerAutoEdit = true
-                            push(HermesRoute.PROVIDERS)
-                        }
-                    )
+                CompositionLocalProvider(LocalLayoutDirection provides contentDirection) {
+                    if (chatOptionsOpen) {
+                        ChatOptionsSheet(
+                            state = state,
+                            onDismiss = { chatOptionsOpen = false },
+                            onOpenModelPicker = {
+                                chatOptionsOpen = false
+                                modelSheetOpen = true
+                            },
+                            onNewChat = {
+                                chatOptionsOpen = false
+                                newChat()
+                            },
+                            onOpenPreview = {
+                                chatOptionsOpen = false
+                                push(HermesRoute.PREVIEW)
+                            },
+                            onOpenSkills = {
+                                chatOptionsOpen = false
+                                navigate(HermesRoute.SKILLS)
+                            },
+                            onOpenSystem = {
+                                chatOptionsOpen = false
+                                navigate(HermesRoute.MORE)
+                            }
+                        )
+                    }
+                    if (modelSheetOpen) {
+                        ModelPickerSheet(
+                            state = state,
+                            onDismiss = { modelSheetOpen = false },
+                            onOpenProviders = {
+                                modelSheetOpen = false
+                                providerAutoEdit = true
+                                push(HermesRoute.PROVIDERS)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -436,15 +422,16 @@ fun HermesApp() {
 }
 
 /**
- * Clean single-row header.
+ * ترويسة بصف واحد نظيف.
  *
- * It no longer contains:
- *  - a robot avatar;
- *  - a second identity/navigation path;
- *  - an overflowing text pill plus a wide Gateway pill.
+ * لم تعد تحتوي:
+ *  - روبوتاً؛
+ *  - مسار هوية/تنقّل ثانياً؛
+ *  - زر النقطة الرمادية المجهول (حُذف نهائياً — حالة Gateway تظهر داخل
+ *    شارة النموذج نفسها، والتحكم بها من الدرج أو حالة النظام).
  *
- * The provider/model block is the only primary tap target. Gateway is a
- * compact status control with proper semantics.
+ * شارة المزوّد/النموذج هي هدف اللمس الرئيسي الوحيد، ومع حذف الزر المجهول
+ * تأخذ عرضاً أريح ولا تتزاحم على الشاشات الضيقة.
  */
 @Composable
 private fun HermesHeader(
@@ -460,7 +447,6 @@ private fun HermesHeader(
         state.gatewayState == RunState.NOT_INSTALLED -> "غير مثبّت بعد"
         else -> "Gateway متوقف"
     }
-
     Row(
         Modifier
             .fillMaxWidth()
@@ -473,9 +459,7 @@ private fun HermesHeader(
             "القائمة الجانبية",
             onMenu
         )
-
-        Spacer(Modifier.width(HermesSpacing.xs))
-
+        Spacer(Modifier.width(HermesSpacing.sm))
         Surface(
             onClick = onModel,
             shape = RoundedCornerShape(HermesRadius.xl),
@@ -489,7 +473,7 @@ private fun HermesHeader(
                 .defaultMinSize(minHeight = HermesIconSize.touchTarget)
                 .semantics {
                     contentDescription =
-                        "النموذج الحالي: ${state.modelName.ifBlank { "غير محدد" }} — اضغط لاختيار نموذج"
+                        "النموذج الحالي: ${state.modelName.ifBlank { "غير محدد" }} — $statusText — اضغط لاختيار نموذج"
                     role = Role.Button
                 }
         ) {
@@ -533,48 +517,6 @@ private fun HermesHeader(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-
-        Spacer(Modifier.width(HermesSpacing.xs))
-
-        GatewayPill(state)
-    }
-}
-
-/**
- * Compact Gateway control: status dot only. Text and state are available
- * through semantics and from the system-status screen, so the header never
- * overflows on narrow devices.
- */
-@Composable
-private fun GatewayPill(state: HermesUiState) {
-    val running = state.gatewayState == RunState.RUNNING
-    val starting = state.gatewayState == RunState.STARTING
-    val liveTint = MaterialTheme.semanticColors.success
-
-    Surface(
-        onClick = { state.toggleGateway() },
-        shape = CircleShape,
-        color = if (running) liveTint.copy(alpha = 0.12f)
-        else MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(
-            1.dp,
-            if (running) liveTint.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = Modifier
-            .size(HermesIconSize.touchTarget)
-            .semantics {
-                contentDescription = when {
-                    running -> "Gateway يعمل — اضغط للإيقاف"
-                    starting -> "Gateway يقلع الآن"
-                    else -> "Gateway متوقف — اضغط للتشغيل"
-                }
-                role = Role.Button
-            }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            StatusDot(state.gatewayState)
         }
     }
 }

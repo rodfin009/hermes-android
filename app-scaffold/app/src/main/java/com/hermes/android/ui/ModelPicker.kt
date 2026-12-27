@@ -1,3 +1,4 @@
+// ===== app/src/main/java/com/hermes/android/ui/ModelPicker.kt =====
 package com.hermes.android.ui
 
 import androidx.compose.foundation.BorderStroke
@@ -64,7 +65,8 @@ import com.hermes.android.data.ProviderConfigStore
 /**
  * ورقة النموذج: اكتشاف تلقائي فعلي لنماذج المزوّد المحدد بالمفتاح المحفوظ
  * (يُقرأ من .env للترويسة فقط ولا يظهر)، بحث عصري واحد بالأعلى يعمل أيضاً
- * كإدخال يدوي («استخدام …»)، هوية المزوّد مرة واحدة فقط، بلا زر «تم» يتيم.
+ * كإدخال يدوي («استخدام …»)، هوية المزوّد مرة واحدة فقط، بلا زر «تم» يتيم،
+ * وحالة فراغ مضغوطة لا تترك نصف الورقة أسود.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -116,6 +118,14 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
         models.none { it.equals(trimmedQuery, true) }
     val spec = ReasoningCatalog.specFor(state.modelName)
     val mismatch = state.modelName.isNotBlank() && provider.id != state.providerId() && !providerMode
+    val needsKey = provider.keyRequired && !hasKey
+    val fullHeight = providerMode || offerManual || fetching || filteredModels.isNotEmpty()
+    val emptyMessage = when {
+        provider.keyRequired && !hasKey -> "أضف مفتاح API لهذا المزوّد لتُجلب نماذجه تلقائياً."
+        fetchError != null -> fetchError ?: ""
+        provider.defaultBaseUrl == null -> "اكتب اسم النموذج في البحث بالأعلى ثم اضغط «استخدام»."
+        else -> "لا نماذج محفوظة بعد — اكتب اسم النموذج بالأعلى أو حدّث القائمة."
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = sheetState,
@@ -128,7 +138,8 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
         }
     ) {
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight(0.88f)
+            Modifier.fillMaxWidth()
+                .then(if (fullHeight) Modifier.fillMaxHeight(0.88f) else Modifier)
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(horizontal = HermesSpacing.lg)
         ) {
@@ -210,7 +221,10 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     }
                 }
             }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
+            LazyColumn(
+                Modifier.then(if (fullHeight) Modifier.weight(1f) else Modifier.heightIn(max = 220.dp)),
+                verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)
+            ) {
                 if (providerMode) {
                     if (shownProviders.isEmpty()) {
                         item {
@@ -312,23 +326,36 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     }
                     if (!fetching && filteredModels.isEmpty() && !offerManual) {
                         item(key = "empty") {
-                            Column(Modifier.fillMaxWidth().padding(vertical = HermesSpacing.lg)) {
-                                Text(
-                                    when {
-                                        provider.keyRequired && !hasKey -> "أضف مفتاح API لهذا المزوّد لتُجلب نماذجه تلقائياً."
-                                        fetchError != null -> fetchError ?: ""
-                                        provider.defaultBaseUrl == null -> "اكتب اسم النموذج في البحث بالأعلى ثم اضغط «استخدام»."
-                                        else -> "لا نماذج محفوظة بعد — اكتب اسم النموذج بالأعلى أو حدّث القائمة."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(HermesSpacing.sm))
-                                Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                                    if (provider.keyRequired && !hasKey) {
-                                        SecondaryAction("إضافة مفتاح API") { onOpenProviders() }
-                                    } else if (provider.defaultBaseUrl != null) {
-                                        SecondaryAction("إعادة المحاولة") { refreshTick++ }
+                            Surface(
+                                shape = RoundedCornerShape(HermesRadius.lg),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    Modifier.padding(HermesSpacing.md),
+                                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        HermesIcon(HermesIcons.Info, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.width(HermesSpacing.sm))
+                                        Text(
+                                            "لا نماذج بعد",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Text(
+                                        emptyMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                                        if (needsKey) {
+                                            SecondaryAction("إضافة مفتاح API") { onOpenProviders() }
+                                        } else if (provider.defaultBaseUrl != null) {
+                                            SecondaryAction("إعادة المحاولة") { refreshTick++ }
+                                        }
                                     }
                                 }
                             }

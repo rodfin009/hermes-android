@@ -1,3 +1,4 @@
+// ===== app/src/main/java/com/hermes/android/ui/Providers.kt =====
 package com.hermes.android.ui
 
 import android.content.ClipboardManager
@@ -195,7 +196,7 @@ private fun ProvidersList(
     }
 }
 
-/** صف نظيف: شعار موحّد + اسم + ملاحظة خاصة إن وجدت فقط — بلا سطر مكرر مقصوص. */
+/** صف نظيف: شعار موحّد + اسم + وصف كامل بلا قصّ + شارات صريحة للحالي والمفتاح المحفوظ. */
 @Composable
 private fun ProviderListRow(provider: HermesProvider, selected: Boolean, hasSavedKey: Boolean, onClick: () -> Unit) {
     Surface(
@@ -229,14 +230,25 @@ private fun ProviderListRow(provider: HermesProvider, selected: Boolean, hasSave
                     )
                     if (selected) {
                         Spacer(Modifier.width(HermesSpacing.sm))
-                        HermesIcon(HermesIcons.Selected, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                "الحالي",
+                                modifier = Modifier.padding(horizontal = HermesSpacing.sm, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
                 if (provider.noteAr != null) {
                     Text(
                         provider.noteAr, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

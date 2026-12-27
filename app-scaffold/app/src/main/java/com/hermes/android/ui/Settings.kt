@@ -42,8 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -95,7 +93,8 @@ fun SettingsScreen(
         OnboardingCard()
         SectionCard("المظهر") {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)) {
-                // متحكم واحد يدمج وضع الثيم والاتجاه البصري — لا ثلاثة متداخلات.
+                // متحكم واحد يدمج وضع الثيم والاتجاه البصري — شبكة 2×2
+                // متوازنة: أربع سمات بعرض متساوٍ، بلا شريحة يتيمة بصف وحدها.
                 val themes = listOf(
                     Triple("حبر الليل", HermesThemeMode.DARK, VisualDirection.NIGHT_INK),
                     Triple("ورق النهار", HermesThemeMode.LIGHT, VisualDirection.PAPER_DAY),
@@ -108,11 +107,21 @@ fun SettingsScreen(
                     direction == VisualDirection.PHOSPHOR -> 2
                     else -> 0
                 }
-                Text("السمة", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                AppearanceBlock("السمة", themes.mapIndexed { i, t -> t.first to i }, selectedIndex, hideLabel = true) { i ->
+                fun applyTheme(i: Int) {
                     val (_, mode, dir) = themes[i]
                     applyThemeMode(mode)
                     onDirection(dir)
+                }
+                Text("السمة", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                        ThemeChip(themes[0].first, selectedIndex == 0, Modifier.weight(1f)) { applyTheme(0) }
+                        ThemeChip(themes[1].first, selectedIndex == 1, Modifier.weight(1f)) { applyTheme(1) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                        ThemeChip(themes[2].first, selectedIndex == 2, Modifier.weight(1f)) { applyTheme(2) }
+                        ThemeChip(themes[3].first, selectedIndex == 3, Modifier.weight(1f)) { applyTheme(3) }
+                    }
                 }
                 Text(
                     "الافتراضي «حبر الليل» الداكن. «حسب النظام» يتبدّل مع نظام الجهاز. يُحفظ اختيارك.",
@@ -220,24 +229,42 @@ fun SettingsScreen(
     }
 }
 
-/** البدء السريع مطوي افتراضياً — شرح لمرة واحدة لا جدار نص دائم. */
+/**
+ * البدء السريع: صف مدمج واحد (~56dp) ينسدل عند الطلب — لا بطاقة كبيرة
+ * فارغة تأكل ربع الشاشة. الشرح يظهر فقط لمن يفتحه.
+ */
 @Composable
 private fun OnboardingCard() {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(200), label = "onboardChevron")
-    SectionCard("البدء السريع") {
+    Surface(
+        shape = RoundedCornerShape(HermesRadius.lg),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column {
             Row(
-                Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-                    .clip(RoundedCornerShape(HermesRadius.md))
+                Modifier.fillMaxWidth()
                     .clickable { expanded = !expanded }
-                    .semantics { contentDescription = if (expanded) "طي البدء السريع" else "عرض البدء السريع"; role = Role.Button },
+                    .defaultMinSize(minHeight = 56.dp)
+                    .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm)
+                    .semantics {
+                        contentDescription = if (expanded) "طي البدء السريع" else "عرض البدء السريع"
+                        role = Role.Button
+                    },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "ثلاث خطوات للتهيئة الأولى",
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)
-                )
+                HermesIcon(HermesIcons.Info, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(HermesSpacing.md))
+                Column(Modifier.weight(1f)) {
+                    Text("البدء السريع", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "ثلاث خطوات للتهيئة الأولى",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 HermesIcon(
                     HermesIcons.Expand, null,
                     modifier = Modifier.size(18.dp).rotate(chevron),
@@ -249,7 +276,10 @@ private fun OnboardingCard() {
                 enter = expandVertically(tween(200)) + fadeIn(tween(200)),
                 exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                Column(
+                    Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.lg, bottom = HermesSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                ) {
                     OnboardingStep("1", "أول تشغيل يثبّت Ubuntu وHermes تلقائياً — تابع التقدم في «حالة النظام» وفي الإشعارات.")
                     OnboardingStep("2", "من زر النموذج أعلى الشاشة اختر مزوّدك ونموذجك؛ النماذج تُجلب تلقائياً بعد إدخال مفتاح API.")
                     OnboardingStep("3", "اسأل من «المحادثة» وسيعمل الوكيل بأدواته. مشاريع الويب تظهر كبطاقة معاينة، والمهام المجدولة تُعلمك عند اكتمالها.")
@@ -304,41 +334,34 @@ private fun NotificationGrantButton(state: HermesUiState) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** شريحة سمة بعرض متساوٍ داخل شبكة 2×2 — المحددة بحاوية وعلامة صح. */
 @Composable
-private fun <T> AppearanceBlock(
-    label: String,
-    options: List<Pair<String, T>>,
-    selected: T,
-    hideLabel: Boolean = false,
-    onSelect: (T) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.xs)) {
-        if (!hideLabel) Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+private fun ThemeChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(HermesRadius.md),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        ),
+        modifier = modifier.heightIn(min = 44.dp).semantics {
+            contentDescription = if (selected) "سمة $label — محددة" else "سمة $label"
+            role = Role.Button
+        }
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.sm, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            options.forEach { (optLabel, optValue) ->
-                val isSelected = optValue == selected
-                FilterChip(
-                    selected = isSelected, onClick = { onSelect(optValue) },
-                    label = { Text(optLabel) }, shape = CircleShape,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true, selected = isSelected,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                        selectedBorderColor = Color.Transparent
-                    ),
-                    modifier = Modifier.heightIn(min = 44.dp)
-                )
+            if (selected) {
+                HermesIcon(HermesIcons.Check, null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(6.dp))
             }
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

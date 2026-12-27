@@ -1,6 +1,10 @@
 package com.hermes.android.ui
 
+import android.content.Context
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,14 +30,137 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * جلسات المحادثة الأخيرة — طبقة واجهة فقط فوق HermesUiState العام:
+ * تُؤرشف الرسائل في SharedPreferences عند اكتمال كل رد وعند بدء محادثة
+ * جديدة، وتُستعاد بالنقر من الدرج (الرسائل المستعادة تدخل تاريخ النموذج
+ * لأن UiState يبني التاريخ من messages نفسها). معرّفات الرسائل المستعادة
+ * تُبنى من الطابع الزمني حتى لا تتصادم مع عدّاد الرسائل الجديد.
+ */
+object ChatSessions {
+    private const val FILE = "hermes_ui"
+    private const val INDEX_KEY = "sessions_index"
+    private const val CURRENT_KEY = "sessions_current"
+    private const val MAX_SESSIONS = 6
+    private const val MAX_MESSAGES = 40
+    private const val MAX_TEXT = 2000
+
+    data class Recent(val id: String, val title: String, val at: Long, val count: Int)
+
+    private fun p(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun currentId(c: Context): String {
+        p(c).getString(CURRENT_KEY, null)?.let { return it }
+        val id = UUID.randomUUID().toString()
+        p(c).edit().putString(CURRENT_KEY, id).apply()
+        return id
+    }
+
+    fun rotate(c: Context) {
+        p(c).edit().putString(CURRENT_KEY, UUID.randomUUID().toString()).apply()
+    }
+
+    fun archive(c: Context, messages: List<ChatMessage>) {
+        val firstUser = messages.firstOrNull { it.fromUser && it.text.isNotBlank() } ?: return
+        val id = currentId(c)
+        val kept = messages.filter { it.text.isNotBlank() }.takeLast(MAX_MESSAGES)
+        if (kept.isEmpty()) return
+        val body = JSONArray()
+        kept.forEach { m ->
+            body.put(
+                JSONObject()
+                    .put("u", m.fromUser)
+                    .put("t", m.text.take(MAX_TEXT))
+                    .put("at", m.at)
+                    .put("err", m.isError)
+                    .put("stop", m.stopped)
+            )
+        }
+        val index = readIndex(c).toMutableList()
+        index.removeAll { it.id == id }
+        index.add(0, Recent(id, firstUser.text.trim().take(48), System.currentTimeMillis(), kept.size))
+        val editor = p(c).edit()
+        while (index.size > MAX_SESSIONS) {
+            val dropped = index.removeAt(index.size - 1)
+            editor.remove("session_${dropped.id}")
+        }
+        val arr = JSONArray()
+        index.forEach { s ->
+            arr.put(
+                JSONObject().put("id", s.id).put("title", s.title).put("at", s.at).put("count", s.count)
+            )
+        }
+        editor.putString(INDEX_KEY, arr.toString()).putString("session_$id", body.toString()).apply()
+    }
+
+    fun recent(c: Context): List<Recent> = readIndex(c)
+
+    private fun readIndex(c: Context): List<Recent> = try {
+        val arr = JSONArray(p(c).getString(INDEX_KEY, "[]") ?: "[]")
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            Recent(
+                o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null,
+                o.optString("title", "محادثة"),
+                o.optLong("at", 0L),
+                o.optInt("count", 0)
+            )
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** استعادة جلسة إلى المحادثة. ترفض أثناء انشغال الوكيل حفاظاً على الرد الجاري. */
+    fun restore(c: Context, state: HermesUiState, id: String): Boolean {
+        if (state.chatBusy) return false
+        val raw = p(c).getString("session_$id", null) ?: return false
+        return try {
+            val arr = JSONArray(raw)
+            val base = System.currentTimeMillis()
+            val restored = (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                ChatMessage(
+                    id = base + i,
+                    fromUser = o.getBoolean("u"),
+                    text = o.getString("t"),
+                    done = true,
+                    isError = o.optBoolean("err", false),
+                    stopped = o.optBoolean("stop", false),
+                    at = o.optLong("at", base)
+                )
+            }
+            if (restored.isEmpty()) return false
+            p(c).edit().putString(CURRENT_KEY, id).apply()
+            state.messages.clear()
+            state.messages.addAll(restored)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
 
 private data class DrawerEntrySpec(
     val route: HermesRoute, @DrawableRes val icon: Int, val title: String
@@ -52,10 +179,29 @@ private fun badgeFor(state: HermesUiState, route: HermesRoute): String? = when (
     else -> null
 }
 
+private fun sessionTimeLabel(at: Long): String {
+    val diff = System.currentTimeMillis() - at
+    return when {
+        diff < 60_000L -> "الآن"
+        diff < 3_600_000L -> "قبل ${diff / 60_000L} د"
+        diff < 86_400_000L -> "قبل ${diff / 3_600_000L} س"
+        else -> SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date(at))
+    }
+}
+
+private fun messageCountLabel(n: Int): String = when {
+    n == 1 -> "رسالة واحدة"
+    n == 2 -> "رسالتان"
+    n in 3..10 -> "$n رسائل"
+    else -> "$n رسالة"
+}
+
 /**
- * الدرج: تنقّل فقط — بلا بحث لثمانية أقسام، بلا روبوت، بلا تكديس إصدار/مزوّد.
- * صفوف موحّدة الأسلوب (أيقونة مجردة + عنوان)، والنشط بحاوية ناعمة لا شريط عملاق.
- * أسفل الدرج: بطاقة Gateway الوحيدة للتحكم + سطر إصدار خافت.
+ * الدرج: تنقّل + الجلسات الأخيرة — بلا بحث لثمانية أقسام، بلا روبوت.
+ * «محادثة جديدة» زر محيطي مدمج (لا شريط بنفسجي عملاق)، والقسم النشط
+ * بحاوية محايدة مع مؤشر رفيع بلون الهوية (لا شريط بنفسجي ثانٍ).
+ * منتصف الدرج ممتلئ بالجلسات الأخيرة القابلة للاستعادة، وأسفله بطاقة
+ * Gateway الوحيدة للتحكم — بلا سطر إصدار (مكانه الإعدادات/حول).
  */
 @Composable
 fun AppDrawerContent(
@@ -65,10 +211,13 @@ fun AppDrawerContent(
     onNewChat: () -> Unit
 ) {
     fun spec(route: HermesRoute) = DrawerEntrySpec(route, route.iconRes(), route.labelAr())
+    val context = LocalContext.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drawerShape = if (rtl) RoundedCornerShape(topEnd = HermesRadius.drawer, bottomEnd = HermesRadius.drawer)
     else RoundedCornerShape(topStart = HermesRadius.drawer, bottomStart = HermesRadius.drawer)
-    ModalNavigationSheet@ ModalDrawerSheet(
+    val recentSessions = ChatSessions.recent(context)
+    val currentSessionId = ChatSessions.currentId(context)
+    ModalDrawerSheet(
         modifier = Modifier.fillMaxWidth(HermesLayout.DRAWER_WIDTH_FRACTION),
         drawerShape = drawerShape,
         drawerContainerColor = MaterialTheme.colorScheme.surface
@@ -93,25 +242,27 @@ fun AppDrawerContent(
                     )
                 }
             }
+            // زر مدمج محيطي: واضح أنه إجراء، بلا كتلة لونية تطغى على التنقل.
             Surface(
                 onClick = onNewChat,
-                shape = RoundedCornerShape(HermesRadius.lg),
-                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(HermesRadius.md),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = HermesSpacing.lg)
-                    .defaultMinSize(minHeight = HermesIconSize.touchTarget)
-                    .semantics { contentDescription = "محادثة جديدة" }
+                    .defaultMinSize(minHeight = 44.dp)
+                    .semantics { contentDescription = "محادثة جديدة"; role = Role.Button }
             ) {
                 Row(
                     Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HermesIcon(HermesIcons.NewChat, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Spacer(Modifier.width(HermesSpacing.md))
+                    HermesIcon(HermesIcons.NewChat, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(HermesSpacing.sm))
                     Text(
                         "محادثة جديدة",
                         style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -129,6 +280,38 @@ fun AppDrawerContent(
                 DrawerSectionTitle("الضبط والأدوات")
                 TOOL_ENTRIES.map(::spec).forEach { entry ->
                     DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
+                }
+                Spacer(Modifier.height(HermesSpacing.sm))
+                DrawerSectionTitle("الجلسات الأخيرة")
+                if (recentSessions.isEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+                    ) {
+                        HermesIcon(HermesIcons.History, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "لا جلسات محفوظة بعد — ستظهر محادثاتك هنا تلقائياً.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    recentSessions.take(4).forEach { session ->
+                        RecentSessionRow(
+                            session = session,
+                            isCurrent = session.id == currentSessionId,
+                            onOpen = {
+                                if (state.chatBusy) {
+                                    state.banner = "أوقف الرد الحالي قبل فتح جلسة أخرى."
+                                } else if (ChatSessions.restore(context, state, session.id)) {
+                                    onNavigate(HermesRoute.CHAT)
+                                } else {
+                                    state.banner = "تعذّر فتح هذه الجلسة."
+                                }
+                            }
+                        )
+                    }
                 }
                 Spacer(Modifier.height(HermesSpacing.md))
             }
@@ -166,13 +349,7 @@ fun AppDrawerContent(
                     }
                 }
             }
-            Text(
-                state.appVersionText,
-                modifier = Modifier.padding(horizontal = HermesSpacing.xl, vertical = HermesSpacing.sm),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            Spacer(Modifier.height(HermesSpacing.md))
         }
     }
 }
@@ -190,11 +367,11 @@ private fun DrawerSectionTitle(text: String) {
 @Composable
 private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: String?, onNavigate: (HermesRoute) -> Unit) {
     val selected = entry.route == current
+    val indicator: Brush = if (selected) hermesAccentBrush() else SolidColor(Color.Transparent)
     Surface(
         onClick = { onNavigate(entry.route) },
-        shape = RoundedCornerShape(HermesRadius.lg),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        else androidx.compose.ui.graphics.Color.Transparent,
+        shape = RoundedCornerShape(HermesRadius.md),
+        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
             this.selected = selected
             contentDescription = if (badge != null) "${entry.title}، $badge" else entry.title
@@ -202,9 +379,14 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
     ) {
         Row(
             Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget)
-                .padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+                .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                Modifier.width(3.dp).height(20.dp).clip(CircleShape)
+                    .background(indicator)
+            )
+            Spacer(Modifier.width(HermesSpacing.sm))
             HermesIcon(
                 entry.icon, null, modifier = Modifier.size(21.dp),
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -214,7 +396,7 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
                 entry.title, modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             if (badge != null) {
@@ -223,6 +405,56 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
                         badge,
                         modifier = Modifier.padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.xs),
                         style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentSessionRow(session: ChatSessions.Recent, isCurrent: Boolean, onOpen: () -> Unit) {
+    Surface(
+        onClick = onOpen,
+        shape = RoundedCornerShape(HermesRadius.md),
+        color = if (isCurrent) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent,
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            contentDescription = "جلسة: ${session.title}، ${messageCountLabel(session.count)}" +
+                if (isCurrent) "، الجلسة الحالية" else ""
+            role = Role.Button
+        }
+    ) {
+        Row(
+            Modifier.defaultMinSize(minHeight = 48.dp)
+                .padding(horizontal = HermesSpacing.sm, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HermesIcon(
+                HermesIcons.History, null, modifier = Modifier.size(16.dp),
+                tint = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(HermesSpacing.md))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    session.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${sessionTimeLabel(session.at)} · ${messageCountLabel(session.count)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isCurrent) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(
+                        "الحالية",
+                        modifier = Modifier.padding(horizontal = HermesSpacing.sm, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
