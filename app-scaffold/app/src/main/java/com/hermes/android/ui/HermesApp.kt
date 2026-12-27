@@ -75,7 +75,6 @@ fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.SKILLS -> HermesIcons.Skills
     HermesRoute.MORE -> HermesIcons.System
     HermesRoute.SETTINGS -> HermesIcons.Settings
-    // أيقونة الطبقات للمزوّدين والنماذج — لا قابس عام.
     HermesRoute.PROVIDERS -> HermesIcons.Layers
     HermesRoute.GATEWAYS -> HermesIcons.Gateways
     HermesRoute.TERMINAL -> HermesIcons.Terminal
@@ -119,6 +118,16 @@ fun HermesApp() {
     DisposableEffect(state) {
         onDispose {
             if (activity == null) state.dispose()
+        }
+    }
+    // مسار التحقق التجريبي: extras من الـIntent (بدون مفتاح API).
+    LaunchedEffect(Unit) {
+        val intent = activity?.intent
+        if (intent?.getBooleanExtra("hermes_seed_thinking", false) == true) {
+            state.seedDebugThinking()
+        }
+        if (intent?.getBooleanExtra("hermes_seed_discovery", false) == true) {
+            state.seedDebugDiscovery()
         }
     }
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
@@ -188,7 +197,6 @@ fun HermesApp() {
     }
 
     fun newChat() {
-        // أرشفة الجلسة الحالية قبل مسحها، ثم تدوير معرّف الجلسة الجديدة.
         ChatSessions.archive(appContext, state.messages.toList())
         ChatSessions.rotate(appContext)
         state.newChat()
@@ -200,8 +208,6 @@ fun HermesApp() {
         if (state.askAgent(p)) navigate(HermesRoute.CHAT)
     }
 
-    // لقطة حيّة للجلسة الحالية: تُحفظ عند تغيّر عدد الرسائل أو اكتمال رد،
-    // فتظهر في «الجلسات الأخيرة» بالدرج ويمكن استعادتها لاحقاً.
     val sessionSize = state.messages.size
     val sessionLastDone = state.messages.lastOrNull()?.done
     LaunchedEffect(sessionSize, sessionLastDone) {
@@ -252,8 +258,7 @@ fun HermesApp() {
                             LocalLayoutDirection provides contentDirection
                         ) {
                             Scaffold(
-                                modifier = Modifier.hermesBackdrop(),
-                                containerColor = Color.Transparent,
+                                containerColor = MaterialTheme.colorScheme.background,
                                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                                 topBar = {
                                     HermesHeader(
@@ -268,6 +273,7 @@ fun HermesApp() {
                                     Modifier
                                         .fillMaxSize()
                                         .padding(padding)
+                                        .hermesBackdrop()
                                 ) {
                                     Banner(state.banner) { state.banner = null }
                                     AnimatedContent(
@@ -390,12 +396,6 @@ fun HermesApp() {
     }
 }
 
-/**
- * ترويسة نحيفة بصف واحد (44dp):
- *  - المحادثة: زر القائمة ثم اسم النموذج القصير قابل للنقر — بلا شعار مشوّه ولا نقطة رمادية.
- *  - الشاشات الفرعية: زر القائمة ثم عنوان القسم بجانبه مباشرة في الصف نفسه —
- *    لا فجوة علوية ولا عنوان متروك يتيمًا في جسم الشاشة (عيب الجولة 7/1).
- */
 @Composable
 private fun HermesHeader(
     state: HermesUiState,
