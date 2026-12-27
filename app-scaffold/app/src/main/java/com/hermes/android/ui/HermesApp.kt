@@ -143,6 +143,11 @@ fun HermesApp() {
             state.seedDebugStreaming()
             state.seedDebugReasoning("medium")
         }
+        if (intent?.getBooleanExtra("hermes_seed_tools", false) == true ||
+            intent?.getBooleanExtra("seedDebugTools", false) == true
+        ) {
+            state.seedDebugTools()
+        }
         if (intent?.getBooleanExtra("hermes_seed_memory_saved", false) == true ||
             intent?.getBooleanExtra("seedDebugMemorySaved", false) == true
         ) {

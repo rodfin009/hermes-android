@@ -491,7 +491,7 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                 shape = RoundedCornerShape(HermesRadius.lg),
                 colors = CardDefaults.cardColors(containerColor = container),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
+                border = softBorder()
             ) {
                 Row(
                     Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.xs, top = HermesSpacing.xs, bottom = HermesSpacing.xs),

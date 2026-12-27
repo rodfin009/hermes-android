@@ -625,7 +625,7 @@ private fun SuggestionCell(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
             1.dp,
-            Brush.linearGradient(listOf(tint.copy(alpha = 0.85f), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)))
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         ),
         shadowElevation = rememberPressElevation(interaction, rest = 6.dp, pressed = 1.dp),
         modifier = modifier.height(52.dp).pressScale(interaction)
@@ -635,7 +635,7 @@ private fun SuggestionCell(
             Modifier.fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        0f to tint.copy(alpha = 0.14f),
                         0.55f to Color.Transparent
                     )
                 )

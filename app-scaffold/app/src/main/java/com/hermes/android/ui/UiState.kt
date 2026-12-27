@@ -234,6 +234,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     /** مسار تحقق تجريبي — بدون مفتاح API. */
     fun seedDebugThinking() { DebugVerification.seedThinkingInTurn(this) }
     fun seedDebugStreaming() { DebugVerification.seedStreamingInTurn(this) }
+    fun seedDebugTools() { DebugVerification.seedToolsInTurn(this) }
 
     var debugReasoningSeeded = false
         private set

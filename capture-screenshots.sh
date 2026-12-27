@@ -278,6 +278,28 @@ if [ "$SES_OK" != "1" ]; then
 fi
 echo "SESSION ARCHIVE/RESTORE VERIFIED (write + read-back)"
 
+# ---- 17: seeded all tool categories (icon + Arabic title per tool call) ----
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugTools true
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "عرض التفكير والخطوات" desc || true
+sleep 2
+shot 17-seeded-tools
+TOOLS_OK=1
+for title in "قراءة ملف" "إنشاء ملف" "تعديل ملف" "أمر طرفية" "بحث في الويب" "عملية Git" "جدولة مهمة"; do
+  grep -q "$title" shots/17-seeded-tools.xml || { echo "MISSING TOOL TITLE: $title"; TOOLS_OK=0; }
+done
+if [ "$TOOLS_OK" != "1" ]; then
+  echo "ERROR: seeded tool titles absent in 17-seeded-tools.xml"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  exit 1
+fi
+echo "SEEDED TOOLS VERIFIED (7 categories)"
+
 FAIL=0
 assert_xml_grep() {
   if ! grep -q -- "$2" "shots/$1"; then

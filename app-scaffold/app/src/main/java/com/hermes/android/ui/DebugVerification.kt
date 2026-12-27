@@ -139,6 +139,42 @@ object DebugVerification {
         state.banner = "حالة تجريبية: رد قيد البث + تفكير داخل الدور (بدون مفتاح)"
     }
 
+    /** يزرع دوراً واحداً فيه كل فئات الأدوات للتحقق البصري من الأيقونة + العنوان العربي. */
+    fun seedToolsInTurn(state: HermesUiState) {
+        val now = System.currentTimeMillis()
+        state.messages.clear()
+        state.markDebugSeeded()
+        state.chatBusy = false
+        fun tool(id: String, title: String, detail: String, result: String) = ChatActivityStep(
+            id = id, kind = ChatActivityStep.Kind.TOOL, title = title,
+            detail = detail, result = result, running = false
+        )
+        state.messages.add(
+            ChatMessage(id = now + 1, fromUser = true, text = "نفّذ مهام المشروع", done = true, at = now)
+        )
+        state.messages.add(
+            ChatMessage(
+                id = now + 2, fromUser = false,
+                text = "اكتملت كل الأدوات التجريبية.",
+                done = true, at = now + 1_000, thinkingMs = 1_800,
+                steps = mutableListOf(
+                    ChatActivityStep(
+                        id = "seed-tools-r1", kind = ChatActivityStep.Kind.REASONING,
+                        title = "التفكير", detail = "أستخدم كل فئات الأدوات للتحقق البصري.", running = false
+                    ),
+                    tool("seed-tools-t1", "read_file", "path=README.md", "تمت القراءة"),
+                    tool("seed-tools-t2", "write_file", "path=notes.md", "تمت الكتابة"),
+                    tool("seed-tools-t3", "edit_file", "path=Main.kt", "تم التعديل"),
+                    tool("seed-tools-t4", "terminal", "ls -la", "اكتمل الأمر"),
+                    tool("seed-tools-t5", "web_search", "Hermes Agent", "وجدت نتائج"),
+                    tool("seed-tools-t6", "git", "status", "لا تغييرات"),
+                    tool("seed-tools-t7", "cron", "daily 09:00", "تمت الجدولة")
+                )
+            )
+        )
+        state.banner = "حالة تجريبية: أيقونات وعناوين كل الأدوات (بدون مفتاح)"
+    }
+
     fun seedModelsForProvider(selectedModel: String): List<String> {
         val base = listOf(
             "thinkingmachines/inkling-2-mini",
