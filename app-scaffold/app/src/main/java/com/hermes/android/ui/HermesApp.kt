@@ -481,7 +481,7 @@ private fun HermesHeader(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     // خانة محجوزة ثابتة 16dp: النقطة/المؤشر لا يُقصّ عند الحافة أبداً.
                     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {

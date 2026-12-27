@@ -243,6 +243,10 @@ fun hermesAccentBrush(): Brush {
 }
 
 @Composable
+fun hermesOnAccent(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) LocalHermesAccent.current.onPrimaryDark else Color.White
+
+@Composable
 fun hermesUserBubbleBrush(): Brush = hermesAccentBrush()
 
 /**

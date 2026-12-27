@@ -2,7 +2,6 @@ package com.hermes.android.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -112,21 +112,15 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
         "كل 30 دقيقة"
     )
 
-    BoxWithConstraints(
+    Column(
         Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-    ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .heightIn(min = maxHeight)
             .padding(horizontal = HermesSpacing.screen)
             .padding(top = HermesSpacing.screen),
-        verticalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)) {
             PlainSection("المهام المجدولة") {
                 if (state.cronTasks.isEmpty()) {
                     EmptyState(
@@ -219,7 +213,8 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                     onAskAgent("اعرض حالة الوكلاء الفرعيين الآن، وأوقف أي وكيل عالق أو زائد عن الحد.")
                 }
         }
-        }
+
+        Spacer(Modifier.height(HermesSpacing.sm))
 
         Surface(
             shape = RoundedCornerShape(HermesRadius.xl),
@@ -314,7 +309,6 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
                 }
             }
         }
-    }
     }
 
     pendingDelete?.let { task ->

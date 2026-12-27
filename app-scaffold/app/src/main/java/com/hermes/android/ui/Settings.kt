@@ -459,7 +459,7 @@ private fun OnboardingStep(number: String, text: String) {
             Text(
                 number,
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White,
+                color = hermesOnAccent(),
                 fontWeight = FontWeight.Bold
             )
         }

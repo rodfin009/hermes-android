@@ -5,7 +5,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -304,16 +302,12 @@ fun AppDrawerContent(
                 }
             }
             Spacer(Modifier.height(HermesSpacing.md))
-            BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = HermesSpacing.md)
-            ) {
             Column(
-                Modifier.fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight),
-                verticalArrangement = Arrangement.SpaceBetween
+                Modifier.weight(1f).fillMaxWidth()
+                    .padding(horizontal = HermesSpacing.md)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DrawerSectionTitle("الجلسات الأخيرة")
                     if (recentSessions.isNotEmpty()) {
                         recentSessions.take(6).forEach { session ->
@@ -341,12 +335,12 @@ fun AppDrawerContent(
                         ) {
                             HermesIcon(
                                 HermesIcons.History, null, modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 "تُحفظ جلساتك هنا بعد أول محادثة.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -355,8 +349,6 @@ fun AppDrawerContent(
                     MAIN_ENTRIES.map(::spec).forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
-                  }
-                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Spacer(Modifier.height(HermesSpacing.lg))
                     HorizontalDivider(
                         Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
@@ -367,8 +359,6 @@ fun AppDrawerContent(
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
                     Spacer(Modifier.height(HermesSpacing.md))
-                  }
-            }
             }
         }
     }

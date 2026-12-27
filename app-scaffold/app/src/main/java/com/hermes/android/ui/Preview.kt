@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -196,10 +197,11 @@ private fun PreviewPillButton(
     val shape = RoundedCornerShape(999.dp)
     val gradient = primary && enabled
     val fg = when {
-        gradient -> Color.White
+        gradient -> hermesOnAccent()
         enabled -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
     }
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified) {
     Surface(
         onClick = onClick,
         enabled = enabled,
@@ -235,6 +237,7 @@ private fun PreviewPillButton(
                 maxLines = 1
             )
         }
+    }
     }
 }
 
@@ -565,7 +568,7 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.xs),
+                .padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
         ) {

@@ -483,16 +483,15 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
         val shown = message ?: lastMessage
         if (shown != null) {
             val c = MaterialTheme.colorScheme
-            val light = c.background.luminance() > 0.5f
             val container = c.surface
             val content = c.onSurface
-            val accent = if (light) Color(0xFF1D4ED8) else Color(0xFF93C5FD)
+            val accent = MaterialTheme.semanticColors.info
             Card(
                 Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
                 shape = RoundedCornerShape(HermesRadius.lg),
                 colors = CardDefaults.cardColors(containerColor = container),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                border = BorderStroke(1.dp, accent.copy(alpha = if (light) 0.55f else 0.45f))
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
             ) {
                 Row(
                     Modifier.padding(start = HermesSpacing.lg, end = HermesSpacing.xs, top = HermesSpacing.xs, bottom = HermesSpacing.xs),
@@ -555,7 +554,7 @@ fun PrimaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolean 
             .then(if (enabled) Modifier.background(hermesAccentBrush()) else Modifier),
         shape = shape,
         color = if (enabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        contentColor = if (enabled) hermesOnAccent() else MaterialTheme.colorScheme.onSurfaceVariant,
         interactionSource = interaction
     ) {
         Box(
@@ -565,7 +564,7 @@ fun PrimaryAction(text: String, modifier: Modifier = Modifier, enabled: Boolean 
         ) {
             Text(
                 text, style = MaterialTheme.typography.labelLarge,
-                color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (enabled) hermesOnAccent() else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }

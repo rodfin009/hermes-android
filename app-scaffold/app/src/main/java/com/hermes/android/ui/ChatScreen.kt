@@ -874,7 +874,8 @@ private fun ThinkingPanel(msg: ChatMessage) {
             Column(
                 Modifier.padding(top = 2.dp, bottom = 6.dp)
                     .drawBehind {
-                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - 7.dp.toPx() else 7.dp.toPx()
+                        val iconCenterFromEdge = 24.dp.toPx() + 7.dp.toPx()
+                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - iconCenterFromEdge else iconCenterFromEdge
                         drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f.dp.toPx())
                     }
                     .padding(start = 24.dp, end = 4.dp),
