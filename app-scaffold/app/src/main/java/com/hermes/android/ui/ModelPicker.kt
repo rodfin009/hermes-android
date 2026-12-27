@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -252,6 +253,8 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                         Surface(
                             onClick = {
                                 provider = p
+                                models = UiPrefs.discovered(context, p.id)
+                                fetchError = null
                                 state.updateProvider(p.displayName)
                                 providerMode = false
                                 query = ""
@@ -449,8 +452,6 @@ fun ChatOptionsSheet(
             Spacer(Modifier.height(HermesSpacing.xs))
             ReasoningOptionsSection(state)
             Spacer(Modifier.height(HermesSpacing.md))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(HermesSpacing.md))
             Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 OptionAction(HermesIcons.NewChat, "محادثة جديدة", Modifier.weight(1f), onNewChat)
                 OptionAction(
@@ -463,42 +464,6 @@ fun ChatOptionsSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 OptionAction(HermesIcons.Skills, "المهارات والذاكرة", Modifier.weight(1f), onOpenSkills)
                 OptionAction(HermesIcons.System, "حالة النظام", Modifier.weight(1f), onOpenSystem)
-            }
-            Spacer(Modifier.height(HermesSpacing.md))
-            Surface(
-                shape = RoundedCornerShape(HermesRadius.md),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.xs)
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatusDot(state.gatewayState)
-                    Spacer(Modifier.width(HermesSpacing.sm))
-                    Text(
-                        "Gateway · ${state.gatewayState.label}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    val running = state.gatewayState == RunState.RUNNING ||
-                        state.gatewayState == RunState.STARTING
-                    TextButton(
-                        onClick = { state.toggleGateway() },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.heightIn(min = 36.dp)
-                    ) {
-                        Text(
-                            if (running) "إيقاف" else "تشغيل",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                    }
-                }
             }
             Spacer(Modifier.height(HermesSpacing.md))
         }
@@ -516,13 +481,22 @@ private fun OptionAction(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(HermesRadius.lg),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
+                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)
+                )
+            )
+        ),
+        shadowElevation = rememberPressElevation(interaction, rest = 5.dp, pressed = 1.dp),
         interactionSource = interaction,
-        modifier = modifier.heightIn(min = 56.dp).pressScale(interaction)
+        modifier = modifier.height(48.dp).pressScale(interaction)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {

@@ -223,7 +223,7 @@ fun AppDrawerContent(
         drawerShape = drawerShape,
         drawerContainerColor = MaterialTheme.colorScheme.surface
     ) {
-        Column(Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxHeight().hermesBackdrop().statusBarsPadding().navigationBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(
                     start = HermesSpacing.xl, end = HermesSpacing.xl,
@@ -247,8 +247,10 @@ fun AppDrawerContent(
                     .semantics { contentDescription = "محادثة جديدة"; role = Role.Button }
             ) {
                 Row(
-                    Modifier.padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = HermesSpacing.lg, vertical = HermesSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     HermesIcon(HermesIcons.NewChat, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(HermesSpacing.sm))
@@ -309,12 +311,11 @@ fun AppDrawerContent(
                     MAIN_ENTRIES.map(::spec).forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
-                    Spacer(Modifier.height(HermesSpacing.sm))
+                    Spacer(Modifier.weight(1f))
                     DrawerSectionTitle("الضبط والأدوات")
                     TOOL_ENTRIES.map(::spec).forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
-                    Spacer(Modifier.weight(1f))
                     Spacer(Modifier.height(HermesSpacing.md))
                 }
             }
@@ -348,7 +349,7 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
         }
     ) {
         Row(
-            Modifier.defaultMinSize(minHeight = HermesIconSize.touchTarget)
+            Modifier.defaultMinSize(minHeight = 52.dp)
                 .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -396,7 +397,7 @@ private fun RecentSessionRow(session: ChatSessions.Recent, isCurrent: Boolean, o
         }
     ) {
         Row(
-            Modifier.defaultMinSize(minHeight = 48.dp)
+            Modifier.defaultMinSize(minHeight = 44.dp)
                 .padding(horizontal = HermesSpacing.sm, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

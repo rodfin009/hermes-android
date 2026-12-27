@@ -272,8 +272,8 @@ fun HermesApp() {
                                 Column(
                                     Modifier
                                         .fillMaxSize()
-                                        .padding(padding)
                                         .hermesBackdrop()
+                                        .padding(padding)
                                 ) {
                                     Banner(state.banner) { state.banner = null }
                                     AnimatedContent(

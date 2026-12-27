@@ -397,45 +397,50 @@ private fun WelcomeEmpty(
         MaterialTheme.colorScheme.secondary,
         MaterialTheme.colorScheme.primary
     )
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    ) {
         Column(
-            Modifier.align(Alignment.Center).fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().heightIn(min = maxHeight)
                 .padding(horizontal = 24.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Appear { WelcomeLogo() }
-            Spacer(Modifier.height(16.dp))
-            Appear(60) {
-                Text(
-                    "مرحباً، أنا Hermes",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center
-                )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Appear { WelcomeLogo() }
+                Spacer(Modifier.height(16.dp))
+                Appear(60) {
+                    Text(
+                        "مرحباً، أنا Hermes",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
-            Spacer(Modifier.height(20.dp))
-            suggestions.chunked(2).forEachIndexed { rowIndex, row ->
-                Appear(140 + rowIndex * 60) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val first = row.getOrNull(0)
-                        val second = row.getOrNull(1)
-                        if (first != null) {
-                            SuggestionCell(
-                                first, accentTints[(rowIndex * 2) % accentTints.size],
-                                enabled, onPick, Modifier.weight(1f)
-                            )
-                        }
-                        if (second != null) {
-                            SuggestionCell(
-                                second, accentTints[(rowIndex * 2 + 1) % accentTints.size],
-                                enabled, onPick, Modifier.weight(1f)
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
+            Column {
+                suggestions.chunked(2).forEachIndexed { rowIndex, row ->
+                    Appear(140 + rowIndex * 60) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val first = row.getOrNull(0)
+                            val second = row.getOrNull(1)
+                            if (first != null) {
+                                SuggestionCell(
+                                    first, accentTints[(rowIndex * 2) % accentTints.size],
+                                    enabled, onPick, Modifier.weight(1f)
+                                )
+                            }
+                            if (second != null) {
+                                SuggestionCell(
+                                    second, accentTints[(rowIndex * 2 + 1) % accentTints.size],
+                                    enabled, onPick, Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -454,15 +459,24 @@ private fun SuggestionCell(
         onClick = { onPick(s) },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        shadowElevation = rememberPressElevation(interaction, rest = 1.dp, pressed = 4.dp),
-        modifier = modifier.height(44.dp).pressScale(interaction)
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(listOf(tint.copy(alpha = 0.75f), tint.copy(alpha = 0.12f)))
+        ),
+        shadowElevation = rememberPressElevation(interaction, rest = 6.dp, pressed = 1.dp),
+        modifier = modifier.height(56.dp).pressScale(interaction)
             .semantics { contentDescription = s; role = Role.Button }
     ) {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 10.dp),
+            Modifier.fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.06f), Color.Transparent)
+                    )
+                )
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
         ) {
@@ -483,19 +497,21 @@ private fun WelcomeLogo() {
         0.55f, 1f, infiniteRepeatable(tween(2800), RepeatMode.Reverse), label = "haloPulse"
     )
     val glow = MaterialTheme.colorScheme.primary
-    Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(104.dp).drawBehind {
+            Modifier.size(88.dp).drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(glow.copy(alpha = 0.14f * pulse), Color.Transparent),
+                        listOf(glow.copy(alpha = 0.20f * pulse), Color.Transparent),
                         center = center, radius = size.minDimension / 2f
                     ),
                     radius = size.minDimension / 2f, center = center
                 )
             }
         ) {
-            HermesMark(size = 64.dp)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                HermesMark(size = 56.dp)
+            }
         }
     }
 }

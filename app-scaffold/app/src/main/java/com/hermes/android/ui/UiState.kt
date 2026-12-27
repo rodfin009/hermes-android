@@ -126,7 +126,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var reasoningLevel by mutableStateOf("")
     var activeReasoningSpec by mutableStateOf(ReasoningCatalog.specFor(modelName))
     var reasoningProvenance by mutableStateOf(ReasoningProvenance.MODEL_TABLE)
-    var reasoningNote by mutableStateOf("قاعدة محلية — تُجلب المستويات من Hermes تلقائياً…")
+    var reasoningNote by mutableStateOf("اختر مستوى التفكير.")
     var reasoningSaving by mutableStateOf(false)
     var reasoningError by mutableStateOf<String?>(null)
     var subagentLimit by mutableStateOf(UiPrefs.subagentLimit(appContext))
@@ -145,7 +145,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             activeReasoningSpec = ReasoningSpec.None
             reasoningLevel = ""
             reasoningProvenance = ReasoningProvenance.FALLBACK
-            reasoningNote = "لا نموذج محدد — لا تحكم"
+            reasoningNote = "اختر مستوى التفكير."
             reasoningError = null
             return
         }
@@ -165,7 +165,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         HermesReasoning.setEffort(appContext, reasoningLevel).onSuccess {
                             if (p == providerId() && m == modelName) {
                                 reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
-                                reasoningNote = "كُتب إلى Hermes: reasoning_effort=$reasoningLevel"
+                                reasoningNote = "حُفظ مستوى التفكير."
                             }
                         }
                     }
@@ -188,7 +188,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             if (p == providerId() && m == modelName) {
                 result.onSuccess {
                     reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
-                    reasoningNote = "كُتب إلى Hermes: reasoning_effort=$level"
+                    reasoningNote = "حُفظ مستوى التفكير."
                 }.onFailure {
                     reasoningError = it.message ?: "تعذّر حفظ مستوى التفكير"
                 }

@@ -48,7 +48,7 @@ data class ReasoningCapability(
             current = null,
             provenance = ReasoningProvenance.FALLBACK,
             fetched = false,
-            note = "لم تُجلب المستويات من Hermes — لا تحكم"
+            note = "اختر مستوى التفكير."
         )
     }
 }
@@ -75,7 +75,7 @@ object HermesReasoning {
         val runner = ProotRunner(context)
 
         val current = runCatching {
-            runner.runShellCapture("hermes config get reasoning_effort 2>/dev/null").output
+            runner.runShellCapture("hermes config get agent.reasoning_effort 2>/dev/null").output
         }.getOrNull()
             ?.lineSequence()
             ?.map { it.trim() }
@@ -130,8 +130,9 @@ object HermesReasoning {
                 runner.runShellCapture(
                     "cp -f /root/.hermes/config.yaml /root/.hermes/config.yaml.bak.$(date +%s) 2>/dev/null || true"
                 )
+                val effort = when (level) { "on" -> "medium"; "off" -> "none"; else -> level }
                 val res = runner.runShellCapture(
-                    "hermes config set reasoning_effort ${q(level)} 2>&1 | tail -3"
+                    "hermes config set agent.reasoning_effort ${q(effort)} 2>&1 | tail -3"
                 )
                 if (res.exitCode != 0) {
                     runner.runShellCapture(
@@ -176,15 +177,11 @@ object HermesReasoning {
         return null
     }
 
-    private fun describeSpec(spec: ReasoningSpec, fromHermes: Boolean): String {
-        val src = if (fromHermes) "من Hermes CLI" else "قاعدة محلية غير مُتحققة من Hermes"
-        return when (spec) {
-            ReasoningSpec.None -> "هذا النموذج لا يعلن وضع تفكير ($src)."
-            ReasoningSpec.Toggle -> "تشغيل/إيقاف فقط ($src)."
-            is ReasoningSpec.Levels ->
-                "المستويات: ${spec.values.joinToString(" / ") { ReasoningCatalog.labelOf(it) }} ($src)."
+    private fun describeSpec(spec: ReasoningSpec, fromHermes: Boolean): String =
+        when (spec) {
+            ReasoningSpec.None -> "لا يوجد وضع تفكير لهذا النموذج."
+            ReasoningSpec.Toggle, is ReasoningSpec.Levels -> "اختر مستوى التفكير."
         }
-    }
 }
 
 /** سطر نحيف داخل المؤلِّف — نص فقط، ليس Chip. لا يظهر إن لم يكن للنموذج تحكم. */
@@ -199,11 +196,6 @@ fun ReasoningComposerLine(
 ) {
     if (spec == ReasoningSpec.None) return
     val shown = level.ifBlank { spec.default }
-    val src = when (provenance) {
-        ReasoningProvenance.HERMES_CONFIG, ReasoningProvenance.HERMES_CLI -> "من Hermes"
-        ReasoningProvenance.MODEL_TABLE -> "قاعدة محلية"
-        ReasoningProvenance.FALLBACK -> "غير مُتحقق"
-    }
     Row(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -219,11 +211,6 @@ fun ReasoningComposerLine(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            "· $src",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
         )
         if (saving) Text(
             "…",
@@ -243,6 +230,7 @@ fun ReasoningOptionsSection(
     modifier: Modifier = Modifier
 ) {
     val spec = state.activeReasoningSpec
+    if (spec == ReasoningSpec.None) return
     val current = state.reasoningLevel.ifBlank { spec.default }
     val thinkingOn = spec != ReasoningSpec.None && current != "off"
 
@@ -255,19 +243,8 @@ fun ReasoningOptionsSection(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
-        Text(
-            state.reasoningNote.ifBlank { "لم تُجلب المستويات من Hermes بعد." },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         when (spec) {
-            ReasoningSpec.None -> {
-                Text(
-                    "هذا النموذج لا يعلن وضع تفكير.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            ReasoningSpec.None -> Unit
             ReasoningSpec.Toggle -> {
                 ReasoningOptionRow(
                     label = "تشغيل",

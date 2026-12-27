@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -124,7 +125,7 @@ fun Modifier.hermesBackdrop(): Modifier {
                 listOf(
                     c.background,
                     c.surfaceContainerLow.copy(alpha = 0.85f),
-                    c.background
+                    lerp(c.background, glowB, 0.14f)
                 )
             )
         )
@@ -139,11 +140,11 @@ fun Modifier.hermesBackdrop(): Modifier {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(glowB.copy(alpha = 0.12f), Color.Transparent),
+                listOf(glowB.copy(alpha = 0.26f), Color.Transparent),
                 center = Offset(size.width * 0.92f, size.height),
-                radius = size.width * 0.85f
+                radius = size.width * 1.2f
             ),
-            radius = size.width * 0.85f,
+            radius = size.width * 1.2f,
             center = Offset(size.width * 0.92f, size.height)
         )
     }
@@ -322,13 +323,22 @@ fun QuickAction(
         modifier = modifier.pressScale(interaction).animateContentSize(HermesMotion.standardSpring()),
         shape = RoundedCornerShape(HermesRadius.xl),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 5.dp),
-        border = softBorder(), interactionSource = interaction, onClick = onClick
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp, pressedElevation = 6.dp),
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f)
+                )
+            )
+        ),
+        interactionSource = interaction, onClick = onClick
     ) {
         Column(Modifier.padding(HermesSpacing.lg), verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
             HermesIconTile(icon, null, size = 44.dp, iconSize = 22.dp, active = true, glow = glow)
             Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
