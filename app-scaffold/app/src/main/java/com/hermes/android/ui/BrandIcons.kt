@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
@@ -596,7 +597,29 @@ fun ServiceIcon(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
-        if (png != null) {
+        if (key == "linear") {
+            // مسار Simple Icons لـLinear يُقصّ في PathParser وaapt معاً
+            // (ثبت بالمحاكي مرتين)؛ تُرسم العلامة: دائرة وخطوط قطرية مقصوصة بها.
+            Canvas(Modifier.matchParentSize().padding(size * 0.20f)) {
+                val r = minOf(this.size.width, this.size.height) / 2f
+                val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                drawCircle(Color(0xFF5E6AD2), radius = r, center = c)
+                val circle = Path().apply {
+                    addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r))
+                }
+                clipPath(circle) {
+                    for (i in -1..2) {
+                        val off = i * r * 0.52f
+                        drawLine(
+                            LogoTile,
+                            Offset(c.x - r + off, c.y + r),
+                            Offset(c.x + off, c.y),
+                            strokeWidth = r * 0.20f
+                        )
+                    }
+                }
+            }
+        } else if (png != null) {
             Image(
                 bitmap = png,
                 contentDescription = null,
