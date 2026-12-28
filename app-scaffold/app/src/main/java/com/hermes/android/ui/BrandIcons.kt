@@ -325,7 +325,8 @@ private data class LogoAsset(
 )
 
 private val logoCache = mutableMapOf<String, LogoAsset?>()
-private val servicePathCache = mutableMapOf<String, List<androidx.compose.ui.graphics.Path>>()
+private val servicePathCache =
+    mutableMapOf<String, List<Pair<androidx.compose.ui.graphics.Path, Color?>>>()
 private val servicePngCache = mutableMapOf<String, androidx.compose.ui.graphics.ImageBitmap?>()
 private var logoIndex: Map<String, String>? = null
 
@@ -558,7 +559,10 @@ fun ServiceIcon(
                         if (m.value.contains("evenodd", ignoreCase = true)) {
                             path.fillType = PathFillType.EvenOdd
                         }
-                        path
+                        val fill = svgAttr(m.value, "fill")
+                            ?.removePrefix("#")?.toLongOrNull(16)
+                            ?.let { Color(0xFF000000 or it) }
+                        path to fill
                     }
                 }.toList()
         }.getOrDefault(emptyList()).also { servicePathCache[key] = it }
@@ -601,7 +605,9 @@ fun ServiceIcon(
             Canvas(Modifier.matchParentSize().padding(size * 0.20f)) {
                 val s = minOf(this.size.width / 24f, this.size.height / 24f)
                 withTransform({ scale(s, s, Offset.Zero) }) {
-                    paths.forEach { drawPath(it, serviceIconColors[key] ?: Color(0xFFEDEFF5)) }
+                    paths.forEach { (path, fill) ->
+                        drawPath(path, fill ?: serviceIconColors[key] ?: Color(0xFFEDEFF5))
+                    }
                 }
             }
         } else {

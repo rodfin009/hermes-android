@@ -152,21 +152,29 @@ private fun LinksListScreen(
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
     ) {
         item {
-            Text(
-                "اربط حساباتك أو اختر خدمة لإدارة أذوناتها.",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.onSurfaceVariant
-            )
-            Spacer(Modifier.height(HermesSpacing.md))
+            if (query.isEmpty()) {
+                Text(
+                    "اربط حساباتك أو اختر خدمة لإدارة أذوناتها.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant
+                )
+                Spacer(Modifier.height(HermesSpacing.md))
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 singleLine = true,
                 shape = RoundedCornerShape(999.dp),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    autoCorrectEnabled = false
+                ),
                 placeholder = { Text("ابحث عن خدمة…") },
                 leadingIcon = {
-                    HermesIcon(HermesIcons.Search, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
+                    HermesIcon(
+                        HermesIcons.Search, null, Modifier.size(18.dp),
+                        tint = if (query.isNotEmpty()) c.primary else c.onSurfaceVariant
+                    )
                 },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
@@ -383,11 +391,14 @@ private fun LinkDetailScreen(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(HermesSpacing.screen),
+            .padding(
+                start = HermesSpacing.screen, end = HermesSpacing.screen,
+                top = HermesSpacing.screen, bottom = 40.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                 HermesIcon(HermesIcons.ChevronRight, "رجوع إلى الروابط", Modifier.size(22.dp))
             }
             Text("الروابط", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
@@ -526,10 +537,18 @@ private fun LinkDetailScreen(
                 perms.background
             ) { state.setLinkPermission(spec, "background", it) }
         }
-        Text(
-            "تُحفظ الأذونات وتُكتب للوكيل في ملف أذونات؛ رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً، و«اسأل» تعني أن يطلب موافقتك قبل الإجراء.",
-            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
-        )
+        Surface(
+            shape = RoundedCornerShape(HermesRadius.md),
+            color = c.surfaceContainerHigh,
+            border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "تُحفظ الأذونات وتُكتب للوكيل في ملف أذونات؛ رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً، و«اسأل» تعني أن يطلب موافقتك قبل الإجراء.",
+                Modifier.padding(HermesSpacing.md),
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
+            )
+        }
 
         // إعدادات بحسب موضوع الخدمة
         if (spec.settingsAr.isNotEmpty()) {
@@ -763,7 +782,7 @@ private fun PermissionSegmented(
                     label = "permBg"
                 )
                 val fg by animateColorAsState(
-                    if (isSelected) active else c.onSurfaceVariant,
+                    if (isSelected) active else c.onSurface.copy(alpha = 0.78f),
                     label = "permFg"
                 )
                 Box(
