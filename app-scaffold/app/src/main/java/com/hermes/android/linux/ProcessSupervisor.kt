@@ -84,9 +84,15 @@ object ProcessSupervisor {
             Log.i(TAG, "Rootfs not installed; supervisor idle")
             return
         }
-        installer.refreshScriptsIfChanged()
-        var backoffMs = 2_000L
+        try {
+            installer.refreshScriptsIfChanged()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to refresh scripts", e)
+        }
+        val backoffMs = java.util.concurrent.atomic.AtomicLong(2_000L)
         while (wantRunning) {
+            var healthJob: Job? = null
+            var drain: Job? = null
             try {
                 _state.value = GatewayState.STARTING
                 val bootStart = System.currentTimeMillis()
@@ -94,9 +100,9 @@ object ProcessSupervisor {
                 process = p
                 // RUNNING فقط بعد /health سليم فعلياً (كانت تُعلن فور
                 // بدء العملية قبل جاهزية API). القياس يُسجَّل ويُحفظ.
-                scope.launch {
+                healthJob = scope.launch {
                     if (awaitHealthy(p)) {
-                        backoffMs = 2_000L
+                        backoffMs.set(2_000L)
                         val bootMs = System.currentTimeMillis() - bootStart
                         _lastBootMs.value = bootMs
                         Prefs.setLastGatewayBootMs(context, bootMs)
@@ -107,7 +113,7 @@ object ProcessSupervisor {
                     }
                 }
                 // تصريف المخرجات في خيط جانبي حتى لا يمتلئ الأنبوب.
-                val drain = scope.launch {
+                drain = scope.launch {
                     try {
                         p.inputStream.bufferedReader().forEachLine {
                             Log.i(TAG, it.take(300))
@@ -115,19 +121,23 @@ object ProcessSupervisor {
                     } catch (_: Exception) { }
                 }
                 val code = p.waitFor()
-                drain.cancel()
+                healthJob?.cancel()
+                drain?.cancel()
                 Log.w(TAG, "Supervisor exited ($code)")
                 if (wantRunning) {
                     _state.value = GatewayState.ERROR
                     bridge.notifyTask("Hermes Gateway", "توقف وأعيد تشغيله تلقائياً")
                 }
             } catch (e: Exception) {
+                healthJob?.cancel()
+                drain?.cancel()
                 Log.e(TAG, "Failed to start supervisor", e)
                 _state.value = GatewayState.ERROR
             }
             if (!wantRunning) break
-            delay(backoffMs)
-            backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+            val delayMs = backoffMs.get()
+            delay(delayMs)
+            backoffMs.set((delayMs * 2).coerceAtMost(60_000L))
         }
         if (!wantRunning) _state.value = GatewayState.STOPPED
     }
@@ -143,7 +153,11 @@ object ProcessSupervisor {
                 conn.connectTimeout = 800
                 conn.readTimeout = 800
                 conn.requestMethod = "GET"
+                conn.setRequestProperty("Connection", "close")
                 val code = conn.responseCode
+                try {
+                    (if (code in 200..299) conn.inputStream else conn.errorStream)?.close()
+                } catch (_: Exception) { }
                 conn.disconnect()
                 code in 200..299
             } catch (_: Exception) {

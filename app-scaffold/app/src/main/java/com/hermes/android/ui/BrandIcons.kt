@@ -548,7 +548,19 @@ fun ServiceIcon(
 ) {
     val context = LocalContext.current
     val key = id.lowercase()
-    val paths = remember(key) {
+    val vectorRes = serviceVectorRes(key)
+    // PNG الرسمي أولاً (جهات الاتصال/Outlook)؛ لا تحليل SVG إن وُجد بديل.
+    val png = remember(key) {
+        if (vectorRes != null) null
+        else if (servicePngCache.containsKey(key)) servicePngCache[key]
+        else runCatching {
+            context.assets.open("service-icons/$key.png").use {
+                BitmapFactory.decodeStream(it)?.asImageBitmap()
+            }
+        }.getOrNull().also { servicePngCache[key] = it }
+    }
+    val paths = remember(key, png, vectorRes) {
+        if (png != null || vectorRes != null) return@remember emptyList()
         servicePathCache[key]?.let { return@remember it }
         runCatching {
             val text = context.assets.open("service-icons/$key.svg").bufferedReader().readText()
@@ -559,9 +571,16 @@ fun ServiceIcon(
                         if (m.value.contains("evenodd", ignoreCase = true)) {
                             path.fillType = PathFillType.EvenOdd
                         }
-                        val fill = svgAttr(m.value, "fill")
-                            ?.removePrefix("#")?.toLongOrNull(16)
-                            ?.let { Color(0xFF000000 or it) }
+                        val rawFill = svgAttr(m.value, "fill")?.trim()?.lowercase()
+                        val fill = when {
+                            rawFill == null || rawFill == "none" ||
+                                rawFill == "transparent" -> null
+                            rawFill.startsWith("#") && rawFill.length == 4 ->
+                                rawFill.drop(1).map { "$it$it" }.joinToString("")
+                                    .toLongOrNull(16)?.let { Color(0xFF000000 or it) }
+                            else -> rawFill.removePrefix("#").toLongOrNull(16)
+                                ?.let { Color(0xFF000000 or it) }
+                        }
                         path to fill
                     }
                 }.toList()
@@ -576,16 +595,6 @@ fun ServiceIcon(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
-        // خدمات بلا SVG أصلي في Simple Icons (جهات الاتصال/Outlook): أيقونتها الرسمية PNG.
-        val png = remember(key) {
-            if (servicePngCache.containsKey(key)) servicePngCache[key]
-            else runCatching {
-                context.assets.open("service-icons/$key.png").use {
-                    BitmapFactory.decodeStream(it)?.asImageBitmap()
-                }
-            }.getOrNull().also { servicePngCache[key] = it }
-        }
-        val vectorRes = serviceVectorRes(key)
         if (png != null) {
             Image(
                 bitmap = png,

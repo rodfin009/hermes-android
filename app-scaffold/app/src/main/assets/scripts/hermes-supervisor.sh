@@ -21,13 +21,27 @@ watchdog=""
 
 kill_child() {
   [ -z "$child" ] && return
-  kill -TERM "$child" 2>/dev/null
+  # Signal the whole process group (setsid below) so forked Python/MCP
+  # children cannot keep port 8642 bound after stop.
+  kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     kill -0 "$child" 2>/dev/null || break
     sleep 0.2
   done
-  kill -KILL "$child" 2>/dev/null
+  kill -KILL -- "-$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null
   child=""
+}
+
+# Real HTTP /health (zero-fork via bash /dev/tcp): a wedged Python
+# event loop still accepts TCP, so connect-only checks miss hangs.
+check_health() {
+  (
+    exec 3<>/dev/tcp/127.0.0.1/8642 || exit 1
+    printf 'GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' >&3 || exit 1
+    IFS= read -t 2 -r status <&3 || exit 1
+    exec 3>&-
+    [[ "$status" == *" 200 "* || "$status" == *" 204 "* ]]
+  ) 2>/dev/null
 }
 
 stop() {
@@ -41,7 +55,11 @@ trap stop TERM INT
 backoff=5
 while true; do
   echo "[$(date -Is)] starting: hermes gateway run"
-  hermes gateway run &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid hermes gateway run &
+  else
+    hermes gateway run &
+  fi
   child=$!
   started=$SECONDS
 
@@ -55,7 +73,7 @@ while true; do
     while kill -0 "$child" 2>/dev/null; do
       sleep 5
       t=$((t + 5))
-      if (exec 3<>/dev/tcp/127.0.0.1/8642) 2>/dev/null; then
+      if check_health; then
         if [ "$announced" != 1 ]; then
           echo "[$(date -Is)] API server healthy on 127.0.0.1:8642"
           announced=1
@@ -65,9 +83,9 @@ while true; do
         fails=$((fails + 1))
         if [ "$fails" -ge 6 ]; then
           echo "[$(date -Is)] watchdog: /health failed 6x, restarting gateway"
-          kill -TERM "$child" 2>/dev/null
+          kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null
           sleep 2
-          kill -KILL "$child" 2>/dev/null
+          kill -KILL -- "-$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null
           break
         fi
       elif [ "$t" -ge 120 ] && [ "$announced" = 0 ]; then

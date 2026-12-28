@@ -117,27 +117,46 @@ class HermesData(private val context: Context) {
         }
     }
 
-    // ذاكرة mtime لملفي .env/config (كانت تُقرأ لكل منصة على حدة).
-    @Volatile private var envLinesCache: Pair<Long, List<String>>? = null
+    // ذاكرة mtime+size لملفي .env/config (كانت تُقرأ لكل منصة على حدة).
+    private fun stamp(f: File) = f.lastModified() to f.length()
+
+    @Volatile private var envLinesCache: Pair<Pair<Long, Long>, List<String>>? = null
     private fun envLines(): List<String> {
         val env = File(hermesDir, ".env")
-        if (!env.exists()) return emptyList()
-        val m = env.lastModified()
-        envLinesCache?.takeIf { it.first == m }?.let { return it.second }
+        if (!env.exists()) { envLinesCache = null; return emptyList() }
+        val st = stamp(env)
+        envLinesCache?.takeIf { it.first == st }?.let { return it.second }
         val lines = try { env.readLines() } catch (_: Exception) { emptyList() }
-        envLinesCache = m to lines
+        envLinesCache = st to lines
         return lines
     }
 
-    @Volatile private var configTextCache: Pair<Long, String>? = null
+    @Volatile private var configTextCache: Pair<Pair<Long, Long>, String>? = null
     private fun configText(): String {
         val f = File(hermesDir, "config.yaml")
-        if (!f.exists()) return ""
-        val m = f.lastModified()
-        configTextCache?.takeIf { it.first == m }?.let { return it.second }
+        if (!f.exists()) { configTextCache = null; return "" }
+        val st = stamp(f)
+        configTextCache?.takeIf { it.first == st }?.let { return it.second }
         val t = try { f.readText() } catch (_: Exception) { "" }
-        configTextCache = m to t
+        configTextCache = st to t
         return t
+    }
+
+    /** تحليل سطر .env واحد بدلالة واحدة لكل القرّاء. */
+    private fun parseEnvLine(line: String): Pair<String, String>? {
+        val s = line.trim()
+        if (s.isEmpty() || s.startsWith("#") || '=' !in s) return null
+        val k = s.substringBefore('=').trim().removePrefix("export ").trim()
+        var v = s.substringAfter('=').trim()
+        if (v.length >= 2 &&
+            ((v.startsWith("\"") && v.endsWith("\"")) ||
+                (v.startsWith("'") && v.endsWith("'")))
+        ) {
+            v = v.substring(1, v.length - 1)
+        } else {
+            v = v.substringBefore(" #").trim()
+        }
+        return k to v
     }
 
     // ---- بوابات المراسلة ----
@@ -154,9 +173,7 @@ class HermesData(private val context: Context) {
             "Signal" to "SIGNAL_"
         )
         val key = envKeys[platform] ?: return false
-        val envOk = envLines().any { line ->
-            val k = line.substringBefore('=', "").trim()
-            val v = line.substringAfter('=', "").trim()
+        val envOk = envLines().mapNotNull(::parseEnvLine).any { (k, v) ->
             k.startsWith(key) && !k.endsWith("_ENABLED") &&
                 v.isNotEmpty() && !v.equals("false", true) && !v.equals("0", true)
         }
@@ -177,22 +194,44 @@ class HermesData(private val context: Context) {
 
     /** يقرأ قيم الإقلاع من config.yaml؛ null لكل قيمة غائبة/غير مقروءة. */
     fun readConfigValues(): ConfigValues {
-        val file = File(hermesDir, "config.yaml")
-        if (!file.exists()) return ConfigValues(null, null, null)
+        val text = configText()
+        if (text.isEmpty()) return ConfigValues(null, null, null)
         var section = ""
+        var keyIndent = -1
         var disabled: Set<String>? = null
         var maxChildren: Int? = null
         var effort: String? = null
         var inDisabledList = false
         val collected = mutableSetOf<String>()
+
+        fun stripComment(raw: String): String {
+            var inSingle = false
+            var inDouble = false
+            for (i in raw.indices) {
+                when (raw[i]) {
+                    '\'' -> if (!inDouble) inSingle = !inSingle
+                    '"' -> if (!inSingle) inDouble = !inDouble
+                    '#' -> if (!inSingle && !inDouble &&
+                        (i == 0 || raw[i - 1].isWhitespace())
+                    ) {
+                        return raw.substring(0, i).trim()
+                    }
+                }
+            }
+            return raw.trim()
+        }
+
         try {
-            for (raw in file.readLines()) {
-                if (raw.isBlank() || raw.trimStart().startsWith("#")) continue
-                val indent = raw.length - raw.trimStart().length
-                val line = raw.trim()
+            for (raw in text.lineSequence()) {
+                val trimmedStart = raw.trimStart()
+                if (trimmedStart.isEmpty() || trimmedStart.startsWith("#")) continue
+                val indent = raw.length - trimmedStart.length
+                val line = trimmedStart
                 if (inDisabledList) {
                     if (line.startsWith("- ")) {
-                        collected.add(line.removePrefix("- ").trim().trim('"', '\''))
+                        val item = stripComment(line.removePrefix("- "))
+                            .trim('"', '\'')
+                        if (item.isNotEmpty()) collected.add(item)
                         continue
                     }
                     inDisabledList = false
@@ -200,26 +239,30 @@ class HermesData(private val context: Context) {
                 }
                 if (indent == 0) {
                     section = line.substringBefore(':').trim()
+                    keyIndent = -1
                     continue
                 }
+                if (keyIndent < 0) keyIndent = indent
+                if (indent != keyIndent) continue
                 val key = line.substringBefore(':').trim()
-                val value = line.substringAfter(':', "").trim()
+                val value = stripComment(line.substringAfter(':', ""))
                 when {
-                    section == "agent" && key == "disabled_toolsets" -> {
-                        if (value.startsWith("[")) {
-                            disabled = value.trim('[', ']')
-                                .split(',').map { it.trim().trim('"', '\'') }
-                                .filter { it.isNotEmpty() }.toSet()
-                        } else if (value.isEmpty()) {
+                    section == "agent" && key == "disabled_toolsets" -> when {
+                        value.startsWith("[") -> disabled = value.trim('[', ']')
+                            .split(',').map { it.trim().trim('"', '\'') }
+                            .filter { it.isNotEmpty() }.toSet()
+                        value.isEmpty() -> {
+                            collected.clear()
                             inDisabledList = true
                         }
+                        value.equals("null", true) || value == "~" -> disabled = null
                     }
                     section == "agent" && key == "reasoning_effort" ->
-                        effort = value.substringBefore(" #").trim().trim('"', '\'').takeIf {
+                        effort = value.trim('"', '\'').takeIf {
                             it.isNotEmpty() && !it.equals("null", true) && it != "~"
                         }
                     section == "delegation" && key == "max_concurrent_children" ->
-                        maxChildren = value.filter { it.isDigit() }.toIntOrNull()
+                        maxChildren = value.trim('"', '\'').toIntOrNull()
                 }
             }
             if (inDisabledList) disabled = collected.toSet()
@@ -233,25 +276,9 @@ class HermesData(private val context: Context) {
     fun readEnvValues(keys: Collection<String>): Map<String, String> {
         val wanted = keys.toSet()
         val values = mutableMapOf<String, String>()
-        val env = File(hermesDir, ".env")
-        if (!env.exists()) return values
-        try {
-            env.forEachLine { line ->
-                val s = line.trim()
-                if (s.isEmpty() || s.startsWith("#") || '=' !in s) return@forEachLine
-                val k = s.substringBefore('=').trim().removePrefix("export ").trim()
-                if (k in wanted) {
-                    var v = s.substringAfter('=').trim()
-                    if (v.length >= 2 &&
-                        ((v.startsWith("\"") && v.endsWith("\"")) ||
-                            (v.startsWith("'") && v.endsWith("'")))
-                    ) {
-                        v = v.substring(1, v.length - 1)
-                    }
-                    values[k] = v
-                }
-            }
-        } catch (_: Exception) { }
+        envLines().mapNotNull(::parseEnvLine).forEach { (k, v) ->
+            if (k in wanted) values[k] = v
+        }
         return values
     }
 
@@ -262,16 +289,19 @@ class HermesData(private val context: Context) {
      */
     fun mcpRuntimeReady(kind: String): Triple<Boolean, String, Boolean> {
         val rootfs = File(context.filesDir, "ubuntu-rootfs")
+        fun existsOrSymlink(f: File): Boolean = f.exists() || runCatching {
+            java.nio.file.Files.isSymbolicLink(f.toPath())
+        }.getOrDefault(false)
         if (kind == "github_release") {
             val bin = File(rootfs, "usr/local/bin/github-mcp-server")
-            val ok = bin.isFile && bin.canExecute()
+            val ok = existsOrSymlink(bin) && (bin.canExecute() || bin.length() > 0L)
             return Triple(ok, if (ok) "جاهز" else "غير مثبّت بعد", false)
         }
         val dirs = listOf("usr/local/bin", "usr/bin", "root/.local/bin", "root/.nvm/versions/node")
         fun exists(name: String): Boolean = dirs.any { d ->
             val dir = File(rootfs, d)
-            File(dir, name).exists() ||
-                (dir.listFiles()?.any { File(it, "bin/$name").exists() } == true)
+            existsOrSymlink(File(dir, name)) ||
+                (dir.listFiles()?.any { existsOrSymlink(File(it, "bin/$name")) } == true)
         }
         if (!exists("npx") || !exists("node")) {
             return Triple(false, "بيئة Node.js غير مثبّتة داخل التطبيق", false)

@@ -74,11 +74,14 @@ import com.hermes.android.oauth.OAuthUiState
 fun LinksScreen(state: HermesUiState) {
     var oauthSpec by remember { mutableStateOf<LinkServiceSpec?>(null) }
     var pendingDisconnect by remember { mutableStateOf<LinkServiceSpec?>(null) }
-    var selectedId by remember { mutableStateOf<String?>(null) }
+    var selectedId by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
     LaunchedEffect(Unit) { state.loadLinksStatus() }
 
     val selected = selectedId?.let { HermesLinksCatalog.byId(it) }
     if (selected != null) {
+        androidx.activity.compose.BackHandler { selectedId = null }
         LinkDetailScreen(
             state = state,
             spec = selected,
@@ -132,7 +135,8 @@ private fun LinksListScreen(
     var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
     val all = HermesLinksCatalog.all.filter {
-        q.isEmpty() || it.displayName.lowercase().contains(q) || it.descriptionAr.contains(query.trim())
+        q.isEmpty() || it.displayName.lowercase().contains(q) ||
+            it.descriptionAr.lowercase().contains(q)
     }
     val connected = all.filter { linkStateOf(state, it).status == LinkStatus.CONNECTED }
     val available = all.filter {
@@ -380,7 +384,8 @@ private fun LinkDetailScreen(
     val link = linkStateOf(state, spec)
     val connected = link.status == LinkStatus.CONNECTED
     val busy = state.linksBusyId == spec.id || link.status == LinkStatus.CHECKING ||
-        link.mcpInstallStatus == McpInstallStatus.INSTALLING
+        link.mcpInstallStatus == McpInstallStatus.INSTALLING ||
+        link.mcpInstallStatus == McpInstallStatus.CHECKING
     val accounts = buildList {
         addAll(state.linkAccounts[spec.id].orEmpty())
         if (link.account.isNotBlank() && link.account !in this) add(link.account)
@@ -397,10 +402,13 @@ private fun LinkDetailScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.md)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                HermesIcon(HermesIcons.ChevronRight, "رجوع إلى الروابط", Modifier.size(22.dp))
-            }
+        Row(
+            Modifier.heightIn(min = 48.dp).clickable { onBack() }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            HermesIcon(HermesIcons.ChevronRight, "رجوع إلى الروابط", Modifier.size(22.dp))
             Text("الروابط", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
 
@@ -550,21 +558,16 @@ private fun LinkDetailScreen(
             )
         }
 
-        // إعدادات بحسب موضوع الخدمة
-        if (spec.settingsAr.isNotEmpty()) {
+        // إعدادات بحسب موضوع الخدمة + النطاقات + حالة الأداة
+        if (spec.settingsAr.isNotEmpty() || spec.scopes.isNotEmpty() || spec.mcp != null) {
             SectionTitle("إعدادات ${spec.displayName}")
             GroupCard {
                 spec.settingsAr.forEachIndexed { index, item ->
                     if (index > 0) Hairline()
-                    var value by remember(spec.id, item) {
-                        mutableStateOf(state.linkSettings[spec.id]?.get(item) ?: "")
-                    }
+                    val value = state.linkSettings[spec.id]?.get(item) ?: ""
                     OutlinedTextField(
                         value = value,
-                        onValueChange = {
-                            value = it
-                            state.setLinkSetting(spec, item, it)
-                        },
+                        onValueChange = { state.setLinkSetting(spec, item, it) },
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         singleLine = true,
@@ -580,7 +583,7 @@ private fun LinkDetailScreen(
                     )
                 }
                 if (spec.scopes.isNotEmpty()) {
-                    Hairline()
+                    if (spec.settingsAr.isNotEmpty()) Hairline()
                     Column(
                         Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -596,7 +599,7 @@ private fun LinkDetailScreen(
                     }
                 }
                 if (spec.mcp != null) {
-                    Hairline()
+                    if (spec.settingsAr.isNotEmpty() || spec.scopes.isNotEmpty()) Hairline()
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 52.dp)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
