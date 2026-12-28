@@ -4,7 +4,13 @@ on:
     inputs:
       before_sha:
         description: "Commit sha of BEFORE code"
-        required: true
+        required: false
+        default: "3f32e3fac58f2c51381fda571774de6bf4e2f9ef"
+  push:
+    branches: [screenshots-round2]
+    paths:
+      - ".github/workflows/boot-measure.yml"
+      - "boot-measure.sh"
 permissions:
   contents: read
 concurrency:
@@ -39,7 +45,7 @@ jobs:
           -PhermesVersionName=1.0.111
       - name: Build BEFORE APK (x86_64) from before_sha
         run: |
-          git worktree add /tmp/before ${{ inputs.before_sha }}
+          git worktree add /tmp/before ${{ inputs.before_sha || '3f32e3fac58f2c51381fda571774de6bf4e2f9ef' }}
           cd /tmp/before/app-scaffold
           gradle assembleDebug --stacktrace -PhermesAbi=x86_64 -PhermesVersionCode=210 -PhermesVersionName=1.0.110
       - name: Stage APKs
