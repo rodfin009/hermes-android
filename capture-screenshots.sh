@@ -154,13 +154,13 @@ verify_shots() {
 }
 
 PART1_SHOTS=(
-  01-chat 02-keyboard 03-model-sheet 10-plus-options 04-drawer
+  01-chat 02-keyboard 03-model-sheet 10-plus-options 10b-thinking-page 23-attachment-preview 04-drawer
   05-tasks 06-skills 07-preview 08-providers 09-settings
   11-seeded-thinking 12-model-sheet-filled 13-light-chat 14-seeded-streaming
 )
 PART2_SHOTS=(
   15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
-  19-drawer-links 19-links 20-long-bottom 21-long-scrolled-up 22-long-back-down
+  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 20-long-bottom 21-long-scrolled-up 22-long-back-down
 )
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
@@ -205,13 +205,39 @@ back
 tap "خيارات المحادثة" desc
 sleep 2
 shot 10-plus-options
+tap "التفكير" exact
+sleep 2
+shot 10b-thinking-page
 back
+sleep 1
+back
+sleep 1
+tap "خيارات المحادثة" desc
+sleep 2
+tap "معاينة" exact || tap "معاينة" contains
+sleep 3
+shot 07-preview
+grep -q "localhost" shots/07-preview.xml || fail "07-preview did not open preview screen"
+back
+sleep 1
+
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --ez seedDebugAttachments true
+sleep 8
+dismiss_anr
+ensure_app
+shot 23-attachment-preview
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+dismiss_anr
+ensure_app
 
 tap "القائمة الجانبية" desc
 sleep 2
 shot 04-drawer
 
-for pair in "المهام:05-tasks" "المهارات:06-skills" "المعاينة:07-preview" "المزوّدون والنماذج:08-providers" "الإعدادات:09-settings"; do
+for pair in "المهام:05-tasks" "المهارات:06-skills" "المزوّدون والنماذج:08-providers" "الإعدادات:09-settings"; do
   label="${pair%%:*}"; file="${pair##*:}"
   tap "القائمة الجانبية" desc || true
   if ! tap "$label" exact; then
@@ -302,11 +328,16 @@ echo "SEEDED STREAMING VERIFIED"
 fi
 
 if [ "$PART" = "1" ]; then
-  assert_xml_grep 10-plus-options.xml "تفعيل التفكير"
+  assert_xml_grep 10-plus-options.xml "كاميرا"
+  assert_xml_grep 10-plus-options.xml "رفع ملف"
+  assert_xml_grep 10-plus-options.xml "رفع صورة"
+  assert_xml_grep 10-plus-options.xml "معاينة"
   assert_xml_grep 10-plus-options.xml "التفكير"
-  if ! grep -qE "مفعّل|متوقف" shots/10-plus-options.xml; then
-    fail "10-plus-options missing visible thinking toggle state"
+  if grep -qE "المهارات والذاكرة|حالة النظام|محادثة جديدة" shots/10-plus-options.xml; then
+    fail "10-plus-options still contains deleted rows"
   fi
+  assert_xml_grep 10b-thinking-page.xml "تفعيل التفكير"
+  assert_xml_grep 23-attachment-preview.xml "تقرير-المشروع.pdf"
   assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
   assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
   assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
@@ -438,10 +469,36 @@ fi
 sleep 2
 shot 19-links
 LINKS_OK=1
-for needle in "الخدمات المرتبطة" "GitHub" "demo-user" "غير متصل" "الأدوات جاهزة" "الأدوات متوقفة"; do
+for needle in "ابحث عن خدمة" "متصلة" "GitHub" "Gmail" "demo-user" "عرض" "التوصيل" "متاحة للربط"; do
   grep -q "$needle" shots/19-links.xml || { fail "MISSING LINKS TEXT in 19: $needle"; LINKS_OK=0; }
 done
 grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
+# صفحة خدمة متصلة: الحسابات والأذونات وإلغاء الربط
+tap "GitHub" exact || tap "GitHub" contains
+sleep 2
+shot 19b-link-detail
+for needle in "الحسابات" "demo-user" "إضافة حساب جديد" "الأذونات" "القراءة" "الكتابة" "إجراءات الخلفية" "سماح" "اسأل" "رفض"; do
+  grep -q "$needle" shots/19b-link-detail.xml || { fail "MISSING LINK DETAIL TEXT in 19b: $needle"; LINKS_OK=0; }
+done
+adb shell input swipe 540 1800 540 600 400; sleep 1
+adb shell input swipe 540 1800 540 600 400; sleep 2
+shot 19d-link-detail-bottom
+for needle in "إعدادات GitHub" "المستودعات المسموحة" "نطاقات التفويض" "أداة الوكيل" "إلغاء الربط"; do
+  grep -q "$needle" shots/19d-link-detail-bottom.xml || { fail "MISSING LINK DETAIL BOTTOM TEXT in 19d: $needle"; LINKS_OK=0; }
+done
+adb shell input swipe 540 600 540 1800 400; sleep 1
+adb shell input swipe 540 600 540 1800 400; sleep 1
+# بحث يصفّي القائمة
+tap "رجوع إلى الروابط" desc || true
+sleep 1
+tap "ابحث عن خدمة" contains || true
+sleep 1
+adb shell input text "Outlook"
+sleep 2
+shot 19c-links-search
+grep -q "Outlook" shots/19c-links-search.xml || { fail "SEARCH DID NOT SHOW Outlook in 19c"; LINKS_OK=0; }
+if grep -q "GitHub" shots/19c-links-search.xml; then fail "SEARCH DID NOT FILTER GitHub in 19c"; LINKS_OK=0; fi
+adb shell input keyevent 111; sleep 1
 if [ "$LINKS_OK" != "1" ]; then
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
@@ -458,7 +515,8 @@ adb shell input keyevent 111; sleep 2
 shot 20-long-bottom
 for i in 1 2 3; do adb shell input swipe 540 700 540 1800 350; sleep 1; done
 shot 21-long-scrolled-up
-for i in 1 2 3; do adb shell input swipe 540 1800 540 700 350; sleep 1; done
+for i in 1 2 3 4 5; do adb shell input swipe 540 1800 540 700 350; sleep 1; done
+if tap "النزول إلى آخر رسالة" desc; then sleep 2; fi
 sleep 2
 shot 22-long-back-down
 LONG_OK=1
@@ -472,17 +530,52 @@ if ! grep -q "طي التفكير والخطوات" shots/22-long-back-down.xml;
   fail "thinking panel collapsed after scroll up/down (22)"
   LONG_OK=0
 fi
+if grep -q "النزول إلى آخر رسالة" shots/22-long-back-down.xml; then
+  fail "scroll-to-bottom FAB still visible at bottom in 22-long-back-down.xml"
+  LONG_OK=0
+fi
+if ! python3 - <<'PY'
+import re, sys
+import xml.etree.ElementTree as ET
+
+def parse_bounds(node):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    return tuple(map(int, m.groups())) if m else None
+
+root = ET.parse("shots/22-long-back-down.xml").getroot()
+tail_y2 = None
+composer_y1 = None
+for n in root.iter("node"):
+    text = n.get("text", "") or ""
+    desc = n.get("content-desc", "") or ""
+    b = parse_bounds(n)
+    if not b:
+        continue
+    if "ذيل المحادثة الطويلة" in text:
+        tail_y2 = b[3] if tail_y2 is None else max(tail_y2, b[3])
+    if "رسالة إلى Hermes" in desc or "خيارات المحادثة" in desc:
+        composer_y1 = b[1] if composer_y1 is None else min(composer_y1, b[1])
+if tail_y2 is None or composer_y1 is None:
+    print(f"MISSING BOUNDS tail_y2={tail_y2} composer_y1={composer_y1}")
+    sys.exit(1)
+if tail_y2 > composer_y1:
+    print(f"TAIL CLIPPED BEHIND COMPOSER tail_y2={tail_y2} > composer_y1={composer_y1}")
+    sys.exit(1)
+print(f"TAIL CLEAR OF COMPOSER tail_y2={tail_y2} <= composer_y1={composer_y1}")
+PY
+then
+  fail "tail text clipped behind composer in 22-long-back-down.xml"
+  LONG_OK=0
+fi
 if [ "$LONG_OK" != "1" ]; then
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
 fi
-echo "SEEDED LONG CONVERSATION SCROLL VERIFIED (open thinking preserved)"
+echo "SEEDED LONG CONVERSATION SCROLL VERIFIED (open thinking preserved, tail visible, FAB absent)"
 
 if [ "$PART" != "2" ]; then
-assert_xml_grep 10-plus-options.xml "تفعيل التفكير"
-if ! grep -qE "مفعّل|متوقف" shots/10-plus-options.xml; then
-  fail "10-plus-options missing visible thinking toggle state"
-fi
+assert_xml_grep 10-plus-options.xml "كاميرا"
+assert_xml_grep 10b-thinking-page.xml "تفعيل التفكير"
 assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
 assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
 assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"

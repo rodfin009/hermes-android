@@ -3,7 +3,12 @@ package com.hermes.android.ui
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -27,6 +32,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hermes.android.linux.ProotRunner
 import kotlinx.coroutines.Dispatchers
@@ -73,20 +79,27 @@ object HermesReasoning {
     suspend fun capability(
         context: Context,
         providerId: String,
-        model: String
+        model: String,
+        fetchCli: Boolean = true
     ): ReasoningCapability = withContext(Dispatchers.IO) {
         if (model.isBlank()) {
             return@withContext ReasoningCapability.unknown(providerId, model)
         }
         val runner = ProotRunner(context)
-        val current = runCatching {
-            runner.runShellCapture("hermes config get agent.reasoning_effort 2>/dev/null").output
-        }.getOrNull()
-            ?.lineSequence()
-            ?.map { it.trim() }
-            ?.firstOrNull { it.isNotBlank() && !it.equals("null", true) }
+        // القيمة الحالية من config.yaml مباشرة (بلا عملية Hermes كاملة).
+        val current = com.hermes.android.data.HermesData(context)
+            .readConfigValues().reasoningEffort
+            ?: if (fetchCli) runCatching {
+                runner.runShellCapture("hermes config get agent.reasoning_effort 2>/dev/null").output
+            }.getOrNull()
+                ?.lineSequence()
+                ?.map { it.trim() }
+                ?.firstOrNull { it.isNotBlank() && !it.equals("null", true) }
+            else null
 
-        val commands = listOf(
+        // عند الإقلاع (fetchCli=false): جدول النماذج المحلي فوراً،
+        // وجلب CLI مؤجل حتى صحة Gateway فلا ينافس إقلاعه.
+        val commands = if (!fetchCli) emptyList() else listOf(
             "hermes model info ${q(providerId)} ${q(model)} --json 2>/dev/null",
             "hermes models --provider ${q(providerId)} --json 2>/dev/null | grep -F ${q(model)} | head -1"
         )
@@ -229,7 +242,8 @@ fun ReasoningComposerLine(
 @Composable
 fun ReasoningOptionsSection(
     state: HermesUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showContainer: Boolean = true
 ) {
     val spec = state.activeReasoningSpec
     val raw = state.reasoningLevel.ifBlank { spec.default }
@@ -242,15 +256,13 @@ fun ReasoningOptionsSection(
         else -> levelValues.firstOrNull().orEmpty()
     }
     val c = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(HermesRadius.md),
-        color = c.surfaceContainer,
-        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.60f)),
-        modifier = modifier.fillMaxWidth()
-    ) {
+    val content: @Composable () -> Unit = {
         Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.padding(
+                horizontal = if (showContainer) 12.dp else 4.dp,
+                vertical = if (showContainer) 10.dp else 4.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -272,7 +284,7 @@ fun ReasoningOptionsSection(
                         when {
                             !thinkingOn -> "متوقف"
                             levelValues.isNotEmpty() -> "المستوى: ${ReasoningCatalog.labelOf(effectiveLevel)}"
-                            spec == ReasoningSpec.None -> "تفضيل محفوظ — يُطبَّق عند دعم النموذج"
+                            spec == ReasoningSpec.None -> "مفعّل — يُطبَّق عند دعم النموذج"
                             else -> "مفعّل"
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -290,10 +302,9 @@ fun ReasoningOptionsSection(
                 Switch(
                     checked = thinkingOn,
                     onCheckedChange = { on -> state.setThinkingEnabled(on) },
-                    enabled = !state.reasoningSaving,
                     colors = SwitchDefaults.colors(
                         checkedTrackColor = c.primary,
-                        checkedThumbColor = c.onPrimary,
+                        checkedThumbColor = Color.White,
                         checkedBorderColor = Color.Transparent,
                         uncheckedTrackColor = c.surfaceContainerHighest,
                         uncheckedThumbColor = c.onSurfaceVariant,
@@ -311,7 +322,6 @@ fun ReasoningOptionsSection(
                         val selected = level == effectiveLevel
                         Surface(
                             onClick = { state.setReasoning(level) },
-                            enabled = !state.reasoningSaving,
                             shape = RoundedCornerShape(999.dp),
                             color = if (selected) c.primary.copy(alpha = 0.14f) else Color.Transparent,
                             border = BorderStroke(
@@ -343,12 +353,33 @@ fun ReasoningOptionsSection(
                     }
                 }
             }
-            if (spec == ReasoningSpec.None) {
-                Text(
-                    "لا مستويات معلنة لهذا النموذج بعد — تُجلب تلقائياً عند توفرها.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant
-                )
+            if (levelValues.isEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        Modifier.size(64.dp).background(c.surfaceContainerHigh, RoundedCornerShape(20.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HermesIcon(HermesIcons.Thinking, null, modifier = Modifier.size(28.dp), tint = c.primary)
+                    }
+                    Text(
+                        "لا توجد مستويات تفكير",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        "هذا النموذج لا يتيح تعديل مستوى التفكير بعد — تُجلب المستويات تلقائياً عند توفرها، ويمكنك تشغيل التفكير أو إيقافه فقط.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 280.dp)
+                    )
+                }
             }
             state.reasoningError?.let {
                 Text(
@@ -358,5 +389,15 @@ fun ReasoningOptionsSection(
                 )
             }
         }
+    }
+    if (showContainer) {
+        Surface(
+            shape = RoundedCornerShape(HermesRadius.md),
+            color = c.surfaceContainer,
+            border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.60f)),
+            modifier = modifier.fillMaxWidth()
+        ) { content() }
+    } else {
+        content()
     }
 }

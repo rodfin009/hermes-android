@@ -21,12 +21,18 @@ class ProotRunner(private val context: Context) {
     private val loaderBin: File get() = File(nativeDir, "libproot-loader.so")
     private val prootTmp: File get() = File(context.cacheDir, "proot-tmp")
 
-    /** ينشئ مجلدات الـbind قبل أي تشغيل حتى لا يفشل PRoot. */
+    /** ينشئ مجلدات الـbind قبل أي تشغيل حتى لا يفشل PRoot (مرة لكل عملية). */
     fun ensureDirs() {
+        if (dirsReady) return
         File(context.filesDir, "projects").mkdirs()
         File(context.cacheDir, "tmp").mkdirs()
         prootTmp.mkdirs()
         rootfsDir.mkdirs()
+        dirsReady = true
+    }
+
+    private companion object {
+        @Volatile var dirsReady = false
     }
 
     private fun bindArgs(): List<String> = listOf(
@@ -77,8 +83,11 @@ class ProotRunner(private val context: Context) {
         return pb.start()
     }
 
+    // bash -c لا -lc: البيئة (PATH/HOME) مضبوطة صراحة في exec، وقراءة
+    // ملفات login profile في كل أمر كانت كلفة إقلاع زائدة. الطرفية
+    // التفاعلية تطلب login shell بنفسها داخل أمرها.
     fun execShell(script: String, env: Map<String, String> = emptyMap()): Process =
-        exec(listOf("/bin/bash", "-lc", script), env)
+        exec(listOf("/bin/bash", "-c", script), env)
 
     /** يشغّل سكربتاً مثبّتاً في /usr/local/bin داخل Ubuntu. */
     fun execScript(name: String, vararg args: String): Process =
@@ -105,5 +114,5 @@ class ProotRunner(private val context: Context) {
     }
 
     fun runShellCapture(script: String): Result =
-        runCapture(listOf("/bin/bash", "-lc", script))
+        runCapture(listOf("/bin/bash", "-c", script))
 }

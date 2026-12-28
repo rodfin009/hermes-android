@@ -10,7 +10,14 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.os.SystemClock
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.provider.OpenableColumns
 import android.provider.Settings
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -32,6 +39,10 @@ import com.hermes.android.net.ChatActivity
 import com.hermes.android.net.CrashReporter
 import com.hermes.android.net.HermesApiClient
 import com.hermes.android.net.UpdateManager
+import com.hermes.android.oauth.HermesOAuthServices
+import com.hermes.android.oauth.OAuthEngine
+import com.hermes.android.oauth.OAuthFlowType
+import com.hermes.android.oauth.OAuthUiState
 import com.hermes.android.service.HermesForegroundService
 import java.io.File
 import kotlin.math.roundToInt
@@ -48,6 +59,16 @@ enum class RunState(val label: String) {
     STOPPED("متوقف"), STARTING("يقلع…"), RUNNING("يعمل"), ERROR("خطأ"), NOT_INSTALLED("غير مثبّت")
 }
 
+data class PendingAttachment(
+    val id: String,
+    val uri: Uri,
+    val name: String,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val isImage: Boolean,
+    val thumbnail: ImageBitmap? = null
+)
+
 data class ChatMessage(
     val id: Long,
     val fromUser: Boolean,
@@ -57,7 +78,8 @@ data class ChatMessage(
     val done: Boolean = true,
     val isError: Boolean = false,
     val stopped: Boolean = false,
-    val at: Long = System.currentTimeMillis()
+    val at: Long = System.currentTimeMillis(),
+    val imageDataUris: List<String> = emptyList()
 )
 
 data class CronTask(
@@ -225,7 +247,18 @@ data class LinkServiceSpec(
     val scopes: List<String> = emptyList(),
     val mcp: LinkMcpTemplate? = null,
     val noteAr: String = "",
-    val available: Boolean = true
+    val available: Boolean = true,
+    /** إعدادات خاصة بموضوع الخدمة تظهر في صفحتها. */
+    val settingsAr: List<String> = emptyList()
+)
+
+/** إذن واحد لكل نوع إجراء، مثل Muse: سماح/اسأل/رفض. */
+enum class LinkPermission { ALLOW, ASK, DENY }
+
+data class LinkPermissions(
+    val read: LinkPermission = LinkPermission.ALLOW,
+    val write: LinkPermission = LinkPermission.ASK,
+    val background: LinkPermission = LinkPermission.ASK
 )
 
 data class LinkConnectionState(
@@ -240,91 +273,135 @@ data class LinkConnectionState(
 object HermesLinksCatalog {
     val all: List<LinkServiceSpec> = listOf(
         LinkServiceSpec(
-            id = "github",
-            displayName = "GitHub",
+            id = "github", displayName = "GitHub",
             descriptionAr = "المستودعات والقضايا وطلبات السحب",
-            envKey = "GITHUB_PERSONAL_ACCESS_TOKEN",
-            tokenLabelAr = "رمز الوصول الشخصي",
-            placeholder = "ghp_… أو github_pat_…",
+            envKey = "GITHUB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("repo", "read:org"),
             mcp = LinkMcpTemplate(
-                serverName = "github",
-                command = "/usr/local/bin/github-mcp-server",
+                serverName = "github", command = "/usr/local/bin/github-mcp-server",
                 args = listOf("stdio"),
                 env = mapOf("GITHUB_PERSONAL_ACCESS_TOKEN" to "\${GITHUB_PERSONAL_ACCESS_TOKEN}"),
                 installKind = "github_release"
             ),
-            noteAr = "تُثبَّت أداة الربط تلقائياً داخل التطبيق عند توصيل الحساب."
+            noteAr = "تُثبَّت أداة الربط تلقائياً داخل التطبيق عند توصيل الحساب.",
+            settingsAr = listOf("المستودعات المسموحة", "إنشاء قضايا وطلبات سحب", "مراجعة الكود")
         ),
         LinkServiceSpec(
-            id = "gitlab",
-            displayName = "GitLab",
+            id = "gmail", displayName = "Gmail",
+            descriptionAr = "قراءة البريد والبحث فيه وإرساله",
+            envKey = "GOOGLE_GMAIL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("gmail.readonly", "gmail.send"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("التصنيفات المسموحة", "إرسال البريد", "المسودات")
+        ),
+        LinkServiceSpec(
+            id = "calendar", displayName = "Google Calendar",
+            descriptionAr = "الأحداث والمواعيد والتذكيرات",
+            envKey = "GOOGLE_CALENDAR_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("calendar.readonly", "calendar.events"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("التقاويم المسموحة", "إنشاء أحداث", "دعوة الحضور")
+        ),
+        LinkServiceSpec(
+            id = "drive", displayName = "Google Drive",
+            descriptionAr = "الملفات والمستندات",
+            envKey = "GOOGLE_DRIVE_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("drive.file"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("المجلدات المسموحة", "رفع الملفات", "المشاركة")
+        ),
+        LinkServiceSpec(
+            id = "docs", displayName = "Google Docs",
+            descriptionAr = "قراءة المستندات وتحريرها",
+            envKey = "GOOGLE_DOCS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("documents.readonly", "documents"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("المستندات المسموحة", "التحرير", "التعليقات")
+        ),
+        LinkServiceSpec(
+            id = "sheets", displayName = "Google Sheets",
+            descriptionAr = "جداول البيانات وقيم الخلايا",
+            envKey = "GOOGLE_SHEETS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("spreadsheets.readonly", "spreadsheets"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("الجداول المسموحة", "تعديل القيم", "إنشاء جداول")
+        ),
+        LinkServiceSpec(
+            id = "contacts", displayName = "Google Contacts",
+            descriptionAr = "جهات الاتصال وأرقامها وبريدها",
+            envKey = "GOOGLE_CONTACTS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("contacts.readonly"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("البحث في الجهات", "إضافة جهات")
+        ),
+        LinkServiceSpec(
+            id = "tasks", displayName = "Google Tasks",
+            descriptionAr = "قوائم المهام ومواعيدها",
+            envKey = "GOOGLE_TASKS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("tasks.readonly", "tasks"),
+            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            settingsAr = listOf("القوائم المسموحة", "إكمال المهام", "المواعيد")
+        ),
+        LinkServiceSpec(
+            id = "outlook", displayName = "Outlook",
+            descriptionAr = "بريد Microsoft وتقويمه",
+            envKey = "OUTLOOK_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            scopes = listOf("Mail.Read", "Mail.Send", "Calendars.ReadWrite"),
+            noteAr = "ربط عبر المتصفح بحساب Microsoft، بلا رمز شخصي.",
+            settingsAr = listOf("مجلدات البريد", "إرسال البريد", "أحداث التقويم")
+        ),
+        LinkServiceSpec(
+            id = "metaai", displayName = "Meta AI",
+            descriptionAr = "محادثات Meta AI",
+            envKey = "META_AI_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
+            noteAr = "Meta لا توفّر ربطاً عاماً عبر المتصفح للتطبيقات الخارجية بعد — غير متاح حالياً بصدق، ولا يوجد رمز شخصي بديل.",
+            available = false,
+            settingsAr = listOf("المحادثات")
+        ),
+        LinkServiceSpec(
+            id = "gitlab", displayName = "GitLab",
             descriptionAr = "المشاريع والقضايا وطلبات الدمج",
-            envKey = "GITLAB_PERSONAL_ACCESS_TOKEN",
-            tokenLabelAr = "رمز الوصول الشخصي",
-            placeholder = "glpat-…",
+            envKey = "GITLAB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("api", "read_repository"),
             mcp = LinkMcpTemplate(
-                serverName = "gitlab",
-                command = "npx",
+                serverName = "gitlab", command = "npx",
                 args = listOf("-y", "@zereight/mcp-gitlab"),
                 env = mapOf("GITLAB_PERSONAL_ACCESS_TOKEN" to "\${GITLAB_PERSONAL_ACCESS_TOKEN}"),
-                installKind = "npx",
-                npmPackage = "@zereight/mcp-gitlab"
+                installKind = "npx", npmPackage = "@zereight/mcp-gitlab"
             ),
-            noteAr = "تُجهَّز الأداة تلقائياً عند الربط وتُفحَص جاهزيتها قبل التفعيل."
+            noteAr = "تُجهَّز الأداة تلقائياً عند الربط وتُفحَص جاهزيتها قبل التفعيل.",
+            settingsAr = listOf("المشاريع المسموحة", "طلبات الدمج")
         ),
         LinkServiceSpec(
-            id = "notion",
-            displayName = "Notion",
+            id = "notion", displayName = "Notion",
             descriptionAr = "الصفحات وقواعد البيانات",
-            envKey = "NOTION_TOKEN",
-            tokenLabelAr = "رمز التكامل الداخلي",
-            placeholder = "ntn_… أو secret_…",
+            envKey = "NOTION_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("read", "update", "insert"),
             mcp = LinkMcpTemplate(
-                serverName = "notion",
-                command = "npx",
+                serverName = "notion", command = "npx",
                 args = listOf("-y", "@notionhq/notion-mcp-server"),
                 env = mapOf("NOTION_TOKEN" to "\${NOTION_TOKEN}"),
-                installKind = "npx",
-                npmPackage = "@notionhq/notion-mcp-server"
+                installKind = "npx", npmPackage = "@notionhq/notion-mcp-server"
             ),
-            noteAr = "تأكد من مشاركة الصفحات المطلوبة مع التكامل داخل إعدادات Notion."
+            noteAr = "Notion لا يدعم الربط عبر المتصفح بلا خادم وسيط — غير متاح حالياً.",
+            available = false,
+            settingsAr = listOf("الصفحات المسموحة", "قواعد البيانات")
         ),
         LinkServiceSpec(
-            id = "slack",
-            displayName = "Slack",
-            descriptionAr = "التحقق من مساحة العمل وحفظ الرمز للوكيل",
-            envKey = "LINK_SLACK_TOKEN",
-            tokenLabelAr = "رمز البوت",
-            placeholder = "xoxb-…",
+            id = "slack", displayName = "Slack",
+            descriptionAr = "القنوات ورسائل مساحة العمل",
+            envKey = "LINK_SLACK_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("channels:read", "chat:write"),
-            mcp = null,
-            noteAr = "ربط بالرمز فقط حالياً. لإدارة مراسلة الفريق استخدم قسم «البوابات»."
+            noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات».",
+            settingsAr = listOf("القنوات المسموحة", "إرسال الرسائل")
         ),
         LinkServiceSpec(
-            id = "linear",
-            displayName = "Linear",
-            descriptionAr = "التحقق من الحساب وحفظ مفتاح الربط للوكيل",
-            envKey = "LINEAR_API_KEY",
-            tokenLabelAr = "مفتاح API",
-            placeholder = "lin_api_…",
+            id = "linear", displayName = "Linear",
+            descriptionAr = "القضايا والمشاريع ودورات العمل",
+            envKey = "LINEAR_API_KEY", tokenLabelAr = "", placeholder = "",
             scopes = listOf("read", "write"),
-            mcp = null,
-            noteAr = "ربط بالمفتاح فقط حالياً بدون أدوات مدمجة."
-        ),
-        LinkServiceSpec(
-            id = "drive",
-            displayName = "Google Drive",
-            descriptionAr = "الملفات والمستندات",
-            envKey = "",
-            tokenLabelAr = "",
-            placeholder = "",
-            scopes = listOf("drive.readonly"),
-            mcp = null,
-            noteAr = "يتطلب تسجيل دخول من المتصفح، وغير متاح داخل التطبيق بعد.",
-            available = false
+            noteAr = "ربط عبر المتصفح فقط، بلا مفتاح شخصي.",
+            settingsAr = listOf("الفرق المسموحة", "إنشاء قضايا")
         )
     )
 
@@ -400,6 +477,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         chatJob = null
         chatBusy = false
         messages.clear()
+        clearAttachments()
         dismissedPreviewPort = null
         debugSeeded = false
     }
@@ -419,6 +497,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var modelName by mutableStateOf(Prefs.model(appContext))
 
     val messages = mutableStateListOf<ChatMessage>()
+    val pendingAttachments = mutableStateListOf<PendingAttachment>()
+    private var reasoningSeq = 0
 
     var reasoningLevel by mutableStateOf("")
     var activeReasoningSpec by mutableStateOf(ReasoningCatalog.specFor(modelName))
@@ -456,7 +536,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun reasoningOptions(): List<String> = activeReasoningSpec.options
 
-    fun refreshReasoningSpec() {
+    fun refreshReasoningSpec(fetchCli: Boolean = true) {
         val p = providerId()
         val m = modelName
         if (m.isBlank()) {
@@ -468,7 +548,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             return
         }
         scope.launch {
-            val cap = HermesReasoning.capability(appContext, p, m)
+            val cap = HermesReasoning.capability(appContext, p, m, fetchCli)
             if (!debugReasoningSeeded && p == providerId() && m == modelName) {
                 activeReasoningSpec = cap.spec
                 reasoningProvenance = cap.provenance
@@ -488,7 +568,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     !cap.current.isNullOrBlank() -> true
                     else -> null
                 }
-                if (reasoningLevel.isNotBlank() && reasoningLevel != cap.current) {
+                if (fetchCli && reasoningLevel.isNotBlank() && reasoningLevel != cap.current) {
                     scope.launch {
                         HermesReasoning.setEffort(appContext, reasoningLevel).onSuccess {
                             if (p == providerId() && m == modelName) {
@@ -522,6 +602,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             setReasoning(target)
             return
         }
+        val seq = ++reasoningSeq
         reasoningError = null
         reasoningSaving = true
         val p = providerId()
@@ -531,13 +612,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         scope.launch {
             val result = HermesReasoning.setEffort(appContext, target)
+            if (seq != reasoningSeq) return@launch
             reasoningSaving = false
             if (p == providerId() && m == modelName) {
                 result.onSuccess {
                     reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
                     reasoningNote = if (enabled) "فُعّل التفكير." else "أُوقف التفكير."
                 }.onFailure {
-                    thinkingEnabledOverride = !enabled
                     reasoningError = it.message ?: "تعذّر حفظ حالة التفكير"
                 }
             }
@@ -546,6 +627,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun setReasoning(level: String) {
         if (level !in activeReasoningSpec.options) return
+        val seq = ++reasoningSeq
         thinkingEnabledOverride = level != "off" && level != "none"
         reasoningLevel = level
         reasoningError = null
@@ -555,6 +637,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         UiPrefs.setReasoning(appContext, p, m, level)
         scope.launch {
             val result = HermesReasoning.setEffort(appContext, level)
+            if (seq != reasoningSeq) return@launch
             reasoningSaving = false
             if (p == providerId() && m == modelName) {
                 result.onSuccess {
@@ -607,10 +690,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun refreshToolToggles() {
         if (!installer.isInstalled) return
         scope.launch(Dispatchers.IO) {
-            val out = runCatching {
-                runner.runShellCapture("hermes config get agent.disabled_toolsets 2>/dev/null").output
-            }.getOrNull() ?: return@launch
-            val disabled = HermesToolConfig.parseDisabledToolsets(out)
+            // قراءة مباشرة من config.yaml؛ CLI فقط إن غابت القيمة من الملف.
+            val disabled = data.readConfigValues().disabledToolsets ?: run {
+                val out = runCatching {
+                    runner.runShellCapture("hermes config get agent.disabled_toolsets 2>/dev/null").output
+                }.getOrNull() ?: return@launch
+                HermesToolConfig.parseDisabledToolsets(out)
+            }
             withContext(Dispatchers.Main) {
                 toolToggles.indices.forEach { i ->
                     val (name, _) = toolToggles[i]
@@ -665,10 +751,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun refreshSubagentLimit() {
         if (!installer.isInstalled) return
         scope.launch(Dispatchers.IO) {
-            val out = runCatching {
-                runner.runShellCapture("hermes config get delegation.max_concurrent_children 2>/dev/null").output
-            }.getOrNull() ?: return@launch
-            val value = Regex("\\d+").find(out)?.value?.toIntOrNull()?.coerceIn(1, 6) ?: return@launch
+            val value = (data.readConfigValues().maxConcurrentChildren ?: run {
+                val out = runCatching {
+                    runner.runShellCapture("hermes config get delegation.max_concurrent_children 2>/dev/null").output
+                }.getOrNull() ?: return@launch
+                Regex("\\d+").find(out)?.value?.toIntOrNull()
+            })?.coerceIn(1, 6) ?: return@launch
             withContext(Dispatchers.Main) {
                 subagentLimit = value.toFloat()
                 UiPrefs.setSubagentLimit(appContext, value.toFloat())
@@ -824,7 +912,145 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun connectedLinksCount(): Int =
         linkStates.values.count { it.status == LinkStatus.CONNECTED }
 
+    // ---- أذونات الروابط وحساباتها: تُحفظ محلياً وتُطبَّق فعلياً ----
+    private val linksPrefs get() =
+        appContext.getSharedPreferences("hermes_links", android.content.Context.MODE_PRIVATE)
+
+    val linkPermissions = mutableStateMapOf<String, LinkPermissions>().apply {
+        HermesLinksCatalog.all.forEach { spec ->
+            val raw = linksPrefs.getString("perm_" + spec.id, "") ?: ""
+            val parts = raw.split(",")
+            fun at(i: Int, d: LinkPermission) =
+                parts.getOrNull(i)?.let { runCatching { LinkPermission.valueOf(it) }.getOrNull() } ?: d
+            put(spec.id, LinkPermissions(
+                at(0, LinkPermission.ALLOW), at(1, LinkPermission.ASK), at(2, LinkPermission.ASK)
+            ))
+        }
+    }
+
+    /** حسابات كل خدمة (أسماء الحسابات المرتبطة؛ الرمز نفسه في .env). */
+    val linkAccounts = mutableStateMapOf<String, List<String>>().apply {
+        HermesLinksCatalog.all.forEach { spec ->
+            val raw = linksPrefs.getString("accounts_" + spec.id, "") ?: ""
+            put(spec.id, raw.split("\n").filter { it.isNotBlank() })
+        }
+    }
+
+    fun rememberLinkAccount(spec: LinkServiceSpec, account: String) {
+        if (account.isBlank()) return
+        val cur = linkAccounts[spec.id].orEmpty()
+        if (account in cur) return
+        val next = cur + account
+        linkAccounts[spec.id] = next
+        linksPrefs.edit().putString("accounts_" + spec.id, next.joinToString("\n")).apply()
+    }
+
+    fun forgetLinkAccounts(spec: LinkServiceSpec) {
+        linkAccounts[spec.id] = emptyList()
+        linksPrefs.edit().remove("accounts_" + spec.id).apply()
+    }
+
+    /** إعدادات كل خدمة بحسب موضوعها (قيم نصية يحررها المستخدم، تُكتب للوكيل). */
+    val linkSettings = mutableStateMapOf<String, Map<String, String>>().apply {
+        HermesLinksCatalog.all.forEach { spec ->
+            put(spec.id, spec.settingsAr.associateWith { topic ->
+                linksPrefs.getString("setting_" + spec.id + "_" + topic, "") ?: ""
+            })
+        }
+    }
+
+    fun setLinkSetting(spec: LinkServiceSpec, topic: String, value: String) {
+        val next = (linkSettings[spec.id] ?: emptyMap()) + (topic to value)
+        linkSettings[spec.id] = next
+        linksPrefs.edit().putString("setting_" + spec.id + "_" + topic, value).apply()
+        writeLinksPolicyFile()
+    }
+
+    /** يكتب الأذونات والإعدادات وخريطة الأدوات إلى ملف يقرأه الوكيل. */
+    internal fun writeLinksPolicyFile() {
+        if (debugLinksSeeded || !installer.isInstalled) return
+        val all = JSONObject()
+        HermesLinksCatalog.all.forEach { sp ->
+            val pm = linkPermissions[sp.id] ?: LinkPermissions()
+            all.put(sp.id, JSONObject()
+                .put("read", pm.read.name.lowercase())
+                .put("write", pm.write.name.lowercase())
+                .put("background", pm.background.name.lowercase())
+                .put("settings", JSONObject(linkSettings[sp.id] ?: emptyMap<String, String>()))
+                .put("toolMap", JSONObject()
+                    .put("read", JSONArray(listOf("*get*", "*list*", "*search*", "*read*")))
+                    .put("write", JSONArray(listOf("*create*", "*update*", "*delete*", "*send*", "*post*")))))
+        }
+        scope.launch(Dispatchers.IO) {
+            runPythonJson(
+                linksPermissionsScript,
+                JSONObject().put("path", "~/.hermes/links-permissions.json").put("data", all)
+            )
+        }
+    }
+
+    /**
+     * تطبيق إذن فعلياً: يُحفظ في التطبيق ويُكتب للوكيل، ورفض القراءة والكتابة
+     * معاً يعطّل خادم MCP للخدمة في config.yaml (وإعادة السماح تفعّله).
+     */
+    fun setLinkPermission(spec: LinkServiceSpec, kind: String, value: LinkPermission) {
+        val cur = linkPermissions[spec.id] ?: LinkPermissions()
+        val next = when (kind) {
+            "read" -> cur.copy(read = value)
+            "write" -> cur.copy(write = value)
+            else -> cur.copy(background = value)
+        }
+        linkPermissions[spec.id] = next
+        linksPrefs.edit().putString(
+            "perm_" + spec.id, "${next.read},${next.write},${next.background}"
+        ).apply()
+        if (debugLinksSeeded || !installer.isInstalled) return
+        writeLinksPolicyFile()
+        val mcp = spec.mcp
+        val fullyDenied = next.read == LinkPermission.DENY && next.write == LinkPermission.DENY
+        scope.launch(Dispatchers.IO) {
+            if (mcp != null) {
+                runPythonJson(
+                    configScript,
+                    JSONObject().put("cfg_path", "~/.hermes/config.yaml")
+                        .put("op", "toggle_mcp").put("name", mcp.serverName)
+                        .put("enabled", !fullyDenied)
+                )
+            }
+            withContext(Dispatchers.Main) {
+                if (mcp != null) {
+                    setLinkState(spec) {
+                        it.copy(mcpEnabled = !fullyDenied &&
+                            (it.mcpEnabled || it.status == LinkStatus.CONNECTED))
+                    }
+                    loadMcpServers()
+                }
+                banner = if (fullyDenied && mcp != null)
+                    "عُطّلت أداة ${spec.displayName} فعلياً لرفض القراءة والكتابة."
+                else "حُفظ إذن ${spec.displayName} وطُبّق."
+            }
+        }
+    }
+
+    private val linksPermissionsScript get() = """
+        import base64, json, os, sys, tempfile
+        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        path = os.path.expanduser(p['path'])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(p['data'], f, ensure_ascii=False, indent=2)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        print(json.dumps({'ok': True}))
+    """.trimIndent()
+
     fun seedDebugLinks() { DebugVerification.seedLinks(this) }
+    fun seedDebugAttachments() { DebugVerification.seedAttachments(this) }
     fun seedDebugLongConversation() { DebugVerification.seedLongConversation(this) }
 
     internal fun applySeededLinks(states: Map<String, LinkConnectionState>) {
@@ -862,19 +1088,35 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         reasoningLevel = UiPrefs.reasoning(appContext, providerId(), modelName)
             ?.takeIf { it in activeReasoningSpec.options }
             ?: activeReasoningSpec.default
-        refreshReasoningSpec()
-
+        // تسريع الإقلاع: Gateway أولاً، وكل تحميل ضيف (Python/CLI عبر
+        // PRoot) مؤجل حتى صحة Gateway أو 20 ثانية، فلا ينافس الإقلاع.
+        // البيانات المحلية (ذاكرة/مهارات/Cron/config) تُقرأ فوراً.
+        refreshReasoningSpec(fetchCli = false)
         refreshStatus()
         refreshProviderKeyState()
-        loadHermesData()
-        refreshToolToggles()
-        refreshSubagentLimit()
-        checkForUpdate(silent = true)
         if (!installer.isInstalled) {
             banner = "بدأ تثبيت Ubuntu وHermes تلقائياً — تابع التقدم هنا وفي الإشعارات."
             startInstall()
         } else if (Prefs.gatewayWanted(appContext)) {
             startGateway()
+        }
+        loadHermesData(guest = false)
+        refreshToolToggles()
+        refreshSubagentLimit()
+        scope.launch {
+            var waitedMs = 0
+            while (gatewayState != RunState.RUNNING && waitedMs < 20_000 &&
+                installer.isInstalled
+            ) {
+                delay(500); waitedMs += 500
+            }
+            if (installer.isInstalled) {
+                loadGatewaysAndEnv()
+                loadMcpServers()
+                refreshReasoningSpec(fetchCli = true)
+            }
+            delay(5_000)
+            checkForUpdate(silent = true)
         }
         scope.launch {
             ProcessSupervisor.state.collect { gs ->
@@ -890,7 +1132,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         scope.launch {
             while (true) {
-                if (installer.isInstalled && !emergencyHalted) {
+                if (installer.isInstalled && !emergencyHalted &&
+                    (Prefs.gatewayWanted(appContext) ||
+                        gatewayState == RunState.RUNNING ||
+                        gatewayState == RunState.STARTING)
+                ) {
                     val healthy = withContext(Dispatchers.IO) {
                         runCatching { api.health() }.getOrDefault(false)
                     }
@@ -906,7 +1152,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         startGateway()
                     }
                 }
-                delay(10_000)
+                // فحص تكيفي: سريع أثناء الإقلاع، بطيء أثناء العمل،
+                // ولا فحص أصلاً إن أوقف المستخدم Gateway صراحةً.
+                delay(
+                    when (gatewayState) {
+                        RunState.STARTING -> 1_500L
+                        RunState.RUNNING -> 30_000L
+                        else -> 10_000L
+                    }
+                )
             }
         }
     }
@@ -1037,9 +1291,169 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     // ---------- المحادثة ----------
 
-    fun sendChat(text: String, appendUser: Boolean = true) {
+    fun addAttachmentUri(uri: Uri, fallbackName: String? = null, forceImage: Boolean = false) {
+        val id = UUID.randomUUID().toString()
+        scope.launch {
+            val meta = withContext(Dispatchers.IO) {
+                var displayName = fallbackName ?: uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
+                var size = 0L
+                val resolver = appContext.contentResolver
+                val mime = resolver.getType(uri) ?: if (forceImage) "image/jpeg" else "application/octet-stream"
+                runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                if (nameIdx >= 0) {
+                                    cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                                }
+                                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                    size = cursor.getLong(sizeIdx).coerceAtLeast(0L)
+                                }
+                            }
+                        }
+                }
+                val isImage = forceImage || mime.startsWith("image/")
+                val thumb = if (isImage) decodeThumbnail(uri, 160) else null
+                PendingAttachment(
+                    id = id,
+                    uri = uri,
+                    name = displayName,
+                    sizeBytes = size,
+                    mimeType = mime,
+                    isImage = isImage,
+                    thumbnail = thumb
+                )
+            }
+            pendingAttachments.add(meta)
+        }
+    }
+
+    fun removeAttachment(id: String) {
+        pendingAttachments.removeAll { it.id == id }
+    }
+
+    fun clearAttachments() {
+        pendingAttachments.clear()
+    }
+
+    private fun decodeThumbnail(uri: Uri, maxPx: Int): ImageBitmap? = runCatching {
+        val resolver = appContext.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxPx * 2) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+        }
+    }.getOrNull()
+
+    private fun sanitizeFileName(raw: String): String {
+        val cleaned = raw.trim()
+            .replace(Regex("[/\\\\:*?\"<>|\n\r]"), "_")
+            .replace(Regex("\\s+"), "_")
+            .trim('.', ' ')
+        return cleaned.ifBlank { "attachment" }.take(80)
+    }
+
+    private fun copyAttachmentToWorkspace(att: PendingAttachment): File? = runCatching {
+        val uploadsDir = File(appContext.filesDir, "ubuntu-rootfs/root/workspace/uploads")
+        if (!uploadsDir.exists()) uploadsDir.mkdirs()
+        val safeName = sanitizeFileName(att.name)
+        val dot = safeName.lastIndexOf('.')
+        val base = if (dot > 0) safeName.substring(0, dot) else safeName
+        val ext = if (dot > 0) safeName.substring(dot) else ""
+        var dest = File(uploadsDir, safeName)
+        var counter = 1
+        while (dest.exists()) {
+            dest = File(uploadsDir, "${base}_$counter$ext")
+            counter++
+        }
+        val input = appContext.contentResolver.openInputStream(att.uri) ?: return null
+        input.use { srcStream ->
+            dest.outputStream().use { dstStream -> srcStream.copyTo(dstStream) }
+        }
+        dest
+    }.getOrNull()
+
+    private fun buildImageDataUri(file: File, mimeType: String): String? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts)
+            if (bmp != null) {
+                val baos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                bmp.recycle()
+                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                return@runCatching "data:image/jpeg;base64,$b64"
+            }
+        }
+        if (file.length() <= 4L * 1024L * 1024L) {
+            val safeMime = mimeType.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+            val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+            "data:$safeMime;base64,$b64"
+        } else null
+    }.getOrNull()
+
+    fun sendChatWithAttachments(text: String) {
+        if (chatBusy) return
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() && pendingAttachments.isEmpty()) return
+        if (pendingAttachments.isEmpty()) {
+            sendChat(trimmed)
+            return
+        }
+        val snapshot = pendingAttachments.toList()
+        clearAttachments()
+        scope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                val paths = mutableListOf<String>()
+                val imageUris = mutableListOf<String>()
+                var failed = 0
+                snapshot.forEach { att ->
+                    val dest = copyAttachmentToWorkspace(att)
+                    if (dest != null) {
+                        paths += "~/workspace/uploads/${dest.name}"
+                        if (att.isImage) {
+                            buildImageDataUri(dest, att.mimeType)?.let { imageUris += it }
+                        }
+                    } else {
+                        failed++
+                    }
+                }
+                Triple(paths, imageUris, failed)
+            }
+            val (paths, imageUris, failed) = copied
+            if (paths.isEmpty()) {
+                banner = "تعذّر تجهيز المرفقات للإرسال."
+                return@launch
+            }
+            if (failed > 0) {
+                banner = "تعذّر نسخ $failed من المرفقات."
+            }
+            val attachmentsBlock = buildString {
+                append("المرفقات:\n")
+                paths.forEach { append("- ").append(it).append('\n') }
+            }.trimEnd()
+            val finalText = if (trimmed.isNotEmpty()) "$trimmed\n\n$attachmentsBlock" else attachmentsBlock
+            sendChat(finalText, appendUser = true, imageDataUris = imageUris)
+        }
+    }
+
+    fun sendChat(
+        text: String,
+        appendUser: Boolean = true,
+        imageDataUris: List<String> = emptyList()
+    ) {
         if (text.isBlank() || chatBusy) return
-        if (appendUser) messages.add(ChatMessage(nextMessageId(), true, text))
+        if (appendUser) messages.add(ChatMessage(nextMessageId(), true, text, imageDataUris = imageDataUris))
         if (!installer.isInstalled) {
             messages.add(
                 ChatMessage(
@@ -1057,7 +1471,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val history = sessionDirectives() + messages.dropLast(1)
             .filter { it.text.isNotBlank() && !it.isError }
             .map {
-                HermesApiClient.ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
+                HermesApiClient.ChatTurn(
+                    if (it.fromUser) "user" else "assistant",
+                    it.text,
+                    if (it.fromUser) it.imageDataUris else emptyList()
+                )
             }
         chatJob = scope.launch {
             val steps = mutableListOf<ChatActivityStep>()
@@ -1287,16 +1705,32 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         refreshStatus()
     }
 
-    fun loadHermesData() {
-        loadGatewaysAndEnv()
-        loadMcpServers()
+    fun loadHermesData(guest: Boolean = true) {
+        if (guest) {
+            loadGatewaysAndEnv()
+            loadMcpServers()
+        }
         scope.launch(Dispatchers.IO) {
             try {
                 val mem = data.readMemory()
                 val usr = data.readUser()
                 val skillList = data.readSkills()
                 val cron = data.readCronJobs()
-                val sizeMb = data.rootfsSizeBytes() / (1024 * 1024)
+                // حجم rootfs: مسح الشجرة كاملة مكلف؛ قيمة محفوظة
+                // تُعاد يومياً كحد أقصى وتظهر فوراً من الذاكرة.
+                val (cachedBytes, cachedAt) = Prefs.rootfsSizeCache(appContext)
+                val sizeBytes = if (cachedBytes > 0 &&
+                    System.currentTimeMillis() - cachedAt < 24 * 60 * 60 * 1000L
+                ) {
+                    cachedBytes
+                } else {
+                    data.rootfsSizeBytes().also {
+                        if (it > 0) Prefs.setRootfsSizeCache(
+                            appContext, it, System.currentTimeMillis()
+                        )
+                    }
+                }
+                val sizeMb = sizeBytes / (1024 * 1024)
                 withContext(Dispatchers.Main) {
                     if (mem.isNotEmpty()) memoryText = mem
                     if (usr.isNotEmpty()) userText = usr
@@ -1583,36 +2017,40 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         print(json.dumps({'ok': True}))
     """.trimIndent()
 
+    // قراءة config.yaml عبر Python مرة واحدة مشتركة بين البوابات وMCP
+    // (كانت قراءتين متطابقتين) مع ذاكرة 30 ثانية للتحميلات المتقاربة.
+    private var configAllCache: Pair<String, Result<String>>? = null
+    private fun readConfigAllCached(): Result<String> = synchronized(this) {
+        // مفتاح mtime+size: أي كتابة config تُبطل الذاكرة فوراً.
+        val cfg = java.io.File(appContext.filesDir, "ubuntu-rootfs/root/.hermes/config.yaml")
+        val stamp = "${cfg.lastModified()}:${cfg.length()}"
+        configAllCache?.takeIf { it.first == stamp }?.second?.let { return it }
+        val res = runPythonJson(
+            configScript,
+            JSONObject()
+                .put("cfg_path", "~/.hermes/config.yaml")
+                .put("op", "read_all")
+        )
+        if (res.isSuccess) configAllCache = stamp to res
+        res
+    }
+
     fun loadGatewaysAndEnv() {
         if (!installer.isInstalled) return
         val allKeys = HermesGatewayCatalog.all.flatMap { it.fields }.map { it.envKey }
         scope.launch(Dispatchers.IO) {
-            val envOut = runPythonJson(
-                envReadScript,
-                JSONObject()
-                    .put("env_path", "~/.hermes/.env")
-                    .put("keys", JSONArray(allKeys))
-            )
-            val cfgOut = runPythonJson(
-                configScript,
-                JSONObject()
-                    .put("cfg_path", "~/.hermes/config.yaml")
-                    .put("op", "read_all")
-            )
+            // .env يُقرأ مباشرة من rootfs؛ config مرة واحدة مشتركة.
+            val envValues = data.readEnvValues(allKeys)
+            val cfgOut = readConfigAllCached()
             withContext(Dispatchers.Main) {
-                envOut.onSuccess { raw ->
-                    val valuesObj = runCatching { JSONObject(raw).optJSONObject("values") }.getOrNull()
-                    val saved = mutableSetOf<String>()
-                    allKeys.forEach { k ->
-                        val v = valuesObj?.optString(k, "") ?: ""
-                        gatewayEnvValues[k] = v
-                        if (v.isNotBlank()) saved.add(k)
-                    }
-                    gatewaySavedKeys = saved
-                    gatewayError = null
-                }.onFailure {
-                    gatewayError = it.message
+                val saved = mutableSetOf<String>()
+                allKeys.forEach { k ->
+                    val v = envValues[k] ?: ""
+                    gatewayEnvValues[k] = v
+                    if (v.isNotBlank()) saved.add(k)
                 }
+                gatewaySavedKeys = saved
+                gatewayError = null
                 val enabledObj = cfgOut.getOrNull()?.let { raw ->
                     runCatching { JSONObject(raw).optJSONObject("enabled") }.getOrNull()
                 }
@@ -1766,12 +2204,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun loadMcpServers() {
         if (!installer.isInstalled) return
         scope.launch(Dispatchers.IO) {
-            val res = runPythonJson(
-                configScript,
-                JSONObject()
-                    .put("cfg_path", "~/.hermes/config.yaml")
-                    .put("op", "read_all")
-            )
+            val res = readConfigAllCached()
             withContext(Dispatchers.Main) {
                 res.onSuccess { raw ->
                     val previousTests = mcpServers.associate { it.name to (it.lastTestOk to it.lastTestOutput) }
@@ -1979,7 +2412,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 d = call('https://api.github.com/user', {**ua, 'Authorization': 'Bearer ' + token})
                 account = str(d.get('login') or '')
             elif service == 'gitlab':
-                d = call('https://gitlab.com/api/v4/user', {**ua, 'PRIVATE-TOKEN': token})
+                d = call('https://gitlab.com/api/v4/user', {**ua, 'Authorization': 'Bearer ' + token})
                 account = str(d.get('username') or '')
             elif service == 'notion':
                 d = call('https://api.notion.com/v1/users/me',
@@ -2001,6 +2434,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 if not account:
                     print(json.dumps({'ok': False, 'account': '', 'detail': 'linear-error'}))
                     sys.exit(0)
+            elif service in ('gmail', 'calendar', 'drive', 'docs', 'sheets', 'contacts', 'tasks'):
+                d = call('https://www.googleapis.com/oauth2/v3/userinfo',
+                         {**ua, 'Authorization': 'Bearer ' + token})
+                account = str(d.get('email') or d.get('name') or '')
+            elif service == 'outlook':
+                d = call('https://graph.microsoft.com/v1.0/me',
+                         {**ua, 'Authorization': 'Bearer ' + token})
+                account = str(d.get('mail') or d.get('userPrincipalName') or d.get('displayName') or '')
             else:
                 print(json.dumps({'ok': False, 'account': '', 'detail': 'unavailable'}))
                 sys.exit(0)
@@ -2187,8 +2628,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
-    fun loadLinksStatus() {
+    private var linksLoadInFlight = false
+    private var linksLoadedAt = 0L
+
+    fun loadLinksStatus(force: Boolean = false) {
         if (debugLinksSeeded) return
+        if (linksLoadInFlight) return
+        if (!force && System.currentTimeMillis() - linksLoadedAt < 60_000L) return
+        linksLoadInFlight = true
         if (!installer.isInstalled) {
             HermesLinksCatalog.all.forEach { spec ->
                 if (spec.available) {
@@ -2200,21 +2647,16 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                 }
             }
+            linksLoadInFlight = false
             return
         }
         val keys = HermesLinksCatalog.all.filter { it.available }.map { it.envKey }
         scope.launch(Dispatchers.IO) {
-            val presentRes = runPythonJson(
-                envHasKeysScript,
-                JSONObject().put("env_path", "~/.hermes/.env").put("keys", JSONArray(keys))
-            )
-            val cfgRes = runPythonJson(
-                configScript,
-                JSONObject().put("cfg_path", "~/.hermes/config.yaml").put("op", "read_all")
-            )
-            val presentObj = presentRes.getOrNull()?.let {
-                runCatching { JSONObject(it).optJSONObject("present") }.getOrNull()
-            }
+            // صفر PRoot هنا: .env يُقرأ محلياً، config من الذاكرة
+            // المشتركة، وفحص runtime من وجود الملفات في rootfs.
+            val envValues = data.readEnvValues(keys)
+            val presentKeys = keys.filter { !envValues[it].isNullOrBlank() }.toSet()
+            val cfgRes = readConfigAllCached()
             val mcpEnabledNames = mutableSetOf<String>()
             cfgRes.getOrNull()?.let { raw ->
                 val arr = runCatching { JSONObject(raw).optJSONArray("mcp_servers") }.getOrNull()
@@ -2229,29 +2671,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             val runtimeReadyMap = mutableMapOf<String, Triple<Boolean, String, Boolean>>()
             HermesLinksCatalog.all.forEach { spec ->
                 val tpl = spec.mcp ?: return@forEach
-                val rtRes = runPythonJson(
-                    checkMcpRuntimeScript,
-                    JSONObject()
-                        .put("kind", tpl.installKind)
-                        .put("package", tpl.npmPackage)
-                        .put("verify_pkg", false)
-                )
-                val obj = rtRes.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
-                runtimeReadyMap[spec.id] = Triple(
-                    obj?.optBoolean("ready", false) == true,
-                    obj?.optString("detail", "") ?: "",
-                    obj?.optBoolean("unverified", false) == true
-                )
+                runtimeReadyMap[spec.id] = data.mcpRuntimeReady(tpl.installKind)
             }
             withContext(Dispatchers.Main) {
-                if (presentRes.isFailure) {
-                    linksError = "تعذّر قراءة حالة الروابط."
-                    return@withContext
-                }
                 linksError = null
+                linksLoadedAt = System.currentTimeMillis()
                 HermesLinksCatalog.all.forEach { spec ->
                     if (!spec.available) return@forEach
-                    val has = presentObj?.optBoolean(spec.envKey, false) == true
+                    val has = spec.envKey in presentKeys
                     val mcpOn = spec.mcp != null && spec.mcp.serverName in mcpEnabledNames
                     val rt = runtimeReadyMap[spec.id]
                     val installStatus = when {
@@ -2281,6 +2708,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         }
                     }
                 }
+                linksLoadInFlight = false
             }
         }
     }
@@ -2451,6 +2879,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             detail = ""
                         )
                     }
+                    rememberLinkAccount(spec, obj.optString("account", ""))
                     if (installMcpOnSuccess && spec.mcp != null) {
                         installLinkMcp(spec)
                     }
@@ -2471,7 +2900,87 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
+
+    var oauthState by mutableStateOf<OAuthUiState?>(null)
+    var oauthServiceId by mutableStateOf<String?>(null)
+
+    fun clearOAuthState() { oauthState = null; oauthServiceId = null }
+
+    private fun openBrowserUrl(url: String) {
+        runCatching {
+            appContext.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** Browser OAuth / device flow only — no personal token entry. */
+    fun startOAuth(spec: LinkServiceSpec) {
+        val oauth = HermesOAuthServices.byId(spec.id)
+        if (oauth == null) { linksError = "الربط عبر المتصفح غير متاح لهذه الخدمة."; return }
+        if (oauth.clientId.isBlank()) {
+            oauthServiceId = spec.id
+            oauthState = OAuthUiState.Error(
+                "يلزم تسجيل تطبيق OAuth لهذه الخدمة مرة واحدة أولاً، ثم يُربط الحساب من المتصفح بلا رمز شخصي."
+            )
+            return
+        }
+        if (!installer.isInstalled) { linksError = "أكمل التثبيت أولاً قبل ربط الحساب."; return }
+        oauthServiceId = spec.id
+        oauthState = OAuthUiState.Waiting
+        when (oauth.flowType) {
+            OAuthFlowType.DEVICE -> scope.launch(Dispatchers.IO) {
+                OAuthEngine.startDeviceFlow(oauth) { st -> onOAuthResult(spec, st) }
+            }
+            OAuthFlowType.PKCE_CUSTOM_SCHEME -> {
+                val url = OAuthEngine.pkceAuthUrl(oauth)
+                if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
+                else { oauthState = OAuthUiState.OpenBrowser(url); openBrowserUrl(url) }
+            }
+            OAuthFlowType.PKCE_LOOPBACK -> {
+                val url = OAuthEngine.pkceAuthUrl(oauth)
+                if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
+                else {
+                    oauthState = OAuthUiState.OpenBrowser(url)
+                    scope.launch(Dispatchers.IO) { OAuthEngine.awaitLoopback(oauth) { st -> onOAuthResult(spec, st) } }
+                    openBrowserUrl(url)
+                }
+            }
+        }
+    }
+
+    fun handleOAuthRedirect(uri: Uri) {
+        val id = uri.pathSegments.firstOrNull() ?: return
+        val spec = HermesLinksCatalog.byId(id) ?: return
+        val oauth = HermesOAuthServices.byId(id) ?: return
+        oauthServiceId = id
+        oauthState = OAuthUiState.Waiting
+        scope.launch(Dispatchers.IO) { OAuthEngine.handleRedirect(oauth, uri) { st -> onOAuthResult(spec, st) } }
+    }
+
+    private fun onOAuthResult(spec: LinkServiceSpec, st: OAuthUiState) {
+        if (st is OAuthUiState.Success) {
+            val oauth = HermesOAuthServices.byId(spec.id)
+            if (oauth != null && oauth.envKeyRefresh.isNotBlank() && st.refreshToken.isNotBlank()) {
+                runPythonJson(
+                    envUpsertScript,
+                    JSONObject().put("env_path", "~/.hermes/.env")
+                        .put("set", JSONObject().put(oauth.envKeyRefresh, st.refreshToken))
+                        .put("remove", JSONArray())
+                )
+            }
+            scope.launch {
+                oauthState = null; oauthServiceId = null
+                banner = "تم الربط عبر المتصفح — جارٍ التحقق من ${spec.displayName}…"
+                connectLink(spec, st.accessToken)
+            }
+        } else {
+            scope.launch { oauthState = st }
+        }
+    }
+
     fun disconnectLink(spec: LinkServiceSpec) {
+        forgetLinkAccounts(spec)
         if (!spec.available) return
         if (debugLinksSeeded) {
             setLinkState(spec) {
@@ -2624,6 +3133,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun checkForUpdate(silent: Boolean = false) {
         if (updateBusy) return
+        if (silent) {
+            val now = System.currentTimeMillis()
+            if (now - Prefs.lastSilentUpdateCheck(appContext) < 6 * 60 * 60 * 1000L) return
+            Prefs.setLastSilentUpdateCheck(appContext, now)
+        }
         updateBusy = true
         if (!silent) updateStatus = "جارٍ فحص التحديث…"
         scope.launch(Dispatchers.IO) {

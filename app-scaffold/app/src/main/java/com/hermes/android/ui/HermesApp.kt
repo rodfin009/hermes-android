@@ -1,6 +1,15 @@
 package com.hermes.android.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -22,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -77,7 +87,7 @@ fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.SETTINGS -> HermesIcons.Settings
     HermesRoute.PROVIDERS -> HermesIcons.Layers
     HermesRoute.GATEWAYS -> HermesIcons.Gateways
-    HermesRoute.LINKS -> HermesIcons.ExternalLink
+    HermesRoute.LINKS -> HermesIcons.Links
     HermesRoute.TERMINAL -> HermesIcons.Terminal
 }
 
@@ -155,11 +165,16 @@ fun HermesApp() {
         ) {
             state.seedDebugMemorySaved()
         }
+        if (intent?.getBooleanExtra("seedDebugAttachments", false) == true) {
+            state.seedDebugAttachments()
+        }
         if (intent?.getBooleanExtra("seedDebugLinks", false) == true ||
             intent?.getBooleanExtra("hermes_seed_links", false) == true
         ) {
             state.seedDebugLinks()
         }
+        intent?.data?.takeIf { it.scheme == "hermes" && it.host == "oauth" }
+            ?.let { state.handleOAuthRedirect(it) }
         if (intent?.getBooleanExtra("seedDebugLongConversation", false) == true ||
             intent?.getBooleanExtra("hermes_seed_long_conversation", false) == true
         ) {
@@ -184,6 +199,90 @@ fun HermesApp() {
     var modelSheetOpen by rememberSaveable { mutableStateOf(false) }
     var chatOptionsOpen by rememberSaveable { mutableStateOf(false) }
     var providerAutoEdit by rememberSaveable { mutableStateOf(false) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val uiContext = LocalContext.current
+
+    fun clearPendingCameraFile() {
+        pendingCameraPath?.let { path -> runCatching { File(path).delete() } }
+        pendingCameraPath = null
+        pendingCameraUriString = null
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { saved ->
+        val uri = pendingCameraUriString?.let { Uri.parse(it) }
+        val fileName = pendingCameraPath?.let { File(it).name } ?: "camera_${System.currentTimeMillis()}.jpg"
+        if (saved && uri != null) {
+            state.addAttachmentUri(uri, fallbackName = fileName, forceImage = true)
+            pendingCameraPath = null
+            pendingCameraUriString = null
+        } else {
+            clearPendingCameraFile()
+            state.banner = "تم إلغاء التقاط الصورة."
+        }
+    }
+
+    fun startCameraCapture() {
+        val dir = File(appContext.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")
+        val uri = runCatching {
+            FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
+        }.getOrNull()
+        if (uri == null) {
+            state.banner = "تعذّر تجهيز الكاميرا."
+            return
+        }
+        pendingCameraPath = file.absolutePath
+        pendingCameraUriString = uri.toString()
+        runCatching { takePictureLauncher.launch(uri) }.onFailure {
+            clearPendingCameraFile()
+            state.banner = "لا يوجد تطبيق كاميرا متاح على هذا الجهاز."
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startCameraCapture()
+        else state.banner = "تم رفض إذن الكاميرا. اسمح به من إعدادات التطبيق لاستخدام الكاميرا."
+    }
+
+    fun launchCamera() {
+        val granted = ContextCompat.checkSelfPermission(
+            uiContext,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) startCameraCapture()
+        else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    val pickImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            state.addAttachmentUri(uri, forceImage = true)
+        } else {
+            state.banner = "تم إلغاء اختيار الصورة."
+        }
+    }
+
+    val pickFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                appContext.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            state.addAttachmentUri(uri)
+        } else {
+            state.banner = "تم إلغاء اختيار الملف."
+        }
+    }
     var accent by remember {
         val saved = appContext.getSharedPreferences(ACCENT_PREFS, Context.MODE_PRIVATE)
             .getString(ACCENT_KEY, null)
@@ -307,7 +406,8 @@ fun HermesApp() {
                                         state = state,
                                         route = route,
                                         onMenu = { scope.launch { drawerState.open() } },
-                                        onModel = { modelSheetOpen = true }
+                                        onModel = { modelSheetOpen = true },
+                                        onNewChat = ::newChat
                                     )
                                 }
                             ) { padding ->
@@ -404,26 +504,19 @@ fun HermesApp() {
                             ChatOptionsSheet(
                                 state = state,
                                 onDismiss = { chatOptionsOpen = false },
-                                onOpenModelPicker = {
-                                    chatOptionsOpen = false
-                                    modelSheetOpen = true
+                                onCamera = ::launchCamera,
+                                onPickFile = {
+                                    runCatching { pickFileLauncher.launch(arrayOf("*/*")) }
+                                        .onFailure { state.banner = "تعذّر فتح منتقي الملفات." }
                                 },
-                                onNewChat = {
-                                    chatOptionsOpen = false
-                                    newChat()
+                                onPickImage = {
+                                    runCatching {
+                                        pickImageLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }.onFailure { state.banner = "تعذّر فتح منتقي الصور." }
                                 },
-                                onOpenPreview = {
-                                    chatOptionsOpen = false
-                                    push(HermesRoute.PREVIEW)
-                                },
-                                onOpenSkills = {
-                                    chatOptionsOpen = false
-                                    navigate(HermesRoute.SKILLS)
-                                },
-                                onOpenSystem = {
-                                    chatOptionsOpen = false
-                                    navigate(HermesRoute.MORE)
-                                }
+                                onPreview = { push(HermesRoute.PREVIEW) }
                             )
                         }
                         if (modelSheetOpen) {
@@ -449,7 +542,8 @@ private fun HermesHeader(
     state: HermesUiState,
     route: HermesRoute,
     onMenu: () -> Unit,
-    onModel: () -> Unit
+    onModel: () -> Unit,
+    onNewChat: () -> Unit
 ) {
     val statusText = when {
         state.chatBusy -> "يعمل الآن…"
@@ -503,22 +597,18 @@ private fun HermesHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    // خانة محجوزة ثابتة 16dp: النقطة/المؤشر لا يُقصّ عند الحافة أبداً.
-                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                        if (state.chatBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            HermesIcon(
-                                HermesIcons.Expand,
-                                null,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    HermesIcon(
+                        HermesIcons.Expand,
+                        null,
+                        modifier = Modifier.requiredSize(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (state.chatBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.requiredSize(14.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.dp
+                        )
                     }
                 }
             }
@@ -530,9 +620,17 @@ private fun HermesHeader(
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-                    .semantics { contentDescription = "الشاشة الحالية: ${route.labelAr()}" }
+                modifier = Modifier.semantics { contentDescription = "الشاشة الحالية: ${route.labelAr()}" }
             )
         }
+        Spacer(Modifier.weight(1f))
+        HermesIconButton(
+            HermesIcons.NewChatMark,
+            "محادثة جديدة",
+            onNewChat,
+            modifier = Modifier.size(40.dp),
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

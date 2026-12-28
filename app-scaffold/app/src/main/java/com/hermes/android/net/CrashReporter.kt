@@ -31,8 +31,11 @@ object CrashReporter {
     private val flushing = AtomicBoolean(false)
 
     /** يُستدعى أول شي في MainActivity.onCreate. */
+    private val installedOnce = AtomicBoolean(false)
+
     fun install(context: Context) {
         appContext = context.applicationContext
+        if (!installedOnce.compareAndSet(false, true)) return
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
@@ -41,8 +44,11 @@ object CrashReporter {
             }
             previous?.uncaughtException(thread, throwable)
         }
-        // إرسال تقارير معلقة من إقلاعات سابقة، بخيط خلفي صامت
-        Thread { flushPending() }.apply { isDaemon = true }.start()
+        // إرسال تقارير معلقة من إقلاعات سابقة، مؤجلاً عن لحظة الإقلاع
+        Thread {
+            try { Thread.sleep(20_000) } catch (_: Exception) { }
+            flushPending()
+        }.apply { isDaemon = true }.start()
     }
 
     /** إبلاغ عن خطأ غير قاتل (مثل فشل التثبيت): حفظ + محاولة إرسال فورية. */

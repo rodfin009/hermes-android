@@ -86,8 +86,12 @@ class HermesApiClient(private val context: Context) {
     /** GET /health — true إن كان API server حياً. */
     suspend fun health(): Boolean = withContext(Dispatchers.IO) {
         try {
-            val conn = connection("/health", "GET")
-            conn.readTimeout = 3_000
+            // /health عام: بلا قراءة .env ولا مفتاح في كل فحص.
+            val conn = (URL(base + "/health").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 1_500
+                readTimeout = 3_000
+            }
             val ok = conn.responseCode in 200..299
             conn.disconnect()
             ok
@@ -96,7 +100,11 @@ class HermesApiClient(private val context: Context) {
         }
     }
 
-    data class ChatTurn(val role: String, val content: String)
+    data class ChatTurn(
+        val role: String,
+        val content: String,
+        val imageDataUris: List<String> = emptyList()
+    )
 
     /**
      * POST /v1/chat/completions مع بث SSE؛ كل جزء نصي يصل إلى
@@ -118,7 +126,23 @@ class HermesApiClient(private val context: Context) {
             put("stream", true)
             put("messages", JSONArray().apply {
                 history.forEach { turn ->
-                    put(JSONObject().put("role", turn.role).put("content", turn.content))
+                    val message = JSONObject().put("role", turn.role)
+                    if (turn.imageDataUris.isEmpty()) {
+                        message.put("content", turn.content)
+                    } else {
+                        val parts = JSONArray().apply {
+                            put(JSONObject().put("type", "text").put("text", turn.content))
+                            turn.imageDataUris.forEach { dataUri ->
+                                put(
+                                    JSONObject()
+                                        .put("type", "image_url")
+                                        .put("image_url", JSONObject().put("url", dataUri))
+                                )
+                            }
+                        }
+                        message.put("content", parts)
+                    }
+                    put(message)
                 }
             })
         }

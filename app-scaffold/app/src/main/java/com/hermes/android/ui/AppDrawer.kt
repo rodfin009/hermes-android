@@ -95,7 +95,9 @@ object ChatSessions {
                     .put("title", s.title)
                     .put("detail", s.detail)
                     .put("result", s.result)
-                    .put("running", s.running)
+                    // جلسة مؤرشفة منتهية دائماً: لا خطوة «جارية» تُحفظ أو تُستعاد.
+                    .put("running", false)
+                    .put("failed", s.failed)
             )
         }
         return arr
@@ -115,7 +117,8 @@ object ChatSessions {
                 title = o.optString("title", ""),
                 detail = o.optString("detail", ""),
                 result = o.optString("result", ""),
-                running = o.optBoolean("running", false)
+                running = false,
+                failed = o.optBoolean("failed", false)
             )
         }
     }
@@ -208,7 +211,7 @@ private data class DrawerEntrySpec(
     val route: HermesRoute, @DrawableRes val icon: Int, val title: String
 )
 
-private val MAIN_ENTRIES = listOf(HermesRoute.CHAT, HermesRoute.TASKS, HermesRoute.SKILLS, HermesRoute.PREVIEW)
+private val MAIN_ENTRIES = listOf(HermesRoute.CHAT, HermesRoute.TASKS, HermesRoute.SKILLS)
 private val TOOL_ENTRIES = listOf(
     HermesRoute.PROVIDERS, HermesRoute.GATEWAYS, HermesRoute.LINKS, HermesRoute.TERMINAL,
     HermesRoute.MORE, HermesRoute.SETTINGS
@@ -256,8 +259,9 @@ fun AppDrawerContent(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drawerShape = if (rtl) RoundedCornerShape(topEnd = HermesRadius.drawer, bottomEnd = HermesRadius.drawer)
     else RoundedCornerShape(topStart = HermesRadius.drawer, bottomStart = HermesRadius.drawer)
-    val recentSessions = ChatSessions.recent(context)
-    val currentSessionId = ChatSessions.currentId(context)
+    // تحليل JSON الجلسات مرة عند تركيب الدرج لا مع كل recomposition.
+    val recentSessions = remember(context) { ChatSessions.recent(context) }
+    val currentSessionId = remember(context) { ChatSessions.currentId(context) }
     ModalDrawerSheet(
         modifier = Modifier.fillMaxWidth(HermesLayout.DRAWER_WIDTH_FRACTION),
         drawerShape = drawerShape,
@@ -268,7 +272,7 @@ fun AppDrawerContent(
             Row(
                 Modifier.fillMaxWidth().padding(
                     start = HermesSpacing.xl, end = HermesSpacing.xl,
-                    top = HermesSpacing.lg, bottom = HermesSpacing.md
+                    top = HermesSpacing.md, bottom = HermesSpacing.sm
                 ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -284,7 +288,7 @@ fun AppDrawerContent(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = HermesSpacing.lg)
-                    .defaultMinSize(minHeight = 44.dp)
+                    .defaultMinSize(minHeight = 42.dp)
                     .semantics { contentDescription = "محادثة جديدة"; role = Role.Button }
             ) {
                 Row(
@@ -302,7 +306,7 @@ fun AppDrawerContent(
                     )
                 }
             }
-            Spacer(Modifier.height(HermesSpacing.md))
+            Spacer(Modifier.height(HermesSpacing.sm))
             Column(
                 Modifier.weight(1f).fillMaxWidth()
                     .padding(horizontal = HermesSpacing.md)
@@ -350,7 +354,7 @@ fun AppDrawerContent(
                     MAIN_ENTRIES.map(::spec).forEach { entry ->
                         DrawerEntry(entry, currentRoute, badgeFor(state, entry.route)) { onNavigate(entry.route) }
                     }
-                    Spacer(Modifier.height(HermesSpacing.lg))
+                    Spacer(Modifier.height(HermesSpacing.sm))
                     HorizontalDivider(
                         Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -369,7 +373,7 @@ fun AppDrawerContent(
 private fun DrawerSectionTitle(text: String) {
     Text(
         text,
-        modifier = Modifier.padding(start = HermesSpacing.md, top = HermesSpacing.sm, bottom = HermesSpacing.xs),
+        modifier = Modifier.padding(start = HermesSpacing.md, top = HermesSpacing.xs, bottom = 2.dp),
         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -391,8 +395,8 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
         }
     ) {
         Row(
-            Modifier.defaultMinSize(minHeight = 48.dp)
-                .padding(horizontal = HermesSpacing.sm, vertical = HermesSpacing.xs),
+            Modifier.defaultMinSize(minHeight = 44.dp)
+                .padding(horizontal = HermesSpacing.sm, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -407,7 +411,7 @@ private fun DrawerEntry(entry: DrawerEntrySpec, current: HermesRoute, badge: Str
             Spacer(Modifier.width(HermesSpacing.md))
             Text(
                 entry.title, modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -439,8 +443,8 @@ private fun RecentSessionRow(session: ChatSessions.Recent, isCurrent: Boolean, o
         }
     ) {
         Row(
-            Modifier.defaultMinSize(minHeight = 44.dp)
-                .padding(horizontal = HermesSpacing.sm, vertical = 6.dp),
+            Modifier.defaultMinSize(minHeight = 42.dp)
+                .padding(horizontal = HermesSpacing.sm, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HermesIcon(

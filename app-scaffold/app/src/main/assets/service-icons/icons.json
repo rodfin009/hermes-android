@@ -48,5 +48,37 @@
     "file": "signal.svg",
     "source": "simple-icons/icons/signal.svg",
     "sha": "c8ee507f2adb4df2a16f7dabdb53a37f953f1f35"
+  },
+  "gmail": {
+    "file": "gmail.svg",
+    "source": "simple-icons/icons/gmail.svg"
+  },
+  "calendar": {
+    "file": "calendar.svg",
+    "source": "simple-icons/icons/googlecalendar.svg"
+  },
+  "sheets": {
+    "file": "sheets.svg",
+    "source": "simple-icons/icons/googlesheets.svg"
+  },
+  "docs": {
+    "file": "docs.svg",
+    "source": "simple-icons/icons/googledocs.svg"
+  },
+  "tasks": {
+    "file": "tasks.svg",
+    "source": "simple-icons/icons/googletasks.svg"
+  },
+  "metaai": {
+    "file": "metaai.svg",
+    "source": "simple-icons/icons/meta.svg"
+  },
+  "contacts": {
+    "file": "contacts.png",
+    "source": "official contacts.google.com favicon"
+  },
+  "outlook": {
+    "file": "outlook.png",
+    "source": "official outlook.live.com favicon"
   }
 }

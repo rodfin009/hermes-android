@@ -45,7 +45,11 @@ class HermesData(private val context: Context) {
         root.walkTopDown().maxDepth(3)
             .filter { it.isFile && it.name == "SKILL.md" }
             .forEach { skillMd ->
-                val text = try { skillMd.readText() } catch (_: Exception) { "" }
+                // أول 2KB تكفي للـfront-matter؛ قراءة الملف كاملاً لكل
+                // مهارة عند كل إقلاع كانت عملاً زائداً.
+                val text = try {
+                    skillMd.inputStream().use { String(it.readNBytes(2048), Charsets.UTF_8) }
+                } catch (_: Exception) { "" }
                 val name = frontMatter(text, "name") ?: skillMd.parentFile?.name ?: "skill"
                 val desc = frontMatter(text, "description") ?: firstLine(text)
                 val dir = skillMd.parentFile ?: root
@@ -113,6 +117,48 @@ class HermesData(private val context: Context) {
         }
     }
 
+    // ذاكرة mtime+size لملفي .env/config (كانت تُقرأ لكل منصة على حدة).
+    private fun stamp(f: File) = f.lastModified() to f.length()
+
+    @Volatile private var envLinesCache: Pair<Pair<Long, Long>, List<String>>? = null
+    private fun envLines(): List<String> {
+        val env = File(hermesDir, ".env")
+        if (!env.exists()) { envLinesCache = null; return emptyList() }
+        val st = stamp(env)
+        envLinesCache?.takeIf { it.first == st }?.let { return it.second }
+        val lines = try { env.readLines() } catch (_: Exception) { emptyList() }
+        envLinesCache = st to lines
+        return lines
+    }
+
+    @Volatile private var configTextCache: Pair<Pair<Long, Long>, String>? = null
+    private fun configText(): String {
+        val f = File(hermesDir, "config.yaml")
+        if (!f.exists()) { configTextCache = null; return "" }
+        val st = stamp(f)
+        configTextCache?.takeIf { it.first == st }?.let { return it.second }
+        val t = try { f.readText() } catch (_: Exception) { "" }
+        configTextCache = st to t
+        return t
+    }
+
+    /** تحليل سطر .env واحد بدلالة واحدة لكل القرّاء. */
+    private fun parseEnvLine(line: String): Pair<String, String>? {
+        val s = line.trim()
+        if (s.isEmpty() || s.startsWith("#") || '=' !in s) return null
+        val k = s.substringBefore('=').trim().removePrefix("export ").trim()
+        var v = s.substringAfter('=').trim()
+        if (v.length >= 2 &&
+            ((v.startsWith("\"") && v.endsWith("\"")) ||
+                (v.startsWith("'") && v.endsWith("'")))
+        ) {
+            v = v.substring(1, v.length - 1)
+        } else {
+            v = v.substringBefore(" #").trim()
+        }
+        return k to v
+    }
+
     // ---- بوابات المراسلة ----
     /** منصة مفعّلة إن وجد مفتاحها في .env أو ذكرها في config.yaml. */
     fun gatewayConfigured(platform: String): Boolean {
@@ -127,19 +173,146 @@ class HermesData(private val context: Context) {
             "Signal" to "SIGNAL_"
         )
         val key = envKeys[platform] ?: return false
-        val env = File(hermesDir, ".env")
-        if (env.exists() && env.readLines().any {
-                it.startsWith(key) && it.substringAfter('=', "").isNotBlank()
-            }) return true
-        val config = File(hermesDir, "config.yaml")
-        return config.exists() && config.readText()
-            .contains(platform.lowercase(), ignoreCase = true)
+        val envOk = envLines().mapNotNull(::parseEnvLine).any { (k, v) ->
+            k.startsWith(key) && !k.endsWith("_ENABLED") &&
+                v.isNotEmpty() && !v.equals("false", true) && !v.equals("0", true)
+        }
+        if (envOk) return true
+        return configText().contains(platform.lowercase(), ignoreCase = true)
+    }
+
+    // ---- قراءة مباشرة من ملفات rootfs (تسريع الإقلاع) ----
+    // config.yaml و.env ملفات عادية داخل rootfs يقرأها أندرويد مباشرة؛
+    // تشغيل `hermes config get`/Python عبر PRoot لكل قيمة كان يطلق
+    // عملية Python كاملة تنافس إقلاع Gateway. الكتابة تبقى عبر Hermes.
+
+    data class ConfigValues(
+        val disabledToolsets: Set<String>?,
+        val maxConcurrentChildren: Int?,
+        val reasoningEffort: String?
+    )
+
+    /** يقرأ قيم الإقلاع من config.yaml؛ null لكل قيمة غائبة/غير مقروءة. */
+    fun readConfigValues(): ConfigValues {
+        val text = configText()
+        if (text.isEmpty()) return ConfigValues(null, null, null)
+        var section = ""
+        var keyIndent = -1
+        var disabled: Set<String>? = null
+        var maxChildren: Int? = null
+        var effort: String? = null
+        var inDisabledList = false
+        val collected = mutableSetOf<String>()
+
+        fun stripComment(raw: String): String {
+            var inSingle = false
+            var inDouble = false
+            for (i in raw.indices) {
+                when (raw[i]) {
+                    '\'' -> if (!inDouble) inSingle = !inSingle
+                    '"' -> if (!inSingle) inDouble = !inDouble
+                    '#' -> if (!inSingle && !inDouble &&
+                        (i == 0 || raw[i - 1].isWhitespace())
+                    ) {
+                        return raw.substring(0, i).trim()
+                    }
+                }
+            }
+            return raw.trim()
+        }
+
+        try {
+            for (raw in text.lineSequence()) {
+                val trimmedStart = raw.trimStart()
+                if (trimmedStart.isEmpty() || trimmedStart.startsWith("#")) continue
+                val indent = raw.length - trimmedStart.length
+                val line = trimmedStart
+                if (inDisabledList) {
+                    if (line.startsWith("- ")) {
+                        val item = stripComment(line.removePrefix("- "))
+                            .trim('"', '\'')
+                        if (item.isNotEmpty()) collected.add(item)
+                        continue
+                    }
+                    inDisabledList = false
+                    disabled = collected.toSet()
+                }
+                if (indent == 0) {
+                    section = line.substringBefore(':').trim()
+                    keyIndent = -1
+                    continue
+                }
+                if (keyIndent < 0) keyIndent = indent
+                if (indent != keyIndent) continue
+                val key = line.substringBefore(':').trim()
+                val value = stripComment(line.substringAfter(':', ""))
+                when {
+                    section == "agent" && key == "disabled_toolsets" -> when {
+                        value.startsWith("[") -> disabled = value.trim('[', ']')
+                            .split(',').map { it.trim().trim('"', '\'') }
+                            .filter { it.isNotEmpty() }.toSet()
+                        value.isEmpty() -> {
+                            collected.clear()
+                            inDisabledList = true
+                        }
+                        value.equals("null", true) || value == "~" -> disabled = null
+                    }
+                    section == "agent" && key == "reasoning_effort" ->
+                        effort = value.trim('"', '\'').takeIf {
+                            it.isNotEmpty() && !it.equals("null", true) && it != "~"
+                        }
+                    section == "delegation" && key == "max_concurrent_children" ->
+                        maxChildren = value.trim('"', '\'').toIntOrNull()
+                }
+            }
+            if (inDisabledList) disabled = collected.toSet()
+        } catch (_: Exception) {
+            return ConfigValues(null, null, null)
+        }
+        return ConfigValues(disabled, maxChildren, effort)
+    }
+
+    /** قيم .env المطلوبة مباشرة من الملف (نفس منطق سكربت Python السابق). */
+    fun readEnvValues(keys: Collection<String>): Map<String, String> {
+        val wanted = keys.toSet()
+        val values = mutableMapOf<String, String>()
+        envLines().mapNotNull(::parseEnvLine).forEach { (k, v) ->
+            if (k in wanted) values[k] = v
+        }
+        return values
+    }
+
+    /**
+     * جاهزية أداة MCP من وجود الملفات في rootfs مباشرة (نفس دلالة
+     * checkMcpRuntimeScript بـverify_pkg=false دون عملية Python).
+     * Triple(ready, detail, unverified).
+     */
+    fun mcpRuntimeReady(kind: String): Triple<Boolean, String, Boolean> {
+        val rootfs = File(context.filesDir, "ubuntu-rootfs")
+        fun existsOrSymlink(f: File): Boolean = f.exists() || runCatching {
+            java.nio.file.Files.isSymbolicLink(f.toPath())
+        }.getOrDefault(false)
+        if (kind == "github_release") {
+            val bin = File(rootfs, "usr/local/bin/github-mcp-server")
+            val ok = existsOrSymlink(bin) && (bin.canExecute() || bin.length() > 0L)
+            return Triple(ok, if (ok) "جاهز" else "غير مثبّت بعد", false)
+        }
+        val dirs = listOf("usr/local/bin", "usr/bin", "root/.local/bin", "root/.nvm/versions/node")
+        fun exists(name: String): Boolean = dirs.any { d ->
+            val dir = File(rootfs, d)
+            existsOrSymlink(File(dir, name)) ||
+                (dir.listFiles()?.any { existsOrSymlink(File(it, "bin/$name")) } == true)
+        }
+        if (!exists("npx") || !exists("node")) {
+            return Triple(false, "بيئة Node.js غير مثبّتة داخل التطبيق", false)
+        }
+        return Triple(false, "متاح عند التشغيل — يحتاج فحصاً", true)
     }
 
     /** حجم rootfs بالبايت (لشاشة الإعدادات). */
     fun rootfsSizeBytes(): Long {
-        val root = File(hermesDir.parentFile?.parentFile ?: hermesDir, "")
-        val rootfs = File(root, "ubuntu-rootfs")
+        // hermesDir=<files>/ubuntu-rootfs/root/.hermes؛ الجذر قبل مستويين.
+        val rootfs = hermesDir.parentFile?.parentFile ?: return 0
         if (!rootfs.exists()) return 0
         return rootfs.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }

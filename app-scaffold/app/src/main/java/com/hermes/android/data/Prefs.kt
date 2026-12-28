@@ -64,6 +64,26 @@ object Prefs {
     fun setNotificationPermissionAsked(context: Context, v: Boolean) =
         prefs(context).edit().putBoolean("notificationPermissionAsked", v).apply()
 
+    /** آخر فحص تحديث صامت (تقييد 6 ساعات؛ الفحص اليدوي فوري دائماً). */
+    fun lastSilentUpdateCheck(context: Context): Long =
+        prefs(context).getLong("lastSilentUpdateCheck", 0L)
+    fun setLastSilentUpdateCheck(context: Context, v: Long) =
+        prefs(context).edit().putLong("lastSilentUpdateCheck", v).apply()
+
+    /** حجم rootfs المحسوب آخر مرة + وقته (إعادة حساب يومية كحد أقصى). */
+    fun rootfsSizeCache(context: Context): Pair<Long, Long> =
+        prefs(context).getLong("rootfsSizeBytes", 0L) to
+            prefs(context).getLong("rootfsSizeAt", 0L)
+    fun setRootfsSizeCache(context: Context, bytes: Long, at: Long) =
+        prefs(context).edit().putLong("rootfsSizeBytes", bytes)
+            .putLong("rootfsSizeAt", at).apply()
+
+    /** زمن إقلاع Gateway الأخير حتى /health سليم (قياس حقيقي). */
+    fun lastGatewayBootMs(context: Context): Long =
+        prefs(context).getLong("lastGatewayBootMs", 0L)
+    fun setLastGatewayBootMs(context: Context, v: Long) =
+        prefs(context).edit().putLong("lastGatewayBootMs", v).apply()
+
     fun gatewayWanted(context: Context): Boolean =
         prefs(context).getBoolean("gatewayWanted", true)
     fun setGatewayWanted(context: Context, v: Boolean) =

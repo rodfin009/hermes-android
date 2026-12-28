@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [2]  # links-page verification; part 1 screens unchanged
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -35,8 +35,8 @@ jobs:
         run: >-
           gradle assembleDebug --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=204
-          -PhermesVersionName=1.0.104
+          -PhermesVersionCode=211
+          -PhermesVersionName=1.0.111
       - name: Capture screens on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

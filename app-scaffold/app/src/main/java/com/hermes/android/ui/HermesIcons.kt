@@ -22,6 +22,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as LucideR
+import com.hermes.android.R
 
 /** أيقونات Hermes — مصدر Lucide واحد، تلوين صلب فقط. */
 object HermesIcons {
@@ -30,6 +31,7 @@ object HermesIcons {
     @DrawableRes val Chat: Int = LucideR.drawable.lucide_ic_message_circle
     @DrawableRes val Chats: Int = LucideR.drawable.lucide_ic_messages_square
     @DrawableRes val NewChat: Int = LucideR.drawable.lucide_ic_square_pen
+    @DrawableRes val NewChatMark: Int = R.drawable.ic_hermes_new_chat
     @DrawableRes val System: Int = LucideR.drawable.lucide_ic_activity
     @DrawableRes val Resources: Int = LucideR.drawable.lucide_ic_cpu
     @DrawableRes val Preview: Int = LucideR.drawable.lucide_ic_monitor
@@ -95,6 +97,8 @@ object HermesIcons {
     @DrawableRes val Retry: Int = LucideR.drawable.lucide_ic_rotate_ccw
     @DrawableRes val ScrollBottom: Int = LucideR.drawable.lucide_ic_chevrons_down
     @DrawableRes val ExternalLink: Int = LucideR.drawable.lucide_ic_external_link
+    // أيقونة روابط مميزة (سلسلة) — ليست سهماً خارجياً مضللاً.
+    @DrawableRes val Links: Int = R.drawable.ic_hermes_links
     @DrawableRes val Lock: Int = LucideR.drawable.lucide_ic_lock
     @DrawableRes val Eraser: Int = LucideR.drawable.lucide_ic_eraser
     // أدوات الوكيل: أيقونات دلالية حقيقية + مراقبة الوكلاء
@@ -105,6 +109,7 @@ object HermesIcons {
     @DrawableRes val FileSearch: Int = LucideR.drawable.lucide_ic_file_search
     @DrawableRes val Browser: Int = LucideR.drawable.lucide_ic_compass
     @DrawableRes val Image: Int = LucideR.drawable.lucide_ic_image
+    @DrawableRes val Camera: Int = R.drawable.ic_hermes_camera
     @DrawableRes val Video: Int = LucideR.drawable.lucide_ic_film
     @DrawableRes val Audio: Int = LucideR.drawable.lucide_ic_music
     @DrawableRes val Git: Int = LucideR.drawable.lucide_ic_git_branch

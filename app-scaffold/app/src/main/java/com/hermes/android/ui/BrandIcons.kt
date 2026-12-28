@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.annotation.DrawableRes
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,11 +30,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -322,6 +326,9 @@ private data class LogoAsset(
 )
 
 private val logoCache = mutableMapOf<String, LogoAsset?>()
+private val servicePathCache =
+    mutableMapOf<String, List<Pair<androidx.compose.ui.graphics.Path, Color?>>>()
+private val servicePngCache = mutableMapOf<String, androidx.compose.ui.graphics.ImageBitmap?>()
 private var logoIndex: Map<String, String>? = null
 
 private fun svgAttr(tag: String, name: String): String? =
@@ -505,8 +512,31 @@ private val serviceIconColors = mapOf(
     "discord" to Color(0xFF5865F2),
     "whatsapp" to Color(0xFF25D366),
     "matrix" to Color(0xFFEDEFF5),
-    "signal" to Color(0xFF3A76F0)
+    "signal" to Color(0xFF3A76F0),
+    "slack" to Color(0xFF611F69),
+    "gmail" to Color(0xFFEA4335),
+    "calendar" to Color(0xFF4285F4),
+    "sheets" to Color(0xFF34A853),
+    "docs" to Color(0xFF4285F4),
+    "tasks" to Color(0xFF4285F4),
+    "metaai" to Color(0xFF0082FB),
+    "contacts" to Color(0xFF4285F4),
+    "outlook" to Color(0xFF0078D4)
 )
+
+/**
+ * أيقونات تُرسم من vector drawables لا من PathParser: مسارات Simple Icons
+ * لـDiscord/WhatsApp تحمل أعلام أقواس مضغوطة يسيء PathParser تحليلها فتُقصّ،
+ * بينما aapt يحلّلها صحيحة. Slack علامة hash بألوان العلامة.
+ */
+@DrawableRes
+private fun serviceVectorRes(key: String): Int? = when (key) {
+    "discord" -> com.hermes.android.R.drawable.ic_service_discord
+    "whatsapp" -> com.hermes.android.R.drawable.ic_service_whatsapp
+    "linear" -> com.hermes.android.R.drawable.ic_service_linear
+    "slack" -> com.hermes.android.R.drawable.ic_service_slack
+    else -> null
+}
 
 fun hasServiceIcon(id: String): Boolean = id.lowercase() in serviceIconColors
 
@@ -520,7 +550,20 @@ fun ServiceIcon(
 ) {
     val context = LocalContext.current
     val key = id.lowercase()
-    val paths = remember(key) {
+    val vectorRes = serviceVectorRes(key)
+    // PNG الرسمي أولاً (جهات الاتصال/Outlook)؛ لا تحليل SVG إن وُجد بديل.
+    val png = remember(key) {
+        if (vectorRes != null) null
+        else if (servicePngCache.containsKey(key)) servicePngCache[key]
+        else runCatching {
+            context.assets.open("service-icons/$key.png").use {
+                BitmapFactory.decodeStream(it)?.asImageBitmap()
+            }
+        }.getOrNull().also { servicePngCache[key] = it }
+    }
+    val paths = remember(key, png, vectorRes) {
+        if (png != null || vectorRes != null) return@remember emptyList()
+        servicePathCache[key]?.let { return@remember it }
         runCatching {
             val text = context.assets.open("service-icons/$key.svg").bufferedReader().readText()
             Regex("""<path\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -530,10 +573,20 @@ fun ServiceIcon(
                         if (m.value.contains("evenodd", ignoreCase = true)) {
                             path.fillType = PathFillType.EvenOdd
                         }
-                        path
+                        val rawFill = svgAttr(m.value, "fill")?.trim()?.lowercase()
+                        val fill = when {
+                            rawFill == null || rawFill == "none" ||
+                                rawFill == "transparent" -> null
+                            rawFill.startsWith("#") && rawFill.length == 4 ->
+                                rawFill.drop(1).map { "$it$it" }.joinToString("")
+                                    .toLongOrNull(16)?.let { Color(0xFF000000 or it) }
+                            else -> rawFill.removePrefix("#").toLongOrNull(16)
+                                ?.let { Color(0xFF000000 or it) }
+                        }
+                        path to fill
                     }
                 }.toList()
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()).also { servicePathCache[key] = it }
     }
     val shape = RoundedCornerShape(size * 0.32f)
     Box(
@@ -544,11 +597,50 @@ fun ServiceIcon(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape),
         contentAlignment = Alignment.Center
     ) {
-        if (paths.isNotEmpty()) {
-            Canvas(Modifier.matchParentSize().padding(size * 0.22f)) {
+        if (key == "linear") {
+            // مسار Simple Icons لـLinear يُقصّ في PathParser وaapt معاً
+            // (ثبت بالمحاكي مرتين)؛ تُرسم العلامة: دائرة وخطوط قطرية مقصوصة بها.
+            Canvas(Modifier.matchParentSize().padding(size * 0.20f)) {
+                val r = minOf(this.size.width, this.size.height) / 2f
+                val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                drawCircle(Color(0xFF5E6AD2), radius = r, center = c)
+                val circle = Path().apply {
+                    addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r))
+                }
+                clipPath(circle) {
+                    for (i in -1..2) {
+                        val off = i * r * 0.52f
+                        drawLine(
+                            LogoTile,
+                            Offset(c.x - r + off, c.y + r),
+                            Offset(c.x + off, c.y),
+                            strokeWidth = r * 0.20f
+                        )
+                    }
+                }
+            }
+        } else if (png != null) {
+            Image(
+                bitmap = png,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize().padding(size * 0.16f),
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High
+            )
+        } else if (vectorRes != null) {
+            Icon(
+                painter = painterResource(vectorRes),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize().padding(size * 0.20f),
+                tint = Color.Unspecified
+            )
+        } else if (paths.isNotEmpty()) {
+            Canvas(Modifier.matchParentSize().padding(size * 0.20f)) {
                 val s = minOf(this.size.width / 24f, this.size.height / 24f)
                 withTransform({ scale(s, s, Offset.Zero) }) {
-                    paths.forEach { drawPath(it, serviceIconColors[key] ?: Color(0xFFEDEFF5)) }
+                    paths.forEach { (path, fill) ->
+                        drawPath(path, fill ?: serviceIconColors[key] ?: Color(0xFFEDEFF5))
+                    }
                 }
             }
         } else {

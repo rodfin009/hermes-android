@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -657,10 +658,19 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
 
         PlainSection("بوابات المراسلة") {
             Text(
-                "أدخل التوكن أو بيانات المنصة واضغط حفظ وتفعيل؛ تُخزَّن الأسرار محلياً في ~/.hermes/.env بصلاحية 600.",
+                "أدخل التوكن أو بيانات المنصة واضغط حفظ وتفعيل؛ تُخزَّن الأسرار محلياً بصلاحية 600 في:",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            // مسار تقني في سطر LTR مستقل حتى لا ينعكس داخل النص العربي.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    "~/.hermes/.env",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             state.gateways.forEach { platform ->
                 val spec = HermesGatewayCatalog.byId(platform.id)
@@ -803,7 +813,7 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     pendingClearSpec?.let { spec ->
         ConfirmDialog(
             title = "مسح بيانات ${spec.displayName}؟",
-            text = "ستُحذف مفاتيح المنصة من ~/.hermes/.env وتُعطَّل في config.yaml. لن تتأثر بقية المنصات أو مفاتيح المزوّدين.",
+            text = "ستُحذف مفاتيح المنصة من \u2066~/.hermes/.env\u2069 وتُعطَّل في config.yaml. لن تتأثر بقية المنصات أو مفاتيح المزوّدين.",
             confirmLabel = "مسح",
             onConfirm = {
                 state.clearGatewayConfig(spec)

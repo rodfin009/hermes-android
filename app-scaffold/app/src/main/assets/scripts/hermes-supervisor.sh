@@ -7,13 +7,53 @@
 set -u
 export HOME="${HOME:-/root}"
 export PATH="$HOME/.local/bin:$HOME/.hermes/bin:/usr/local/bin:$PATH"
+# UTF-8 mode يلغي فحوص locale عند إقلاع Python (الـlocale أصلاً
+# C.UTF-8). لا PYTHONOPTIMIZE: يحذف asserts ويقلب __debug__ في كل
+# مكتبات Gateway مقابل مكسب سرعة مهمل (مراجعة DeepSeek 2026-12-28).
+# لا PYTHONDONTWRITEBYTECODE: بعد تحديث Hermes نحتاج كتابة .pyc مرة
+# واحدة ثم تُقرأ من القرص في كل إقلاع لاحق.
+export PYTHONUTF8=1
 mkdir -p "$HOME/.hermes/logs"
+# Rotate: keep the log bounded instead of growing forever.
+if [ -f "$HOME/.hermes/logs/supervisor.log" ] && \
+   [ "$(stat -c%s "$HOME/.hermes/logs/supervisor.log" 2>/dev/null || echo 0)" -gt 1048576 ]; then
+  tail -c 262144 "$HOME/.hermes/logs/supervisor.log" > "$HOME/.hermes/logs/supervisor.log.tmp" \
+    && mv "$HOME/.hermes/logs/supervisor.log.tmp" "$HOME/.hermes/logs/supervisor.log"
+fi
 exec >>"$HOME/.hermes/logs/supervisor.log" 2>&1
 
 child=""
+watchdog=""
+
+kill_child() {
+  [ -z "$child" ] && return
+  # Signal the whole process group (setsid below) so forked Python/MCP
+  # children cannot keep port 8642 bound after stop.
+  kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$child" 2>/dev/null || break
+    sleep 0.2
+  done
+  kill -KILL -- "-$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null
+  child=""
+}
+
+# Real HTTP /health (zero-fork via bash /dev/tcp): a wedged Python
+# event loop still accepts TCP, so connect-only checks miss hangs.
+check_health() {
+  (
+    exec 3<>/dev/tcp/127.0.0.1/8642 || exit 1
+    printf 'GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' >&3 || exit 1
+    IFS= read -t 2 -r status <&3 || exit 1
+    exec 3>&-
+    [[ "$status" == *" 200 "* || "$status" == *" 204 "* ]]
+  ) 2>/dev/null
+}
+
 stop() {
   echo "[$(date -Is)] supervisor stopping"
-  [ -n "$child" ] && kill -TERM "$child" 2>/dev/null
+  [ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null
+  kill_child
   exit 0
 }
 trap stop TERM INT
@@ -21,19 +61,56 @@ trap stop TERM INT
 backoff=5
 while true; do
   echo "[$(date -Is)] starting: hermes gateway run"
-  hermes gateway run &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid hermes gateway run &
+  else
+    hermes gateway run &
+  fi
   child=$!
-  # Liveness probe (public /health route) once the API server is up.
-  ( for _ in $(seq 1 30); do
-      sleep 2
-      if curl -fsS --max-time 2 http://127.0.0.1:8642/health >/dev/null 2>&1; then
-        echo "[$(date -Is)] API server healthy on 127.0.0.1:8642"
-        exit 0
+  started=$SECONDS
+
+  # One watchdog subprocess: logs health once, warns at 120s, and
+  # restarts a gateway that was healthy then fails /health 6x (30s).
+  # bash /dev/tcp instead of forking curl under PRoot.
+  (
+    fails=0
+    announced=0
+    t=0
+    while kill -0 "$child" 2>/dev/null; do
+      sleep 5
+      t=$((t + 5))
+      if check_health; then
+        if [ "$announced" != 1 ]; then
+          echo "[$(date -Is)] API server healthy on 127.0.0.1:8642"
+          announced=1
+        fi
+        fails=0
+      elif [ "$announced" = 1 ]; then
+        fails=$((fails + 1))
+        if [ "$fails" -ge 6 ]; then
+          echo "[$(date -Is)] watchdog: /health failed 6x, restarting gateway"
+          kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null
+          sleep 2
+          kill -KILL -- "-$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null
+          break
+        fi
+      elif [ "$t" -ge 120 ] && [ "$announced" = 0 ]; then
+        echo "[$(date -Is)] WARNING: /health not answering after 120s"
+        announced=2
       fi
     done
-    echo "[$(date -Is)] WARNING: /health not answering after 60s" ) &
+  ) &
+  watchdog=$!
+
   wait "$child"
   code=$?
+  kill "$watchdog" 2>/dev/null
+  wait "$watchdog" 2>/dev/null || true
+  child=""
+  watchdog=""
+
+  # Healthy for a minute => reset backoff so a later crash restarts fast.
+  [ $((SECONDS - started)) -ge 60 ] && backoff=5
   echo "[$(date -Is)] gateway exited ($code), restarting in ${backoff}s"
   sleep "$backoff"
   [ "$backoff" -lt 60 ] && backoff=$((backoff * 2))
