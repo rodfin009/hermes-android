@@ -102,9 +102,10 @@ fun LinksScreen(state: HermesUiState) {
     pendingDisconnect?.let { spec ->
         ConfirmDialog(
             title = "إلغاء ربط ${spec.displayName}؟",
-            text = if (spec.mcp != null)
-                "سيُحذف رمز الوصول وتُعطَّل الأدوات المرتبطة بهذه الخدمة."
-            else "سيُحذف رمز الوصول المحفوظ لهذه الخدمة.",
+            text = (if (spec.mcp != null)
+                "سيُحذف رمز الوصول من الجهاز وتُعطَّل الأدوات المرتبطة بهذه الخدمة. "
+            else "سيُحذف رمز الوصول المحفوظ من الجهاز. ") +
+                "لإبطال الوصول نهائياً احذف التطبيق من حساب المزوّد أيضاً.",
             confirmLabel = "إلغاء الربط",
             onConfirm = {
                 state.disconnectLink(spec)
@@ -526,7 +527,7 @@ private fun LinkDetailScreen(
             ) { state.setLinkPermission(spec, "background", it) }
         }
         Text(
-            "تُحفظ الأذونات وتُكتب للوكيل؛ رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً، و«اسأل» يلزمه بطلب موافقتك قبل الإجراء.",
+            "تُحفظ الأذونات وتُكتب للوكيل في ملف أذونات؛ رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً، و«اسأل» تعني أن يطلب موافقتك قبل الإجراء.",
             style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
         )
 
@@ -536,22 +537,28 @@ private fun LinkDetailScreen(
             GroupCard {
                 spec.settingsAr.forEachIndexed { index, item ->
                     if (index > 0) Hairline()
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(HermesSpacing.md)
-                    ) {
-                        Text(
-                            item, Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium, maxLines = 1
-                        )
-                        Text(
-                            permissionSummary(perms),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.onSurfaceVariant, maxLines = 1
-                        )
+                    var value by remember(spec.id, item) {
+                        mutableStateOf(state.linkSettings[spec.id]?.get(item) ?: "")
                     }
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = {
+                            value = it
+                            state.setLinkSetting(spec, item, it)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        singleLine = true,
+                        label = { Text(item) },
+                        placeholder = { Text("اختياري") },
+                        shape = RoundedCornerShape(HermesRadius.md),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = c.surfaceContainerLow,
+                            focusedContainerColor = c.surfaceContainerLow,
+                            unfocusedBorderColor = c.outlineVariant.copy(alpha = 0.50f),
+                            focusedBorderColor = c.primary.copy(alpha = 0.70f)
+                        )
+                    )
                 }
                 if (spec.scopes.isNotEmpty()) {
                     Hairline()

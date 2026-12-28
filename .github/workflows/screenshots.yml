@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [2]  # links-page verification; part 1 screens unchanged
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM

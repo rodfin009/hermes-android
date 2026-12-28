@@ -160,7 +160,7 @@ PART1_SHOTS=(
 )
 PART2_SHOTS=(
   15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
-  19-drawer-links 19-links 19b-link-detail 19c-links-search 20-long-bottom 21-long-scrolled-up 22-long-back-down
+  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 20-long-bottom 21-long-scrolled-up 22-long-back-down
 )
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
@@ -477,9 +477,17 @@ grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LIN
 tap "GitHub" exact || tap "GitHub" contains
 sleep 2
 shot 19b-link-detail
-for needle in "الحسابات" "demo-user" "إضافة حساب جديد" "الأذونات" "القراءة" "الكتابة" "إجراءات الخلفية" "سماح" "اسأل" "رفض" "إلغاء الربط"; do
+for needle in "الحسابات" "demo-user" "إضافة حساب جديد" "الأذونات" "القراءة" "الكتابة" "إجراءات الخلفية" "سماح" "اسأل" "رفض"; do
   grep -q "$needle" shots/19b-link-detail.xml || { fail "MISSING LINK DETAIL TEXT in 19b: $needle"; LINKS_OK=0; }
 done
+adb shell input swipe 540 1800 540 600 400; sleep 1
+adb shell input swipe 540 1800 540 600 400; sleep 2
+shot 19d-link-detail-bottom
+for needle in "إعدادات GitHub" "المستودعات المسموحة" "نطاقات التفويض" "أداة الوكيل" "إلغاء الربط"; do
+  grep -q "$needle" shots/19d-link-detail-bottom.xml || { fail "MISSING LINK DETAIL BOTTOM TEXT in 19d: $needle"; LINKS_OK=0; }
+done
+adb shell input swipe 540 600 540 1800 400; sleep 1
+adb shell input swipe 540 600 540 1800 400; sleep 1
 # بحث يصفّي القائمة
 tap "رجوع إلى الروابط" desc || true
 sleep 1

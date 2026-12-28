@@ -945,38 +945,29 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         linksPrefs.edit().remove("accounts_" + spec.id).apply()
     }
 
-    /**
-     * تطبيق إذن فعلياً: يُحفظ في التطبيق، ويُكتب إلى ~/.hermes/links-permissions.json
-     * ليقرأه الوكيل، ورفض القراءة والكتابة معاً يعطّل خادم MCP للخدمة في config.yaml
-     * (وإعادة السماح تفعّله إن كان مثبّتاً). «اسأل» يلزم الوكيل بطلب الموافقة قبل الإجراء.
-     */
-    fun setLinkPermission(spec: LinkServiceSpec, kind: String, value: LinkPermission) {
-        val cur = linkPermissions[spec.id] ?: LinkPermissions()
-        val next = when (kind) {
-            "read" -> cur.copy(read = value)
-            "write" -> cur.copy(write = value)
-            else -> cur.copy(background = value)
+    /** إعدادات كل خدمة بحسب موضوعها (قيم نصية يحررها المستخدم، تُكتب للوكيل). */
+    val linkSettings = mutableStateMapOf<String, Map<String, String>>().apply {
+        HermesLinksCatalog.all.forEach { spec ->
+            put(spec.id, spec.settingsAr.associateWith { topic ->
+                linksPrefs.getString("setting_" + spec.id + "_" + topic, "") ?: ""
+            })
         }
-        linkPermissions[spec.id] = next
-        linksPrefs.edit().putString(
-            "perm_" + spec.id, "${next.read},${next.write},${next.background}"
-        ).apply()
+    }
+
+    fun setLinkSetting(spec: LinkServiceSpec, topic: String, value: String) {
+        val next = (linkSettings[spec.id] ?: emptyMap()) + (topic to value)
+        linkSettings[spec.id] = next
+        linksPrefs.edit().putString("setting_" + spec.id + "_" + topic, value).apply()
+        writeLinksPolicyFile()
+    }
+
+    /** يكتب الأذونات والإعدادات وخريطة الأدوات إلى ملف يقرأه الوكيل. */
+    internal fun writeLinksPolicyFile() {
         if (debugLinksSeeded || !installer.isInstalled) return
-        val all = JSONObject()
-        HermesLinksCatalog.all.forEach { sp ->
-            val pm = linkPermissions[sp.id] ?: LinkPermissions()
-            all.put(sp.id, JSONObject()
-                .put("read", pm.read.name.lowercase())
-                .put("write", pm.write.name.lowercase())
-                .put("background", pm.background.name.lowercase()))
-        }
+        writeLinksPolicyFile()
         val mcp = spec.mcp
         val fullyDenied = next.read == LinkPermission.DENY && next.write == LinkPermission.DENY
         scope.launch(Dispatchers.IO) {
-            runPythonJson(
-                linksPermissionsScript,
-                JSONObject().put("path", "~/.hermes/links-permissions.json").put("data", all)
-            )
             if (mcp != null) {
                 runPythonJson(
                     configScript,
