@@ -30,9 +30,11 @@ data class OAuthService(
 object HermesOAuthClients {
     const val GITHUB_CLIENT_ID = "Ov23litXKg77wiBvkVQb"
     const val GITLAB_CLIENT_ID = ""
-    const val SLACK_CLIENT_ID = ""
+    const val SLACK_CLIENT_ID = "13023521420980.13013604439459"
     const val LINEAR_CLIENT_ID = ""
     const val GOOGLE_CLIENT_ID = ""
+    /** Android-type client (package+SHA-1 bound); used via AuthorizationClient, not loopback. */
+    const val GOOGLE_ANDROID_CLIENT_ID = "444689264680-d9eudchv8iq7qvd7eig0fu57nfpqu1t9.apps.googleusercontent.com"
     const val OUTLOOK_CLIENT_ID = ""
 }
 
