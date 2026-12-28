@@ -964,6 +964,42 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     /** يكتب الأذونات والإعدادات وخريطة الأدوات إلى ملف يقرأه الوكيل. */
     internal fun writeLinksPolicyFile() {
         if (debugLinksSeeded || !installer.isInstalled) return
+        val all = JSONObject()
+        HermesLinksCatalog.all.forEach { sp ->
+            val pm = linkPermissions[sp.id] ?: LinkPermissions()
+            all.put(sp.id, JSONObject()
+                .put("read", pm.read.name.lowercase())
+                .put("write", pm.write.name.lowercase())
+                .put("background", pm.background.name.lowercase())
+                .put("settings", JSONObject(linkSettings[sp.id] ?: emptyMap()))
+                .put("toolMap", JSONObject()
+                    .put("read", JSONArray(listOf("*get*", "*list*", "*search*", "*read*")))
+                    .put("write", JSONArray(listOf("*create*", "*update*", "*delete*", "*send*", "*post*")))))
+        }
+        scope.launch(Dispatchers.IO) {
+            runPythonJson(
+                linksPermissionsScript,
+                JSONObject().put("path", "~/.hermes/links-permissions.json").put("data", all)
+            )
+        }
+    }
+
+    /**
+     * تطبيق إذن فعلياً: يُحفظ في التطبيق ويُكتب للوكيل، ورفض القراءة والكتابة
+     * معاً يعطّل خادم MCP للخدمة في config.yaml (وإعادة السماح تفعّله).
+     */
+    fun setLinkPermission(spec: LinkServiceSpec, kind: String, value: LinkPermission) {
+        val cur = linkPermissions[spec.id] ?: LinkPermissions()
+        val next = when (kind) {
+            "read" -> cur.copy(read = value)
+            "write" -> cur.copy(write = value)
+            else -> cur.copy(background = value)
+        }
+        linkPermissions[spec.id] = next
+        linksPrefs.edit().putString(
+            "perm_" + spec.id, "${next.read},${next.write},${next.background}"
+        ).apply()
+        if (debugLinksSeeded || !installer.isInstalled) return
         writeLinksPolicyFile()
         val mcp = spec.mcp
         val fullyDenied = next.read == LinkPermission.DENY && next.write == LinkPermission.DENY
@@ -978,7 +1014,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             }
             withContext(Dispatchers.Main) {
                 if (mcp != null) {
-                    setLinkState(spec) { it.copy(mcpEnabled = !fullyDenied && it.mcpEnabled || !fullyDenied && it.status == LinkStatus.CONNECTED) }
+                    setLinkState(spec) {
+                        it.copy(mcpEnabled = !fullyDenied &&
+                            (it.mcpEnabled || it.status == LinkStatus.CONNECTED))
+                    }
                     loadMcpServers()
                 }
                 banner = if (fullyDenied && mcp != null)
