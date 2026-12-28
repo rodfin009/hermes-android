@@ -22,7 +22,8 @@ data class OAuthService(
     val deviceCodeUrl: String = "", val redirectUri: String = "",
     val scopes: List<String> = emptyList(), val envKeyAccess: String,
     val envKeyRefresh: String = "", val revocationUrl: String = "",
-    val extraAuthParams: Map<String, String> = emptyMap()
+    val extraAuthParams: Map<String, String> = emptyMap(),
+    val scopeParamName: String = "scope", val scopeSeparator: String = " "
 )
 
 /** Public client_ids only (registered once by the owner); never any secret. Blank = not configured. */
@@ -50,12 +51,13 @@ object HermesOAuthServices {
             authUrl = "https://slack.com/oauth/v2/authorize", tokenUrl = "https://slack.com/api/oauth.v2.access",
             redirectUri = "hermes://oauth/slack", scopes = listOf("channels:read", "chat:write"),
             envKeyAccess = "LINK_SLACK_TOKEN", envKeyRefresh = "LINK_SLACK_REFRESH_TOKEN",
-            revocationUrl = "https://slack.com/api/auth.revoke"),
+            revocationUrl = "https://slack.com/api/auth.revoke",
+            scopeParamName = "user_scope", scopeSeparator = ","),
         OAuthService("linear", "Linear", OAuthFlowType.PKCE_CUSTOM_SCHEME, HermesOAuthClients.LINEAR_CLIENT_ID,
             authUrl = "https://linear.app/oauth/authorize", tokenUrl = "https://api.linear.app/oauth/token",
             redirectUri = "hermes://oauth/linear", scopes = listOf("read", "write"),
             envKeyAccess = "LINEAR_API_KEY", envKeyRefresh = "LINEAR_REFRESH_TOKEN",
-            revocationUrl = "https://api.linear.app/oauth/revoke"),
+            revocationUrl = "https://api.linear.app/oauth/revoke", scopeSeparator = ","),
         OAuthService("gmail", "Gmail", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
             authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
             redirectUri = "http://127.0.0.1:8765/oauth2redirect",
@@ -108,7 +110,7 @@ object HermesOAuthServices {
         OAuthService("outlook", "Outlook", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.OUTLOOK_CLIENT_ID,
             authUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
             tokenUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
+            redirectUri = "http://localhost:8765/oauth2redirect",
             scopes = listOf("Mail.Read", "Mail.Send", "Calendars.ReadWrite", "User.Read", "offline_access"),
             envKeyAccess = "OUTLOOK_ACCESS_TOKEN", envKeyRefresh = "OUTLOOK_REFRESH_TOKEN")
     )
@@ -190,7 +192,7 @@ object OAuthEngine {
             .appendQueryParameter("client_id", service.clientId)
             .appendQueryParameter("redirect_uri", service.redirectUri)
             .appendQueryParameter("response_type", "code")
-            .appendQueryParameter("scope", service.scopes.joinToString(" "))
+            .appendQueryParameter(service.scopeParamName, service.scopes.joinToString(service.scopeSeparator))
             .appendQueryParameter("state", state)
             .appendQueryParameter("code_challenge", challenge(v))
             .appendQueryParameter("code_challenge_method", "S256")
@@ -210,9 +212,14 @@ object OAuthEngine {
             val json = httpForm(service.tokenUrl,
                 "client_id=${enc(service.clientId)}&code=${enc(code)}&code_verifier=${enc(stored.verifier)}" +
                     "&grant_type=authorization_code&redirect_uri=${enc(service.redirectUri)}")
+            val authedUser = json.optJSONObject("authed_user")
             val token = json.optString("access_token")
-            if (token.isBlank()) emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح."))
-            else emit(OAuthUiState.Success(token, json.optString("refresh_token")))
+                .ifBlank { authedUser?.optString("access_token").orEmpty() }
+            val refresh = json.optString("refresh_token")
+                .ifBlank { authedUser?.optString("refresh_token").orEmpty() }
+            if (token.isBlank() || json.optBoolean("ok", true).not())
+                emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح."))
+            else emit(OAuthUiState.Success(token, refresh))
         } catch (_: Exception) { emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح.")) }
     }
 

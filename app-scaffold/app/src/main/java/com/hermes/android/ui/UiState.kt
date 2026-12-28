@@ -1487,6 +1487,26 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 val i = messages.indexOfLast { it.id == replyId }
                 if (i >= 0) messages[i] = transform(messages[i])
             }
+            // تجميع تحديثات البث: إعادة تركيب الواجهة لكل رمز SSE هي سبب
+            // بطء ظهور النص. نحدّث الشاشة ٢٠ مرة/ثانية كحد أقصى، وأول
+            // جزء يظهر فوراً، وآخر جزء يُدفع بمؤقّت أو عند الانتهاء.
+            var lastFlushAt = 0L
+            var flushJob: Job? = null
+            fun flushReply() {
+                flushJob?.cancel(); flushJob = null
+                lastFlushAt = SystemClock.elapsedRealtime()
+                updateReply { it.copy(text = sb.toString(), steps = steps.toList(), thinkingMs = thoughtMs) }
+            }
+            fun scheduleFlush() {
+                val now = SystemClock.elapsedRealtime()
+                if (lastFlushAt == 0L || now - lastFlushAt >= 50L) { flushReply(); return }
+                if (flushJob == null) {
+                    flushJob = scope.launch {
+                        delay(50L - (now - lastFlushAt))
+                        if (generation == chatGeneration) flushReply()
+                    }
+                }
+            }
             try {
                 val healthy = withContext(Dispatchers.IO) {
                     runCatching { api.health() }.getOrDefault(false)
@@ -1513,7 +1533,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                                 else -> Unit
                             }
                             steps.applyChatActivity(event)
-                            updateReply { it.copy(steps = steps.toList()) }
+                            // أحداث الأدوات تظهر فوراً، دلتا التفكير تُجمَّع.
+                            if (event is ChatActivity.Reasoning || event is ChatActivity.ToolCallArguments) scheduleFlush() else flushReply()
                         }
                     }
                 ) { delta ->
@@ -1525,7 +1546,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         detectPreview(delta)
                         // بدء نص الرد يعني انتهاء الأدوات: لا دوران بعد الاكتمال.
                         steps.closeRunningTools()
-                        updateReply { it.copy(text = sb.toString(), steps = steps.toList(), thinkingMs = thoughtMs) }
+                        scheduleFlush()
                     }
                 }
                 if (sb.isEmpty()) {
@@ -1548,6 +1569,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     )
                 }
             } finally {
+                flushJob?.cancel(); flushJob = null
                 if (generation == chatGeneration) {
                     steps.finishChatActivity()
                     if (thoughtMs == 0L && firstActivityAt > 0L) {

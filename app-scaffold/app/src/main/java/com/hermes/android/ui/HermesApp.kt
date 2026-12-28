@@ -17,8 +17,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -421,27 +419,11 @@ fun HermesApp() {
                                     AnimatedContent(
                                         targetState = route,
                                         transitionSpec = {
-                                            val order = HermesRoute.entries
-                                            val forward =
-                                                order.indexOf(targetState) >= order.indexOf(initialState)
-                                            val dir = (if (forward) 1 else -1) *
-                                                (if (state.rtl) -1 else 1)
-                                            (
-                                                fadeIn(
-                                                    tween(
-                                                        HermesMotion.ENTER_MS,
-                                                        easing = FastOutSlowInEasing
-                                                    )
-                                                ) + slideInHorizontally(
-                                                    tween(
-                                                        HermesMotion.ENTER_MS,
-                                                        easing = FastOutSlowInEasing
-                                                    )
-                                                ) { dir * it / 10 }
-                                                ).togetherWith(
-                                                fadeOut(tween(HermesMotion.EXIT_MS)) +
-                                                    slideOutHorizontally(tween(HermesMotion.EXIT_MS)) { -dir * it / 14 }
-                                            )
+                                            // انتقال خفيف: تلاشٍ قصير فقط. الانزلاق
+                                            // كان يركّب ويرسم صفحتين كاملتين معاً
+                                            // فيبطئ التنقل بين الصفحات.
+                                            fadeIn(tween(140, easing = FastOutSlowInEasing))
+                                                .togetherWith(fadeOut(tween(100)))
                                         },
                                         label = "route"
                                     ) { dest ->
