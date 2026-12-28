@@ -616,7 +616,7 @@ fun ChatPanel(
                     state = listState, modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp)
                 ) {
-                    itemsIndexed(messages, key = { _, m -> m.id }) { index, msg ->
+                    itemsIndexed(messages, key = { _, m -> m.id }, contentType = { _, m -> if (m.fromUser) "user" else "assistant" }) { index, msg ->
                         val prev = messages.getOrNull(index - 1)
                         val grouped = prev != null && prev.fromUser == msg.fromUser
                         Box(
@@ -1164,6 +1164,16 @@ private fun AssistantTurn(
         if (msg.steps.isNotEmpty()) ThinkingPanel(msg, expandedStates)
         when {
             msg.isError -> ErrorTurn(msg, onRetry)
+            // أثناء البث: نص عادي فقط. إعادة تحليل Markdown كاملاً مع
+            // كل رمز O(n²) وهي سبب رئيسي لبطء ظهور النص؛ التنسيق
+            // الكامل يظهر مرة واحدة عند اكتمال الرد.
+            msg.text.isNotBlank() && !msg.done -> SelectionContainer {
+                Text(
+                    msg.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
             msg.text.isNotBlank() -> MarkdownText(msg.text)
             !msg.done && msg.steps.isEmpty() -> TypingDots()
         }
