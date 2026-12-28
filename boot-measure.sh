@@ -1,0 +1,81 @@
+#!/bin/bash
+# قياس حقيقي قبل/بعد: تثبيت Ubuntu+Hermes مرة واحدة بنسخة "قبل"،
+# قياس إقلاع Gateway البارد 3 مرات، ثم تثبيت "بعد" فوقها (البيانات
+# محفوظة) وقياس 3 مرات بنفس الطريقة. النتائج في boot-results.txt.
+set +e
+PKG=com.hermes.android
+mkdir -p shots
+RESULTS=boot-results.txt
+: > "$RESULTS"
+log() { echo "$*" | tee -a "$RESULTS"; }
+
+health_ok() { curl -sf --max-time 2 http://127.0.0.1:8642/health >/dev/null 2>&1; }
+
+measure() {
+  local label="$1"
+  for run in 1 2 3; do
+    adb shell am force-stop $PKG
+    sleep 3
+    local down=0
+    for _ in $(seq 1 20); do health_ok || { down=1; break; }; sleep 1; done
+    adb logcat -c
+    local t0 t1 elapsed total
+    t0=$(date +%s.%N)
+    total=$(adb shell am start -W -n $PKG/.MainActivity 2>/dev/null | grep -i TotalTime)
+    local maxproc=0 ok=0
+    for i in $(seq 1 600); do
+      if health_ok; then ok=1; break; fi
+      if [ $((i % 4)) -eq 0 ]; then
+        local n
+        n=$(adb shell ps -A 2>/dev/null | grep -ciE 'proot|python|hermes')
+        [ "$n" -gt "$maxproc" ] && maxproc=$n
+      fi
+      sleep 0.5
+    done
+    t1=$(date +%s.%N)
+    elapsed=$(python3 -c "print(f'{$t1-$t0:.1f}')")
+    local bootms
+    bootms=$(adb logcat -d 2>/dev/null | grep -o 'HERMES_BOOT_MS=[0-9]*' | tail -1)
+    log "$label run$run gateway_health_s=$elapsed ok=$ok max_guest_procs=$maxproc $total $bootms"
+    sleep 25
+  done
+}
+
+log "=== install BEFORE apk, first launch (Ubuntu+Hermes auto-install) ==="
+adb install -r before.apk || { log "BEFORE INSTALL FAILED"; exit 1; }
+adb shell am start -n $PKG/.MainActivity
+adb forward tcp:8642 tcp:8642
+INSTALLED=0
+for i in $(seq 1 30); do
+  if adb shell run-as $PKG ls files/ubuntu-rootfs/.hermes-installed >/dev/null 2>&1; then
+    log "INSTALL COMPLETE at minute $i"; INSTALLED=1; break
+  fi
+  adb shell pidof $PKG >/dev/null 2>&1 || { log "APP DIED DURING INSTALL"; break; }
+  sleep 60
+done
+[ "$INSTALLED" = "1" ] || { adb logcat -d > shots/boot-logcat.txt; log "INSTALL FAILED"; exit 1; }
+for i in $(seq 1 36); do health_ok && break; sleep 10; done
+health_ok && log "initial health OK" || log "initial health NOT OK"
+sleep 30
+
+log "=== BEFORE measurements ==="
+measure BEFORE
+
+log "=== install AFTER apk over BEFORE (data preserved) ==="
+adb shell am force-stop $PKG; sleep 3
+adb install -r after.apk || { log "AFTER INSTALL FAILED"; exit 1; }
+adb forward tcp:8642 tcp:8642
+
+log "=== AFTER measurements ==="
+measure AFTER
+
+log "=== links screenshots (part2 capture on AFTER) ==="
+cp after.apk app-scaffold/app/build/outputs/apk/debug/app-debug.apk 2>/dev/null || {
+  mkdir -p app-scaffold/app/build/outputs/apk/debug
+  cp after.apk app-scaffold/app/build/outputs/apk/debug/app-debug.apk
+}
+HERMES_SHOT_PART=2 bash capture-screenshots.sh 2>&1 | tail -20
+log "capture exit=$?"
+adb logcat -d > shots/boot-logcat.txt
+log "DONE"
+cat "$RESULTS"

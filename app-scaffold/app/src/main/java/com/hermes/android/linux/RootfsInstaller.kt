@@ -152,6 +152,28 @@ class RootfsInstaller(private val context: Context) {
         resolv.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
     }
 
+    /**
+     * يحدّث سكربتات assets داخل rootfs إن تغيّرت (مقارنة بايتات،
+     * 4 ملفات صغيرة): بدونها لا يصل أي إصلاح سكربت لتثبيت قائم
+     * إلا بإعادة تثبيت Ubuntu كاملة. يُستدعى قبل إقلاع Gateway.
+     */
+    fun refreshScriptsIfChanged() {
+        if (!isInstalled) return
+        val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
+        val names = context.assets.list("scripts") ?: return
+        for (name in names) {
+            try {
+                val bundled = context.assets.open("scripts/$name").use { it.readBytes() }
+                val out = File(binDir, name)
+                val current = if (out.exists()) out.readBytes() else null
+                if (current == null || !current.contentEquals(bundled)) {
+                    out.writeBytes(bundled)
+                    try { Os.chmod(out.absolutePath, 0x1ED) } catch (_: Exception) { }
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
     private fun copyScripts() {
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
         val names = context.assets.list("scripts") ?: emptyArray()

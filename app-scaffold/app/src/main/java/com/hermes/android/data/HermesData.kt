@@ -136,6 +136,88 @@ class HermesData(private val context: Context) {
             .contains(platform.lowercase(), ignoreCase = true)
     }
 
+    // ---- قراءة مباشرة من ملفات rootfs (تسريع الإقلاع) ----
+    // config.yaml و.env ملفات عادية داخل rootfs يقرأها أندرويد مباشرة؛
+    // تشغيل `hermes config get`/Python عبر PRoot لكل قيمة كان يطلق
+    // عملية Python كاملة تنافس إقلاع Gateway. الكتابة تبقى عبر Hermes.
+
+    data class ConfigValues(
+        val disabledToolsets: Set<String>?,
+        val maxConcurrentChildren: Int?,
+        val reasoningEffort: String?
+    )
+
+    /** يقرأ قيم الإقلاع من config.yaml؛ null لكل قيمة غائبة/غير مقروءة. */
+    fun readConfigValues(): ConfigValues {
+        val file = File(hermesDir, "config.yaml")
+        if (!file.exists()) return ConfigValues(null, null, null)
+        var section = ""
+        var disabled: Set<String>? = null
+        var maxChildren: Int? = null
+        var effort: String? = null
+        var inDisabledList = false
+        val collected = mutableSetOf<String>()
+        try {
+            for (raw in file.readLines()) {
+                if (raw.isBlank() || raw.trimStart().startsWith("#")) continue
+                val indent = raw.length - raw.trimStart().length
+                val line = raw.trim()
+                if (inDisabledList) {
+                    if (line.startsWith("- ")) {
+                        collected.add(line.removePrefix("- ").trim().trim('"', '\''))
+                        continue
+                    }
+                    inDisabledList = false
+                    disabled = collected.toSet()
+                }
+                if (indent == 0) {
+                    section = line.substringBefore(':').trim()
+                    continue
+                }
+                val key = line.substringBefore(':').trim()
+                val value = line.substringAfter(':', "").trim()
+                when {
+                    section == "agent" && key == "disabled_toolsets" -> {
+                        if (value.startsWith("[")) {
+                            disabled = value.trim('[', ']')
+                                .split(',').map { it.trim().trim('"', '\'') }
+                                .filter { it.isNotEmpty() }.toSet()
+                        } else if (value.isEmpty()) {
+                            inDisabledList = true
+                        }
+                    }
+                    section == "agent" && key == "reasoning_effort" ->
+                        effort = value.trim('"', '\'').takeIf {
+                            it.isNotEmpty() && !it.equals("null", true)
+                        }
+                    section == "delegation" && key == "max_concurrent_children" ->
+                        maxChildren = value.filter { it.isDigit() }.toIntOrNull()
+                }
+            }
+            if (inDisabledList) disabled = collected.toSet()
+        } catch (_: Exception) {
+            return ConfigValues(null, null, null)
+        }
+        return ConfigValues(disabled, maxChildren, effort)
+    }
+
+    /** قيم .env المطلوبة مباشرة من الملف (نفس منطق سكربت Python السابق). */
+    fun readEnvValues(keys: Collection<String>): Map<String, String> {
+        val wanted = keys.toSet()
+        val values = mutableMapOf<String, String>()
+        val env = File(hermesDir, ".env")
+        if (!env.exists()) return values
+        try {
+            env.forEachLine { line ->
+                val s = line.trim()
+                if (s.isEmpty() || s.startsWith("#") || '=' !in line) return@forEachLine
+                val k = line.substringBefore('=').trim()
+                if (k in wanted) values[k] = line.substringAfter('=').trimEnd('\r', '\n')
+            }
+        } catch (_: Exception) { }
+        return values
+    }
+
     /** حجم rootfs بالبايت (لشاشة الإعدادات). */
     fun rootfsSizeBytes(): Long {
         val root = File(hermesDir.parentFile?.parentFile ?: hermesDir, "")

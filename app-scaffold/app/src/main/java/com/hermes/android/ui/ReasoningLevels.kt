@@ -79,20 +79,27 @@ object HermesReasoning {
     suspend fun capability(
         context: Context,
         providerId: String,
-        model: String
+        model: String,
+        fetchCli: Boolean = true
     ): ReasoningCapability = withContext(Dispatchers.IO) {
         if (model.isBlank()) {
             return@withContext ReasoningCapability.unknown(providerId, model)
         }
         val runner = ProotRunner(context)
-        val current = runCatching {
-            runner.runShellCapture("hermes config get agent.reasoning_effort 2>/dev/null").output
-        }.getOrNull()
-            ?.lineSequence()
-            ?.map { it.trim() }
-            ?.firstOrNull { it.isNotBlank() && !it.equals("null", true) }
+        // القيمة الحالية من config.yaml مباشرة (بلا عملية Hermes كاملة).
+        val current = com.hermes.android.data.HermesData(context)
+            .readConfigValues().reasoningEffort
+            ?: if (fetchCli) runCatching {
+                runner.runShellCapture("hermes config get agent.reasoning_effort 2>/dev/null").output
+            }.getOrNull()
+                ?.lineSequence()
+                ?.map { it.trim() }
+                ?.firstOrNull { it.isNotBlank() && !it.equals("null", true) }
+            else null
 
-        val commands = listOf(
+        // عند الإقلاع (fetchCli=false): جدول النماذج المحلي فوراً،
+        // وجلب CLI مؤجل حتى صحة Gateway فلا ينافس إقلاعه.
+        val commands = if (!fetchCli) emptyList() else listOf(
             "hermes model info ${q(providerId)} ${q(model)} --json 2>/dev/null",
             "hermes models --provider ${q(providerId)} --json 2>/dev/null | grep -F ${q(model)} | head -1"
         )

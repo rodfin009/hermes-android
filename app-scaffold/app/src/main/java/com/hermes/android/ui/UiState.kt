@@ -536,7 +536,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun reasoningOptions(): List<String> = activeReasoningSpec.options
 
-    fun refreshReasoningSpec() {
+    fun refreshReasoningSpec(fetchCli: Boolean = true) {
         val p = providerId()
         val m = modelName
         if (m.isBlank()) {
@@ -548,7 +548,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             return
         }
         scope.launch {
-            val cap = HermesReasoning.capability(appContext, p, m)
+            val cap = HermesReasoning.capability(appContext, p, m, fetchCli)
             if (!debugReasoningSeeded && p == providerId() && m == modelName) {
                 activeReasoningSpec = cap.spec
                 reasoningProvenance = cap.provenance
@@ -690,10 +690,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun refreshToolToggles() {
         if (!installer.isInstalled) return
         scope.launch(Dispatchers.IO) {
-            val out = runCatching {
-                runner.runShellCapture("hermes config get agent.disabled_toolsets 2>/dev/null").output
-            }.getOrNull() ?: return@launch
-            val disabled = HermesToolConfig.parseDisabledToolsets(out)
+            // قراءة مباشرة من config.yaml؛ CLI فقط إن غابت القيمة من الملف.
+            val disabled = data.readConfigValues().disabledToolsets ?: run {
+                val out = runCatching {
+                    runner.runShellCapture("hermes config get agent.disabled_toolsets 2>/dev/null").output
+                }.getOrNull() ?: return@launch
+                HermesToolConfig.parseDisabledToolsets(out)
+            }
             withContext(Dispatchers.Main) {
                 toolToggles.indices.forEach { i ->
                     val (name, _) = toolToggles[i]
@@ -748,10 +751,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun refreshSubagentLimit() {
         if (!installer.isInstalled) return
         scope.launch(Dispatchers.IO) {
-            val out = runCatching {
-                runner.runShellCapture("hermes config get delegation.max_concurrent_children 2>/dev/null").output
-            }.getOrNull() ?: return@launch
-            val value = Regex("\\d+").find(out)?.value?.toIntOrNull()?.coerceIn(1, 6) ?: return@launch
+            val value = (data.readConfigValues().maxConcurrentChildren ?: run {
+                val out = runCatching {
+                    runner.runShellCapture("hermes config get delegation.max_concurrent_children 2>/dev/null").output
+                }.getOrNull() ?: return@launch
+                Regex("\\d+").find(out)?.value?.toIntOrNull()
+            })?.coerceIn(1, 6) ?: return@launch
             withContext(Dispatchers.Main) {
                 subagentLimit = value.toFloat()
                 UiPrefs.setSubagentLimit(appContext, value.toFloat())
@@ -1083,19 +1088,35 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         reasoningLevel = UiPrefs.reasoning(appContext, providerId(), modelName)
             ?.takeIf { it in activeReasoningSpec.options }
             ?: activeReasoningSpec.default
-        refreshReasoningSpec()
-
+        // تسريع الإقلاع: Gateway أولاً، وكل تحميل ضيف (Python/CLI عبر
+        // PRoot) مؤجل حتى صحة Gateway أو 20 ثانية، فلا ينافس الإقلاع.
+        // البيانات المحلية (ذاكرة/مهارات/Cron/config) تُقرأ فوراً.
+        refreshReasoningSpec(fetchCli = false)
         refreshStatus()
         refreshProviderKeyState()
-        loadHermesData()
-        refreshToolToggles()
-        refreshSubagentLimit()
-        checkForUpdate(silent = true)
         if (!installer.isInstalled) {
             banner = "بدأ تثبيت Ubuntu وHermes تلقائياً — تابع التقدم هنا وفي الإشعارات."
             startInstall()
         } else if (Prefs.gatewayWanted(appContext)) {
             startGateway()
+        }
+        loadHermesData(guest = false)
+        refreshToolToggles()
+        refreshSubagentLimit()
+        scope.launch {
+            var waitedMs = 0
+            while (gatewayState != RunState.RUNNING && waitedMs < 20_000 &&
+                installer.isInstalled
+            ) {
+                delay(500); waitedMs += 500
+            }
+            if (installer.isInstalled) {
+                loadGatewaysAndEnv()
+                loadMcpServers()
+                refreshReasoningSpec(fetchCli = true)
+            }
+            delay(5_000)
+            checkForUpdate(silent = true)
         }
         scope.launch {
             ProcessSupervisor.state.collect { gs ->
@@ -1111,7 +1132,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         scope.launch {
             while (true) {
-                if (installer.isInstalled && !emergencyHalted) {
+                if (installer.isInstalled && !emergencyHalted &&
+                    (Prefs.gatewayWanted(appContext) ||
+                        gatewayState == RunState.RUNNING ||
+                        gatewayState == RunState.STARTING)
+                ) {
                     val healthy = withContext(Dispatchers.IO) {
                         runCatching { api.health() }.getOrDefault(false)
                     }
@@ -1127,7 +1152,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         startGateway()
                     }
                 }
-                delay(10_000)
+                // فحص تكيفي: سريع أثناء الإقلاع، بطيء أثناء العمل،
+                // ولا فحص أصلاً إن أوقف المستخدم Gateway صراحةً.
+                delay(
+                    when (gatewayState) {
+                        RunState.STARTING -> 1_500L
+                        RunState.RUNNING -> 30_000L
+                        else -> 10_000L
+                    }
+                )
             }
         }
     }
@@ -1672,16 +1705,32 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         refreshStatus()
     }
 
-    fun loadHermesData() {
-        loadGatewaysAndEnv()
-        loadMcpServers()
+    fun loadHermesData(guest: Boolean = true) {
+        if (guest) {
+            loadGatewaysAndEnv()
+            loadMcpServers()
+        }
         scope.launch(Dispatchers.IO) {
             try {
                 val mem = data.readMemory()
                 val usr = data.readUser()
                 val skillList = data.readSkills()
                 val cron = data.readCronJobs()
-                val sizeMb = data.rootfsSizeBytes() / (1024 * 1024)
+                // حجم rootfs: مسح الشجرة كاملة مكلف؛ قيمة محفوظة
+                // تُعاد يومياً كحد أقصى وتظهر فوراً من الذاكرة.
+                val (cachedBytes, cachedAt) = Prefs.rootfsSizeCache(appContext)
+                val sizeBytes = if (cachedBytes > 0 &&
+                    System.currentTimeMillis() - cachedAt < 24 * 60 * 60 * 1000L
+                ) {
+                    cachedBytes
+                } else {
+                    data.rootfsSizeBytes().also {
+                        if (it > 0) Prefs.setRootfsSizeCache(
+                            appContext, it, System.currentTimeMillis()
+                        )
+                    }
+                }
+                val sizeMb = sizeBytes / (1024 * 1024)
                 withContext(Dispatchers.Main) {
                     if (mem.isNotEmpty()) memoryText = mem
                     if (usr.isNotEmpty()) userText = usr
@@ -1968,36 +2017,38 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         print(json.dumps({'ok': True}))
     """.trimIndent()
 
+    // قراءة config.yaml عبر Python مرة واحدة مشتركة بين البوابات وMCP
+    // (كانت قراءتين متطابقتين) مع ذاكرة 30 ثانية للتحميلات المتقاربة.
+    private var configAllCache: Pair<Long, Result<String>>? = null
+    private fun readConfigAllCached(): Result<String> = synchronized(this) {
+        val now = System.currentTimeMillis()
+        configAllCache?.takeIf { now - it.first < 30_000L }?.second?.let { return it }
+        val res = runPythonJson(
+            configScript,
+            JSONObject()
+                .put("cfg_path", "~/.hermes/config.yaml")
+                .put("op", "read_all")
+        )
+        if (res.isSuccess) configAllCache = now to res
+        res
+    }
+
     fun loadGatewaysAndEnv() {
         if (!installer.isInstalled) return
         val allKeys = HermesGatewayCatalog.all.flatMap { it.fields }.map { it.envKey }
         scope.launch(Dispatchers.IO) {
-            val envOut = runPythonJson(
-                envReadScript,
-                JSONObject()
-                    .put("env_path", "~/.hermes/.env")
-                    .put("keys", JSONArray(allKeys))
-            )
-            val cfgOut = runPythonJson(
-                configScript,
-                JSONObject()
-                    .put("cfg_path", "~/.hermes/config.yaml")
-                    .put("op", "read_all")
-            )
+            // .env يُقرأ مباشرة من rootfs؛ config مرة واحدة مشتركة.
+            val envValues = data.readEnvValues(allKeys)
+            val cfgOut = readConfigAllCached()
             withContext(Dispatchers.Main) {
-                envOut.onSuccess { raw ->
-                    val valuesObj = runCatching { JSONObject(raw).optJSONObject("values") }.getOrNull()
-                    val saved = mutableSetOf<String>()
-                    allKeys.forEach { k ->
-                        val v = valuesObj?.optString(k, "") ?: ""
-                        gatewayEnvValues[k] = v
-                        if (v.isNotBlank()) saved.add(k)
-                    }
-                    gatewaySavedKeys = saved
-                    gatewayError = null
-                }.onFailure {
-                    gatewayError = it.message
+                val saved = mutableSetOf<String>()
+                allKeys.forEach { k ->
+                    val v = envValues[k] ?: ""
+                    gatewayEnvValues[k] = v
+                    if (v.isNotBlank()) saved.add(k)
                 }
+                gatewaySavedKeys = saved
+                gatewayError = null
                 val enabledObj = cfgOut.getOrNull()?.let { raw ->
                     runCatching { JSONObject(raw).optJSONObject("enabled") }.getOrNull()
                 }
@@ -2151,12 +2202,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun loadMcpServers() {
         if (!installer.isInstalled) return
         scope.launch(Dispatchers.IO) {
-            val res = runPythonJson(
-                configScript,
-                JSONObject()
-                    .put("cfg_path", "~/.hermes/config.yaml")
-                    .put("op", "read_all")
-            )
+            val res = readConfigAllCached()
             withContext(Dispatchers.Main) {
                 res.onSuccess { raw ->
                     val previousTests = mcpServers.associate { it.name to (it.lastTestOk to it.lastTestOutput) }
@@ -3098,6 +3144,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun checkForUpdate(silent: Boolean = false) {
         if (updateBusy) return
+        if (silent) {
+            val now = System.currentTimeMillis()
+            if (now - Prefs.lastSilentUpdateCheck(appContext) < 6 * 60 * 60 * 1000L) return
+            Prefs.setLastSilentUpdateCheck(appContext, now)
+        }
         updateBusy = true
         if (!silent) updateStatus = "جارٍ فحص التحديث…"
         scope.launch(Dispatchers.IO) {

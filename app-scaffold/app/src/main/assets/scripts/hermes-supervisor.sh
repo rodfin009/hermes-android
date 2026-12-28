@@ -24,16 +24,21 @@ while true; do
   hermes gateway run &
   child=$!
   # Liveness probe (public /health route) once the API server is up.
-  ( for _ in $(seq 1 30); do
-      sleep 2
-      if curl -fsS --max-time 2 http://127.0.0.1:8642/health >/dev/null 2>&1; then
+  # bash /dev/tcp instead of forking curl every 2s under PRoot.
+  ( for _ in $(seq 1 120); do
+      sleep 1
+      if (exec 3<>/dev/tcp/127.0.0.1/8642) 2>/dev/null; then
         echo "[$(date -Is)] API server healthy on 127.0.0.1:8642"
         exit 0
       fi
     done
-    echo "[$(date -Is)] WARNING: /health not answering after 60s" ) &
+    echo "[$(date -Is)] WARNING: /health not answering after 120s" ) &
+  started=$SECONDS
   wait "$child"
   code=$?
+  # A gateway that stayed up a minute was healthy: reset backoff so a
+  # later crash restarts fast instead of waiting out an old 60s cap.
+  [ $((SECONDS - started)) -ge 60 ] && backoff=5
   echo "[$(date -Is)] gateway exited ($code), restarting in ${backoff}s"
   sleep "$backoff"
   [ "$backoff" -lt 60 ] && backoff=$((backoff * 2))

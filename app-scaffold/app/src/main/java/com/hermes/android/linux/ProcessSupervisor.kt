@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.hermes.android.bridge.AndroidBridge
 import com.hermes.android.data.Prefs
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +35,10 @@ object ProcessSupervisor {
     val state: StateFlow<GatewayState> = _state
 
     val isRunning: Boolean get() = process?.isAlive == true
+
+    private val _lastBootMs = MutableStateFlow(0L)
+    /** زمن آخر إقلاع حتى /health سليم بالمللي ثانية (0 = لم يُقَس بعد). */
+    val lastBootMs: StateFlow<Long> = _lastBootMs
 
     @Synchronized
     fun start(context: Context) {
@@ -78,13 +84,27 @@ object ProcessSupervisor {
             Log.i(TAG, "Rootfs not installed; supervisor idle")
             return
         }
+        installer.refreshScriptsIfChanged()
         var backoffMs = 2_000L
         while (wantRunning) {
             try {
                 _state.value = GatewayState.STARTING
+                val bootStart = System.currentTimeMillis()
                 val p = runner.execShell("exec /usr/local/bin/hermes-supervisor.sh")
                 process = p
-                _state.value = GatewayState.RUNNING
+                // RUNNING فقط بعد /health سليم فعلياً (كانت تُعلن فور
+                // بدء العملية قبل جاهزية API). القياس يُسجَّل ويُحفظ.
+                scope.launch {
+                    if (awaitHealthy(p)) {
+                        val bootMs = System.currentTimeMillis() - bootStart
+                        _lastBootMs.value = bootMs
+                        Prefs.setLastGatewayBootMs(context, bootMs)
+                        Log.i(TAG, "HERMES_BOOT_MS=$bootMs")
+                        if (wantRunning && process === p) {
+                            _state.value = GatewayState.RUNNING
+                        }
+                    }
+                }
                 backoffMs = 2_000L
                 // تصريف المخرجات في خيط جانبي حتى لا يمتلئ الأنبوب.
                 val drain = scope.launch {
@@ -110,6 +130,28 @@ object ProcessSupervisor {
             backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
         }
         if (!wantRunning) _state.value = GatewayState.STOPPED
+    }
+
+    /** ينتظر /health حتى 180 ثانية أو موت العملية؛ فحص كل 500ms. */
+    private suspend fun awaitHealthy(p: Process): Boolean {
+        val deadline = System.currentTimeMillis() + 180_000L
+        while (p.isAlive && wantRunning && System.currentTimeMillis() < deadline) {
+            val ok = try {
+                val conn = URL("http://127.0.0.1:8642/health")
+                    .openConnection() as HttpURLConnection
+                conn.connectTimeout = 800
+                conn.readTimeout = 800
+                conn.requestMethod = "GET"
+                val code = conn.responseCode
+                conn.disconnect()
+                code in 200..299
+            } catch (_: Exception) {
+                false
+            }
+            if (ok) return true
+            delay(500)
+        }
+        return false
     }
 
     private const val TAG = "HermesSupervisor"
