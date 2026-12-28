@@ -7,6 +7,12 @@
 set -u
 export HOME="${HOME:-/root}"
 export PATH="$HOME/.local/bin:$HOME/.hermes/bin:/usr/local/bin:$PATH"
+# تسريع إقلاع Python تحت PRoot: -O يحذف docstrings/asserts فيصغر
+# bytecode ويقلّ زمن الاستيراد، وUTF-8 mode يلغي فحوص locale.
+# لا PYTHONDONTWRITEBYTECODE: بعد تحديث Hermes نحتاج كتابة .pyc مرة
+# واحدة ثم تُقرأ من القرص في كل إقلاع لاحق.
+export PYTHONOPTIMIZE=1
+export PYTHONUTF8=1
 mkdir -p "$HOME/.hermes/logs"
 # Rotate: keep the log bounded instead of growing forever.
 if [ -f "$HOME/.hermes/logs/supervisor.log" ] && \

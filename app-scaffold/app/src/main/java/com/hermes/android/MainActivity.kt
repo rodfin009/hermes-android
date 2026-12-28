@@ -12,6 +12,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.hermes.android.data.Prefs
+import com.hermes.android.linux.ProcessSupervisor
+import com.hermes.android.linux.RootfsInstaller
 import com.hermes.android.net.CrashReporter
 import com.hermes.android.service.HermesForegroundService
 import com.hermes.android.ui.HermesApp
@@ -32,6 +34,13 @@ class MainActivity : ComponentActivity() {
             ContextCompat.startForegroundService(
                 this, Intent(this, HermesForegroundService::class.java)
             )
+        }
+        // تسريع الإقلاع: بدء Gateway قبل تركيب الواجهة أصلاً، فلا ينتظر
+        // إقلاع Python (~11s تحت PRoot) بناء Compose وحالة الواجهة.
+        // UiState يبقى مسؤولاً عن التثبيت الأول وعن إعادة البدء عند الحاجة؛
+        // ProcessSupervisor.start متكرر النداء بلا أثر (job نشط).
+        if (Prefs.gatewayWanted(this) && RootfsInstaller(this).isInstalled) {
+            ProcessSupervisor.start(this)
         }
         setContent { HermesApp() }
     }

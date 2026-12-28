@@ -31,6 +31,24 @@ fi
 command -v hermes >/dev/null 2>&1 || { echo "hermes not on PATH after install" >&2; exit 1; }
 hermes --version
 
+# تجميع bytecode مسبقاً بنفس PYTHONOPTIMIZE=1 الذي يستخدمه المشرف،
+# فلا يدفع أول إقلاع Gateway كلفة ترجمة مئات الوحدات تحت PRoot.
+# فشله لا يوقف التثبيت (سيُترجم عند أول تشغيل كالمعتاد).
+hermes_bin="$(command -v hermes)"
+hermes_home="$(dirname "$(dirname "$hermes_bin")")"
+for py in "$hermes_home/bin/python" "$HOME/.hermes/venv/bin/python" \
+          "$HOME/.local/share/uv/tools/hermes-agent/bin/python" python3; do
+  if [ -x "$py" ] || command -v "$py" >/dev/null 2>&1; then
+    site_pkgs="$("$py" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' 2>/dev/null || true)"
+    echo "precompiling Hermes bytecode with $py (PYTHONOPTIMIZE=1): $site_pkgs"
+    if [ -n "$site_pkgs" ] && [ -d "$site_pkgs" ]; then
+      PYTHONOPTIMIZE=1 "$py" -m compileall -q "$site_pkgs" 2>/dev/null \
+        && echo "precompile done" || echo "precompile skipped/partial (non-fatal)"
+    fi
+    break
+  fi
+done
+
 # --- API server: ~/.hermes/.env (idempotent; never overwrite an existing key)
 mkdir -p "$HOME/.hermes/logs"
 env_file="$HOME/.hermes/.env"

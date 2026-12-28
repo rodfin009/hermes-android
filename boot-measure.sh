@@ -13,7 +13,7 @@ health_ok() { curl -sf --max-time 2 http://127.0.0.1:8642/health >/dev/null 2>&1
 
 measure() {
   local label="$1"
-  for run in 1 2 3; do
+  for run in 1 2 3 4; do
     adb shell am force-stop $PKG
     sleep 3
     local down=0
@@ -101,6 +101,9 @@ cp after.apk app-scaffold/app/build/outputs/apk/debug/app-debug.apk 2>/dev/null 
 }
 HERMES_SHOT_PART=2 bash capture-screenshots.sh 2>&1 | tail -20
 log "capture exit=$?"
+adb shell run-as $PKG cat files/ubuntu-rootfs/root/.hermes/logs/supervisor.log \
+  > shots/supervisor.log 2>/dev/null || true
+tail -40 shots/supervisor.log >> "$RESULTS" 2>/dev/null || true
 adb logcat -d > shots/boot-logcat.txt
 log "DONE"
 cat "$RESULTS"
