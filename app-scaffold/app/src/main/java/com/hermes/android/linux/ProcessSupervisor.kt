@@ -60,7 +60,7 @@ object ProcessSupervisor {
     }
 
     fun restart(context: Context) {
-        stop(context)
+        stop(context, clearWanted = false)
         start(context)
     }
 
@@ -96,16 +96,16 @@ object ProcessSupervisor {
                 // بدء العملية قبل جاهزية API). القياس يُسجَّل ويُحفظ.
                 scope.launch {
                     if (awaitHealthy(p)) {
+                        backoffMs = 2_000L
                         val bootMs = System.currentTimeMillis() - bootStart
                         _lastBootMs.value = bootMs
                         Prefs.setLastGatewayBootMs(context, bootMs)
                         Log.i(TAG, "HERMES_BOOT_MS=$bootMs")
-                        if (wantRunning && process === p) {
+                        if (wantRunning && process === p && p.isAlive) {
                             _state.value = GatewayState.RUNNING
                         }
                     }
                 }
-                backoffMs = 2_000L
                 // تصريف المخرجات في خيط جانبي حتى لا يمتلئ الأنبوب.
                 val drain = scope.launch {
                     try {
@@ -132,9 +132,10 @@ object ProcessSupervisor {
         if (!wantRunning) _state.value = GatewayState.STOPPED
     }
 
-    /** ينتظر /health حتى 180 ثانية أو موت العملية؛ فحص كل 500ms. */
+    /** ينتظر /health حتى 180 ثانية أو موت العملية؛ فحص متكيف 250ms→2s. */
     private suspend fun awaitHealthy(p: Process): Boolean {
         val deadline = System.currentTimeMillis() + 180_000L
+        var interval = 250L
         while (p.isAlive && wantRunning && System.currentTimeMillis() < deadline) {
             val ok = try {
                 val conn = URL("http://127.0.0.1:8642/health")
@@ -149,7 +150,8 @@ object ProcessSupervisor {
                 false
             }
             if (ok) return true
-            delay(500)
+            delay(interval)
+            interval = (interval * 2).coerceAtMost(2_000L)
         }
         return false
     }

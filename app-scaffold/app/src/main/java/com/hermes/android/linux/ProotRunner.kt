@@ -21,12 +21,18 @@ class ProotRunner(private val context: Context) {
     private val loaderBin: File get() = File(nativeDir, "libproot-loader.so")
     private val prootTmp: File get() = File(context.cacheDir, "proot-tmp")
 
-    /** ينشئ مجلدات الـbind قبل أي تشغيل حتى لا يفشل PRoot. */
+    /** ينشئ مجلدات الـbind قبل أي تشغيل حتى لا يفشل PRoot (مرة لكل عملية). */
     fun ensureDirs() {
+        if (dirsReady) return
         File(context.filesDir, "projects").mkdirs()
         File(context.cacheDir, "tmp").mkdirs()
         prootTmp.mkdirs()
         rootfsDir.mkdirs()
+        dirsReady = true
+    }
+
+    private companion object {
+        @Volatile var dirsReady = false
     }
 
     private fun bindArgs(): List<String> = listOf(

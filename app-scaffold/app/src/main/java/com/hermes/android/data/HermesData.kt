@@ -45,7 +45,11 @@ class HermesData(private val context: Context) {
         root.walkTopDown().maxDepth(3)
             .filter { it.isFile && it.name == "SKILL.md" }
             .forEach { skillMd ->
-                val text = try { skillMd.readText() } catch (_: Exception) { "" }
+                // أول 2KB تكفي للـfront-matter؛ قراءة الملف كاملاً لكل
+                // مهارة عند كل إقلاع كانت عملاً زائداً.
+                val text = try {
+                    skillMd.inputStream().use { String(it.readNBytes(2048), Charsets.UTF_8) }
+                } catch (_: Exception) { "" }
                 val name = frontMatter(text, "name") ?: skillMd.parentFile?.name ?: "skill"
                 val desc = frontMatter(text, "description") ?: firstLine(text)
                 val dir = skillMd.parentFile ?: root
@@ -113,6 +117,29 @@ class HermesData(private val context: Context) {
         }
     }
 
+    // ذاكرة mtime لملفي .env/config (كانت تُقرأ لكل منصة على حدة).
+    @Volatile private var envLinesCache: Pair<Long, List<String>>? = null
+    private fun envLines(): List<String> {
+        val env = File(hermesDir, ".env")
+        if (!env.exists()) return emptyList()
+        val m = env.lastModified()
+        envLinesCache?.takeIf { it.first == m }?.let { return it.second }
+        val lines = try { env.readLines() } catch (_: Exception) { emptyList() }
+        envLinesCache = m to lines
+        return lines
+    }
+
+    @Volatile private var configTextCache: Pair<Long, String>? = null
+    private fun configText(): String {
+        val f = File(hermesDir, "config.yaml")
+        if (!f.exists()) return ""
+        val m = f.lastModified()
+        configTextCache?.takeIf { it.first == m }?.let { return it.second }
+        val t = try { f.readText() } catch (_: Exception) { "" }
+        configTextCache = m to t
+        return t
+    }
+
     // ---- بوابات المراسلة ----
     /** منصة مفعّلة إن وجد مفتاحها في .env أو ذكرها في config.yaml. */
     fun gatewayConfigured(platform: String): Boolean {
@@ -127,13 +154,14 @@ class HermesData(private val context: Context) {
             "Signal" to "SIGNAL_"
         )
         val key = envKeys[platform] ?: return false
-        val env = File(hermesDir, ".env")
-        if (env.exists() && env.readLines().any {
-                it.startsWith(key) && it.substringAfter('=', "").isNotBlank()
-            }) return true
-        val config = File(hermesDir, "config.yaml")
-        return config.exists() && config.readText()
-            .contains(platform.lowercase(), ignoreCase = true)
+        val envOk = envLines().any { line ->
+            val k = line.substringBefore('=', "").trim()
+            val v = line.substringAfter('=', "").trim()
+            k.startsWith(key) && !k.endsWith("_ENABLED") &&
+                v.isNotEmpty() && !v.equals("false", true) && !v.equals("0", true)
+        }
+        if (envOk) return true
+        return configText().contains(platform.lowercase(), ignoreCase = true)
     }
 
     // ---- قراءة مباشرة من ملفات rootfs (تسريع الإقلاع) ----
@@ -187,8 +215,8 @@ class HermesData(private val context: Context) {
                         }
                     }
                     section == "agent" && key == "reasoning_effort" ->
-                        effort = value.trim('"', '\'').takeIf {
-                            it.isNotEmpty() && !it.equals("null", true)
+                        effort = value.substringBefore(" #").trim().trim('"', '\'').takeIf {
+                            it.isNotEmpty() && !it.equals("null", true) && it != "~"
                         }
                     section == "delegation" && key == "max_concurrent_children" ->
                         maxChildren = value.filter { it.isDigit() }.toIntOrNull()
@@ -210,18 +238,51 @@ class HermesData(private val context: Context) {
         try {
             env.forEachLine { line ->
                 val s = line.trim()
-                if (s.isEmpty() || s.startsWith("#") || '=' !in line) return@forEachLine
-                val k = line.substringBefore('=').trim()
-                if (k in wanted) values[k] = line.substringAfter('=').trimEnd('\r', '\n')
+                if (s.isEmpty() || s.startsWith("#") || '=' !in s) return@forEachLine
+                val k = s.substringBefore('=').trim().removePrefix("export ").trim()
+                if (k in wanted) {
+                    var v = s.substringAfter('=').trim()
+                    if (v.length >= 2 &&
+                        ((v.startsWith("\"") && v.endsWith("\"")) ||
+                            (v.startsWith("'") && v.endsWith("'")))
+                    ) {
+                        v = v.substring(1, v.length - 1)
+                    }
+                    values[k] = v
+                }
             }
         } catch (_: Exception) { }
         return values
     }
 
+    /**
+     * جاهزية أداة MCP من وجود الملفات في rootfs مباشرة (نفس دلالة
+     * checkMcpRuntimeScript بـverify_pkg=false دون عملية Python).
+     * Triple(ready, detail, unverified).
+     */
+    fun mcpRuntimeReady(kind: String): Triple<Boolean, String, Boolean> {
+        val rootfs = File(context.filesDir, "ubuntu-rootfs")
+        if (kind == "github_release") {
+            val bin = File(rootfs, "usr/local/bin/github-mcp-server")
+            val ok = bin.isFile && bin.canExecute()
+            return Triple(ok, if (ok) "جاهز" else "غير مثبّت بعد", false)
+        }
+        val dirs = listOf("usr/local/bin", "usr/bin", "root/.local/bin", "root/.nvm/versions/node")
+        fun exists(name: String): Boolean = dirs.any { d ->
+            val dir = File(rootfs, d)
+            File(dir, name).exists() ||
+                (dir.listFiles()?.any { File(it, "bin/$name").exists() } == true)
+        }
+        if (!exists("npx") || !exists("node")) {
+            return Triple(false, "بيئة Node.js غير مثبّتة داخل التطبيق", false)
+        }
+        return Triple(false, "متاح عند التشغيل — يحتاج فحصاً", true)
+    }
+
     /** حجم rootfs بالبايت (لشاشة الإعدادات). */
     fun rootfsSizeBytes(): Long {
-        val root = File(hermesDir.parentFile?.parentFile ?: hermesDir, "")
-        val rootfs = File(root, "ubuntu-rootfs")
+        // hermesDir=<files>/ubuntu-rootfs/root/.hermes؛ الجذر قبل مستويين.
+        val rootfs = hermesDir.parentFile?.parentFile ?: return 0
         if (!rootfs.exists()) return 0
         return rootfs.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }

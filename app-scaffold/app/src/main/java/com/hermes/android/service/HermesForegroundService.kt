@@ -111,7 +111,7 @@ class HermesForegroundService : Service() {
             val pm = getSystemService(PowerManager::class.java)
             wakeLock = pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK, "hermes:linux-stack"
-            ).apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+            ).apply { setReferenceCounted(false); acquire() }
         } else if (!needed) {
             wakeLock?.takeIf { it.isHeld }?.release()
         }

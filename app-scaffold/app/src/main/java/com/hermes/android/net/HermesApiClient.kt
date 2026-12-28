@@ -86,8 +86,12 @@ class HermesApiClient(private val context: Context) {
     /** GET /health — true إن كان API server حياً. */
     suspend fun health(): Boolean = withContext(Dispatchers.IO) {
         try {
-            val conn = connection("/health", "GET")
-            conn.readTimeout = 3_000
+            // /health عام: بلا قراءة .env ولا مفتاح في كل فحص.
+            val conn = (URL(base + "/health").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 1_500
+                readTimeout = 3_000
+            }
             val ok = conn.responseCode in 200..299
             conn.disconnect()
             ok

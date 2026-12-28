@@ -18,24 +18,40 @@ measure() {
     sleep 3
     local down=0
     for _ in $(seq 1 20); do health_ok || { down=1; break; }; sleep 1; done
+    [ "$down" = 1 ] || log "$label run$run WARNING: gateway still healthy after force-stop"
     adb logcat -c
     local t0 t1 elapsed total
     t0=$(date +%s.%N)
     total=$(adb shell am start -W -n $PKG/.MainActivity 2>/dev/null | grep -i TotalTime)
-    local maxproc=0 ok=0
+    # Peak guest-process sampler outside the health loop (its adb
+    # round-trips must not inflate gateway_health_s).
+    local peakfile="/tmp/hermes_peak_$$"
+    echo 0 > "$peakfile"
+    ( while [ ! -f "${peakfile}.stop" ]; do
+        n=$(adb shell ps -A 2>/dev/null | grep -ciE 'proot|python|hermes')
+        cur=$(cat "$peakfile" 2>/dev/null || echo 0)
+        [ "$n" -gt "$cur" ] && echo "$n" > "$peakfile"
+        sleep 0.5
+      done ) &
+    local sampler=$!
+    local ok=0
     for i in $(seq 1 600); do
       if health_ok; then ok=1; break; fi
-      if [ $((i % 4)) -eq 0 ]; then
-        local n
-        n=$(adb shell ps -A 2>/dev/null | grep -ciE 'proot|python|hermes')
-        [ "$n" -gt "$maxproc" ] && maxproc=$n
-      fi
       sleep 0.5
     done
+    touch "${peakfile}.stop"
+    wait "$sampler" 2>/dev/null
+    local maxproc
+    maxproc=$(cat "$peakfile" 2>/dev/null || echo 0)
+    rm -f "$peakfile" "${peakfile}.stop"
     t1=$(date +%s.%N)
     elapsed=$(python3 -c "print(f'{$t1-$t0:.1f}')")
-    local bootms
-    bootms=$(adb logcat -d 2>/dev/null | grep -o 'HERMES_BOOT_MS=[0-9]*' | tail -1)
+    local bootms=""
+    for _ in $(seq 1 10); do
+      bootms=$(adb logcat -d 2>/dev/null | grep -o 'HERMES_BOOT_MS=[0-9]*' | tail -1)
+      [ -n "$bootms" ] && break
+      sleep 0.5
+    done
     log "$label run$run gateway_health_s=$elapsed ok=$ok max_guest_procs=$maxproc $total $bootms"
     sleep 25
   done
@@ -45,12 +61,20 @@ log "=== install BEFORE apk, first launch (Ubuntu+Hermes auto-install) ==="
 adb install -r before.apk || { log "BEFORE INSTALL FAILED"; exit 1; }
 adb shell am start -n $PKG/.MainActivity
 adb forward tcp:8642 tcp:8642
+sleep 20
 INSTALLED=0
 for i in $(seq 1 30); do
   if adb shell run-as $PKG ls files/ubuntu-rootfs/.hermes-installed >/dev/null 2>&1; then
     log "INSTALL COMPLETE at minute $i"; INSTALLED=1; break
   fi
-  adb shell pidof $PKG >/dev/null 2>&1 || { log "APP DIED DURING INSTALL"; break; }
+  if ! adb shell pidof $PKG >/dev/null 2>&1; then
+    sleep 10
+    adb shell pidof $PKG >/dev/null 2>&1 || {
+      log "app process gone, relaunching once"
+      adb shell am start -n $PKG/.MainActivity; sleep 20
+      adb shell pidof $PKG >/dev/null 2>&1 || { log "APP DIED DURING INSTALL"; break; }
+    }
+  fi
   sleep 60
 done
 [ "$INSTALLED" = "1" ] || { adb logcat -d > shots/boot-logcat.txt; log "INSTALL FAILED"; exit 1; }

@@ -568,7 +568,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     !cap.current.isNullOrBlank() -> true
                     else -> null
                 }
-                if (reasoningLevel.isNotBlank() && reasoningLevel != cap.current) {
+                if (fetchCli && reasoningLevel.isNotBlank() && reasoningLevel != cap.current) {
                     scope.launch {
                         HermesReasoning.setEffort(appContext, reasoningLevel).onSuccess {
                             if (p == providerId() && m == modelName) {
@@ -2019,17 +2019,19 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     // قراءة config.yaml عبر Python مرة واحدة مشتركة بين البوابات وMCP
     // (كانت قراءتين متطابقتين) مع ذاكرة 30 ثانية للتحميلات المتقاربة.
-    private var configAllCache: Pair<Long, Result<String>>? = null
+    private var configAllCache: Pair<String, Result<String>>? = null
     private fun readConfigAllCached(): Result<String> = synchronized(this) {
-        val now = System.currentTimeMillis()
-        configAllCache?.takeIf { now - it.first < 30_000L }?.second?.let { return it }
+        // مفتاح mtime+size: أي كتابة config تُبطل الذاكرة فوراً.
+        val cfg = java.io.File(appContext.filesDir, "ubuntu-rootfs/root/.hermes/config.yaml")
+        val stamp = "${cfg.lastModified()}:${cfg.length()}"
+        configAllCache?.takeIf { it.first == stamp }?.second?.let { return it }
         val res = runPythonJson(
             configScript,
             JSONObject()
                 .put("cfg_path", "~/.hermes/config.yaml")
                 .put("op", "read_all")
         )
-        if (res.isSuccess) configAllCache = now to res
+        if (res.isSuccess) configAllCache = stamp to res
         res
     }
 
@@ -2626,8 +2628,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
-    fun loadLinksStatus() {
+    private var linksLoadInFlight = false
+    private var linksLoadedAt = 0L
+
+    fun loadLinksStatus(force: Boolean = false) {
         if (debugLinksSeeded) return
+        if (linksLoadInFlight) return
+        if (!force && System.currentTimeMillis() - linksLoadedAt < 60_000L) return
+        linksLoadInFlight = true
         if (!installer.isInstalled) {
             HermesLinksCatalog.all.forEach { spec ->
                 if (spec.available) {
@@ -2639,21 +2647,16 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                 }
             }
+            linksLoadInFlight = false
             return
         }
         val keys = HermesLinksCatalog.all.filter { it.available }.map { it.envKey }
         scope.launch(Dispatchers.IO) {
-            val presentRes = runPythonJson(
-                envHasKeysScript,
-                JSONObject().put("env_path", "~/.hermes/.env").put("keys", JSONArray(keys))
-            )
-            val cfgRes = runPythonJson(
-                configScript,
-                JSONObject().put("cfg_path", "~/.hermes/config.yaml").put("op", "read_all")
-            )
-            val presentObj = presentRes.getOrNull()?.let {
-                runCatching { JSONObject(it).optJSONObject("present") }.getOrNull()
-            }
+            // صفر PRoot هنا: .env يُقرأ محلياً، config من الذاكرة
+            // المشتركة، وفحص runtime من وجود الملفات في rootfs.
+            val envValues = data.readEnvValues(keys)
+            val presentKeys = keys.filter { !envValues[it].isNullOrBlank() }.toSet()
+            val cfgRes = readConfigAllCached()
             val mcpEnabledNames = mutableSetOf<String>()
             cfgRes.getOrNull()?.let { raw ->
                 val arr = runCatching { JSONObject(raw).optJSONArray("mcp_servers") }.getOrNull()
@@ -2668,29 +2671,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             val runtimeReadyMap = mutableMapOf<String, Triple<Boolean, String, Boolean>>()
             HermesLinksCatalog.all.forEach { spec ->
                 val tpl = spec.mcp ?: return@forEach
-                val rtRes = runPythonJson(
-                    checkMcpRuntimeScript,
-                    JSONObject()
-                        .put("kind", tpl.installKind)
-                        .put("package", tpl.npmPackage)
-                        .put("verify_pkg", false)
-                )
-                val obj = rtRes.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
-                runtimeReadyMap[spec.id] = Triple(
-                    obj?.optBoolean("ready", false) == true,
-                    obj?.optString("detail", "") ?: "",
-                    obj?.optBoolean("unverified", false) == true
-                )
+                runtimeReadyMap[spec.id] = data.mcpRuntimeReady(tpl.installKind)
             }
             withContext(Dispatchers.Main) {
-                if (presentRes.isFailure) {
-                    linksError = "تعذّر قراءة حالة الروابط."
-                    return@withContext
-                }
                 linksError = null
+                linksLoadedAt = System.currentTimeMillis()
                 HermesLinksCatalog.all.forEach { spec ->
                     if (!spec.available) return@forEach
-                    val has = presentObj?.optBoolean(spec.envKey, false) == true
+                    val has = spec.envKey in presentKeys
                     val mcpOn = spec.mcp != null && spec.mcp.serverName in mcpEnabledNames
                     val rt = runtimeReadyMap[spec.id]
                     val installStatus = when {
@@ -2720,6 +2708,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         }
                     }
                 }
+                linksLoadInFlight = false
             }
         }
     }

@@ -325,6 +325,8 @@ private data class LogoAsset(
 )
 
 private val logoCache = mutableMapOf<String, LogoAsset?>()
+private val servicePathCache = mutableMapOf<String, List<androidx.compose.ui.graphics.Path>>()
+private val servicePngCache = mutableMapOf<String, androidx.compose.ui.graphics.ImageBitmap?>()
 private var logoIndex: Map<String, String>? = null
 
 private fun svgAttr(tag: String, name: String): String? =
@@ -546,6 +548,7 @@ fun ServiceIcon(
     val context = LocalContext.current
     val key = id.lowercase()
     val paths = remember(key) {
+        servicePathCache[key]?.let { return@remember it }
         runCatching {
             val text = context.assets.open("service-icons/$key.svg").bufferedReader().readText()
             Regex("""<path\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -558,7 +561,7 @@ fun ServiceIcon(
                         path
                     }
                 }.toList()
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()).also { servicePathCache[key] = it }
     }
     val shape = RoundedCornerShape(size * 0.32f)
     Box(
@@ -571,11 +574,12 @@ fun ServiceIcon(
     ) {
         // خدمات بلا SVG أصلي في Simple Icons (جهات الاتصال/Outlook): أيقونتها الرسمية PNG.
         val png = remember(key) {
-            runCatching {
+            if (servicePngCache.containsKey(key)) servicePngCache[key]
+            else runCatching {
                 context.assets.open("service-icons/$key.png").use {
                     BitmapFactory.decodeStream(it)?.asImageBitmap()
                 }
-            }.getOrNull()
+            }.getOrNull().also { servicePngCache[key] = it }
         }
         val vectorRes = serviceVectorRes(key)
         if (png != null) {
