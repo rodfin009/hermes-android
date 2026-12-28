@@ -29,7 +29,7 @@ data class OAuthService(
 /** Public client_ids only (registered once by the owner); never any secret. Blank = not configured. */
 object HermesOAuthClients {
     const val GITHUB_CLIENT_ID = "Ov23litXKg77wiBvkVQb"
-    const val GITLAB_CLIENT_ID = ""
+    const val GITLAB_CLIENT_ID = "0f97f2890edc4bd0e3e2bd3072d7e97d5ee00142c16a0f74afb1dd877b7847fc"
     const val SLACK_CLIENT_ID = "13023521420980.13013604439459"
     const val LINEAR_CLIENT_ID = ""
     const val GOOGLE_CLIENT_ID = ""
