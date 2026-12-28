@@ -545,6 +545,10 @@ adb shell input keyevent 111; sleep 1
 tap "التوصيل" exact || tap "التوصيل" contains
 sleep 10
 dismiss_anr
+# شاشة ترحيب Chrome الأولى تعترض صفحة التفويض في المحاكي
+tap "Use without an account" exact || true
+sleep 12
+dismiss_anr
 adb shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" > shots/19f-gitlab-browser.focus.txt || true
 dump_ui 19f-gitlab-browser
 adb exec-out screencap -p > shots/19f-gitlab-browser.png 2>/dev/null
@@ -552,7 +556,7 @@ cat shots/19f-gitlab-browser.focus.txt
 if grep -q "يلزم تسجيل" shots/19f-gitlab-browser.xml; then
   fail "GITLAB STILL SHOWS REGISTRATION ERROR in 19f"; LINKS_OK=0
 fi
-if grep -qiE "chrome|browser" shots/19f-gitlab-browser.focus.txt || grep -qi "gitlab" shots/19f-gitlab-browser.xml; then
+if grep -qiE "chrome|browser" shots/19f-gitlab-browser.focus.txt || grep -qiE "gitlab|com.android.chrome" shots/19f-gitlab-browser.xml; then
   echo "GITLAB BROWSER FLOW VERIFIED"
 else
   fail "GITLAB BROWSER FLOW DID NOT START in 19f"; LINKS_OK=0
