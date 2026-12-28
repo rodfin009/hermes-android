@@ -532,6 +532,7 @@ private val serviceIconColors = mapOf(
 private fun serviceVectorRes(key: String): Int? = when (key) {
     "discord" -> com.hermes.android.R.drawable.ic_service_discord
     "whatsapp" -> com.hermes.android.R.drawable.ic_service_whatsapp
+    "linear" -> com.hermes.android.R.drawable.ic_service_linear
     "slack" -> com.hermes.android.R.drawable.ic_service_slack
     else -> null
 }

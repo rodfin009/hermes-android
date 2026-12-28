@@ -19,6 +19,7 @@ measure() {
     local down=0
     for _ in $(seq 1 20); do health_ok || { down=1; break; }; sleep 1; done
     [ "$down" = 1 ] || log "$label run$run WARNING: gateway still healthy after force-stop"
+    adb forward tcp:8642 tcp:8642 >/dev/null 2>&1
     adb logcat -c
     local t0 t1 elapsed total
     t0=$(date +%s.%N)
@@ -28,7 +29,7 @@ measure() {
     local peakfile="/tmp/hermes_peak_$$"
     echo 0 > "$peakfile"
     ( while [ ! -f "${peakfile}.stop" ]; do
-        n=$(adb shell ps -A 2>/dev/null | grep -ciE 'proot|python|hermes')
+        n=$(adb shell ps -A 2>/dev/null | grep -vi 'com\.hermes\.android' | grep -ciE 'proot|python|hermes')
         cur=$(cat "$peakfile" 2>/dev/null || echo 0)
         [ "$n" -gt "$cur" ] && echo "$n" > "$peakfile"
         sleep 0.5
@@ -39,12 +40,12 @@ measure() {
       if health_ok; then ok=1; break; fi
       sleep 0.5
     done
+    t1=$(date +%s.%N)
     touch "${peakfile}.stop"
     wait "$sampler" 2>/dev/null
     local maxproc
     maxproc=$(cat "$peakfile" 2>/dev/null || echo 0)
     rm -f "$peakfile" "${peakfile}.stop"
-    t1=$(date +%s.%N)
     elapsed=$(python3 -c "print(f'{$t1-$t0:.1f}')")
     local bootms=""
     for _ in $(seq 1 10); do
