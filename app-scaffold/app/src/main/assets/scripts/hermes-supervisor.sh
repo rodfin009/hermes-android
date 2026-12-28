@@ -7,11 +7,11 @@
 set -u
 export HOME="${HOME:-/root}"
 export PATH="$HOME/.local/bin:$HOME/.hermes/bin:/usr/local/bin:$PATH"
-# تسريع إقلاع Python تحت PRoot: -O يحذف docstrings/asserts فيصغر
-# bytecode ويقلّ زمن الاستيراد، وUTF-8 mode يلغي فحوص locale.
+# UTF-8 mode يلغي فحوص locale عند إقلاع Python (الـlocale أصلاً
+# C.UTF-8). لا PYTHONOPTIMIZE: يحذف asserts ويقلب __debug__ في كل
+# مكتبات Gateway مقابل مكسب سرعة مهمل (مراجعة DeepSeek 2026-12-28).
 # لا PYTHONDONTWRITEBYTECODE: بعد تحديث Hermes نحتاج كتابة .pyc مرة
 # واحدة ثم تُقرأ من القرص في كل إقلاع لاحق.
-export PYTHONOPTIMIZE=1
 export PYTHONUTF8=1
 mkdir -p "$HOME/.hermes/logs"
 # Rotate: keep the log bounded instead of growing forever.

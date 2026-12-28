@@ -31,20 +31,20 @@ fi
 command -v hermes >/dev/null 2>&1 || { echo "hermes not on PATH after install" >&2; exit 1; }
 hermes --version
 
-# تجميع bytecode مسبقاً بنفس PYTHONOPTIMIZE=1 الذي يستخدمه المشرف،
+# تجميع bytecode مسبقاً لكل جذور الاستيراد (purelib+platlib+stdlib)
 # فلا يدفع أول إقلاع Gateway كلفة ترجمة مئات الوحدات تحت PRoot.
-# فشله لا يوقف التثبيت (سيُترجم عند أول تشغيل كالمعتاد).
+# -f يستبدل .pyc قديماً، وtimestamp invalidation (لا unchecked-hash:
+# rootfs قابل للكتابة من الوكيل). فشله لا يوقف التثبيت.
 hermes_bin="$(command -v hermes)"
 hermes_home="$(dirname "$(dirname "$hermes_bin")")"
 for py in "$hermes_home/bin/python" "$HOME/.hermes/venv/bin/python" \
           "$HOME/.local/share/uv/tools/hermes-agent/bin/python" python3; do
   if [ -x "$py" ] || command -v "$py" >/dev/null 2>&1; then
-    site_pkgs="$("$py" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' 2>/dev/null || true)"
-    echo "precompiling Hermes bytecode with $py (PYTHONOPTIMIZE=1): $site_pkgs"
-    if [ -n "$site_pkgs" ] && [ -d "$site_pkgs" ]; then
-      PYTHONOPTIMIZE=1 "$py" -m compileall -q "$site_pkgs" 2>/dev/null \
-        && echo "precompile done" || echo "precompile skipped/partial (non-fatal)"
-    fi
+    roots="$("$py" -c 'import sysconfig; p=sysconfig.get_paths(); print(p["purelib"]); print(p["platlib"]); print(p["stdlib"])' 2>/dev/null | sort -u || true)"
+    echo "precompiling Hermes bytecode with $py: $roots"
+    # shellcheck disable=SC2086
+    "$py" -m compileall -q -f $roots 2>/dev/null \
+      && echo "precompile done" || echo "precompile skipped/partial (non-fatal)"
     break
   fi
 done
