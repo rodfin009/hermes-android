@@ -971,7 +971,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 .put("read", pm.read.name.lowercase())
                 .put("write", pm.write.name.lowercase())
                 .put("background", pm.background.name.lowercase())
-                .put("settings", JSONObject(linkSettings[sp.id] ?: emptyMap()))
+                .put("settings", JSONObject(linkSettings[sp.id] ?: emptyMap<String, String>()))
                 .put("toolMap", JSONObject()
                     .put("read", JSONArray(listOf("*get*", "*list*", "*search*", "*read*")))
                     .put("write", JSONArray(listOf("*create*", "*update*", "*delete*", "*send*", "*post*")))))
