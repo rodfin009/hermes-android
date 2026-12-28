@@ -160,7 +160,7 @@ PART1_SHOTS=(
 )
 PART2_SHOTS=(
   15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
-  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 20-long-bottom 21-long-scrolled-up 22-long-back-down
+  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 20-long-bottom 21-long-scrolled-up 22-long-back-down
 )
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
@@ -499,6 +499,30 @@ shot 19c-links-search
 grep -q "Outlook" shots/19c-links-search.xml || { fail "SEARCH DID NOT SHOW Outlook in 19c"; LINKS_OK=0; }
 if grep -q "GitHub" shots/19c-links-search.xml; then fail "SEARCH DID NOT FILTER GitHub in 19c"; LINKS_OK=0; fi
 adb shell input keyevent 111; sleep 1
+# بدء ربط GitHub الحقيقي (Device Flow) بلا بذرة: يجب أن يظهر رمز الجهاز
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true
+sleep 2
+if ! tap "الروابط" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "الروابط" exact || tap "الروابط" contains
+fi
+sleep 2
+tap "التوصيل" exact || tap "التوصيل" contains
+sleep 6
+shot 19e-github-device
+if ! grep -q "افتح المتصفح وأدخل هذا الرمز" shots/19e-github-device.xml; then
+  fail "GITHUB DEVICE FLOW DID NOT START in 19e"; LINKS_OK=0
+fi
+if grep -q "يلزم تسجيل" shots/19e-github-device.xml; then
+  fail "GITHUB STILL SHOWS REGISTRATION ERROR in 19e"; LINKS_OK=0
+fi
+echo "GITHUB DEVICE FLOW VERIFIED"
 if [ "$LINKS_OK" != "1" ]; then
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
