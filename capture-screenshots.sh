@@ -160,7 +160,7 @@ PART1_SHOTS=(
 )
 PART2_SHOTS=(
   15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
-  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 20-long-bottom 21-long-scrolled-up 22-long-back-down
+  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 19f-gitlab-browser 20-long-bottom 21-long-scrolled-up 22-long-back-down
 )
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
@@ -523,6 +523,41 @@ if grep -q "يلزم تسجيل" shots/19e-github-device.xml; then
   fail "GITHUB STILL SHOWS REGISTRATION ERROR in 19e"; LINKS_OK=0
 fi
 echo "GITHUB DEVICE FLOW VERIFIED"
+# بدء ربط GitLab الحقيقي (PKCE): يجب أن يفتح المتصفح على صفحة تفويض GitLab
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true
+sleep 2
+if ! tap "الروابط" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "الروابط" exact || tap "الروابط" contains
+fi
+sleep 2
+tap "ابحث عن خدمة" contains || true
+sleep 1
+adb shell input text "GitLab"
+sleep 2
+adb shell input keyevent 111; sleep 1
+tap "التوصيل" exact || tap "التوصيل" contains
+sleep 10
+dismiss_anr
+adb shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" > shots/19f-gitlab-browser.focus.txt || true
+dump_ui 19f-gitlab-browser
+adb exec-out screencap -p > shots/19f-gitlab-browser.png 2>/dev/null
+cat shots/19f-gitlab-browser.focus.txt
+if grep -q "يلزم تسجيل" shots/19f-gitlab-browser.xml; then
+  fail "GITLAB STILL SHOWS REGISTRATION ERROR in 19f"; LINKS_OK=0
+fi
+if grep -qiE "chrome|browser" shots/19f-gitlab-browser.focus.txt || grep -qi "gitlab" shots/19f-gitlab-browser.xml; then
+  echo "GITLAB BROWSER FLOW VERIFIED"
+else
+  fail "GITLAB BROWSER FLOW DID NOT START in 19f"; LINKS_OK=0
+fi
+adb shell input keyevent 4; sleep 2
 if [ "$LINKS_OK" != "1" ]; then
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
