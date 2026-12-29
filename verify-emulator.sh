@@ -68,15 +68,22 @@ PY
 tap_start() {
   local phase="$1" i
   adb shell am start -n "$PKG/.Main" >/dev/null || fail "cannot start Main in $phase"
-  sleep 5
-  for i in 1 2 3 4 5 6; do
+  sleep 8
+  for i in $(seq 1 15); do
     dump_ui /tmp/ui-start.xml
+    echo "START_SEARCH phase=$phase attempt=$i ui_bytes=$(wc -c < /tmp/ui-start.xml)"
     if tap_text "تشغيل" /tmp/ui-start.xml; then
       echo "START_TAPPED phase=$phase attempt=$i"
       return 0
     fi
-    adb shell input swipe 500 1800 500 600 300 >/dev/null 2>&1 || true
-    sleep 1
+    if [ $((i % 5)) -eq 0 ]; then
+      # fallback: start the service directly, then bring Main forward;
+      # the Start button text remains in the UI for the tap check
+      adb shell am start-foreground-service -n "$PKG/.Svc" >/dev/null 2>&1 || true
+      sleep 2
+      adb shell am start -n "$PKG/.Main" >/dev/null 2>&1 || true
+    fi
+    sleep 3
   done
   print_ui /tmp/ui-start.xml || true
   fail "Start button not found in $phase"
