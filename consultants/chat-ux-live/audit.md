@@ -54,3 +54,18 @@ composer coordinates + assertions that prompts reached the mock and replies rend
 - Thinking on/off effect on the real model (config write path not exercised against real Hermes).
 - HyperOS keyboard/IME behaviour, background kill, real-device frame timing.
 - Google AuthorizationClient linking (pre-existing next step).
+
+## Verification
+- Run 52454580030 (failure, assertions): prompts reached mock; exposed defect 13
+  (stuck viewport), table clipping, stale drawer sessions.
+- Run 52459152459 (failure, timing): empty/error-mid/length/tool-fail/drawer fixed
+  visually; slow/stop streams finished before capture on slow emulator.
+- Run 52463388269 (failure, timing): table fits; slow/stop still finished early.
+- Run 52468099509 SUCCESS (head c3fb6fad): all assertions passed, 11 prompts in
+  mock log. Visually verified: fast Markdown+table+code+regenerate, scroll-up
+  during stream with scroll-to-bottom button, slow first-token elapsed label,
+  empty/error-mid/length-cut incomplete banners with regenerate, tool failure
+  summary, stopped partial reply, after-stop send works, new chat during stream,
+  drawer recent sessions populated, model sheet.
+- Archived: versions/1.0.112-chat-ux-live/screenshots/ (run 52468099509).
+- NOT published. Published remains v1.0.89. No merge to main.
