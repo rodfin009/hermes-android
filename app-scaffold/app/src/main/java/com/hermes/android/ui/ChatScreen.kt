@@ -1213,9 +1213,9 @@ private fun AssistantTurn(
         when {
             msg.incompleteReason.isNotBlank() && msg.text.isNotBlank() -> {
                 MarkdownText(msg.text)
-                IncompleteTurn(msg, onRetry)
+                IncompleteTurn(msg, onRetry, isLast)
             }
-            msg.isError -> ErrorTurn(msg, onRetry)
+            msg.isError -> ErrorTurn(msg, onRetry, isLast)
             // أثناء البث: نص عادي فقط. إعادة تحليل Markdown كاملاً مع
             // كل رمز O(n²) وهي سبب رئيسي لبطء ظهور النص؛ التنسيق
             // الكامل يظهر مرة واحدة عند اكتمال الرد.
@@ -1236,7 +1236,7 @@ private fun AssistantTurn(
 }
 
 @Composable
-private fun IncompleteTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
+private fun IncompleteTurn(msg: ChatMessage, onRetry: (Long) -> Unit, isLast: Boolean = true) {
     val c = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(HermesRadius.lg),
@@ -1255,7 +1255,7 @@ private fun IncompleteTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
                 style = MaterialTheme.typography.labelMedium, color = c.onSurface,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(
+            if (isLast) TextButton(
                 onClick = { onRetry(msg.id) },
                 modifier = Modifier.heightIn(min = 40.dp)
                     .semantics { contentDescription = "إعادة توليد الرد"; role = Role.Button }
@@ -1290,7 +1290,7 @@ private fun WaitingForReply(msg: ChatMessage) {
 }
 
 @Composable
-private fun ErrorTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
+private fun ErrorTurn(msg: ChatMessage, onRetry: (Long) -> Unit, isLast: Boolean = true) {
     val c = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(HermesRadius.lg),
@@ -1306,7 +1306,7 @@ private fun ErrorTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
             SelectionContainer {
                 Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
             }
-            TextButton(
+            if (isLast) TextButton(
                 onClick = { onRetry(msg.id) },
                 modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = "إعادة محاولة الرد"; role = Role.Button }
             ) {
@@ -1711,7 +1711,7 @@ private fun MarkdownTable(rows: List<List<String>>) {
                     for (c in 0 until cols) {
                         Text(
                             row.getOrElse(c) { "" },
-                            modifier = Modifier.width(150.dp)
+                            modifier = Modifier.width(if (cols <= 3) 118.dp else 150.dp)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (r == 0) FontWeight.Bold else FontWeight.Normal,
@@ -1721,7 +1721,7 @@ private fun MarkdownTable(rows: List<List<String>>) {
                 }
                 if (r < rows.lastIndex) {
                     Box(
-                        Modifier.width((150 * cols).dp).height(1.dp)
+                        Modifier.width(((if (cols <= 3) 118 else 150) * cols).dp).height(1.dp)
                             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     )
                 }
