@@ -619,18 +619,6 @@ shot 19c-links-search
 grep -q "Outlook" shots/19c-links-search.xml || { fail "SEARCH DID NOT SHOW Outlook in 19c"; LINKS_OK=0; }
 if grep -q "GitHub" shots/19c-links-search.xml; then fail "SEARCH DID NOT FILTER GitHub in 19c"; LINKS_OK=0; fi
 adb shell input keyevent 111; sleep 1
-# Wabi: بحث ثم صفحة الخدمة (جلسة متصفح، معرّف عميل، منفذ 8771)
-tap "مسح البحث" desc || adb shell input keycombination 113 29
-sleep 1; adb shell input keyevent 67; sleep 1
-tap "ابحث عن خدمة" contains || true; sleep 1
-adb shell input text "Wabi"; sleep 2; adb shell input keyevent 111; sleep 1
-shot 19w-wabi-search
-grep -q "Wabi" shots/19w-wabi-search.xml || { fail "WABI NOT IN LINKS SEARCH"; LINKS_OK=0; }
-tap "Wabi" exact || tap "Wabi" contains; sleep 2
-shot 19w-wabi-detail
-for needle in "Wabi" "جلسة متصفح" "8771" "6c270a38" "سماح" "اسأل" "رفض"; do
-  grep -q "$needle" shots/19w-wabi-detail.xml || { fail "WABI DETAIL MISSING: $needle"; LINKS_OK=0; }
-done
 # بدء ربط GitHub الحقيقي (Device Flow) بلا بذرة: يجب أن يظهر رمز الجهاز
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity

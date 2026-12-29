@@ -526,7 +526,7 @@ fun HermesApp() {
                                             HermesRoute.GATEWAYS ->
                                                 GatewaysScreen(state, ::askAndGo)
                                             HermesRoute.LINKS ->
-                                                LinksScreen(state) { push(HermesRoute.BROWSER) }
+                                                LinksScreen(state)
                                             HermesRoute.TERMINAL ->
                                                 TerminalScreen(state)
                                         }

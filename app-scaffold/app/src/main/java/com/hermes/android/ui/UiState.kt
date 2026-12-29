@@ -292,13 +292,6 @@ data class LinkConnectionState(
     val mcpInstallDetail: String = ""
 )
 
-/** Wabi: لا OAuth/API عام؛ ربط بجلسة متصفح محفوظة داخل التطبيق. */
-object WabiLink {
-    const val CLIENT_ID = "6c270a38-bb03-4c8a-90e5-44f67fbc8257"
-    const val LOCAL_PORT = 8771
-    const val URL = "https://wabi.ai"
-}
-
 object HermesLinksCatalog {
     val all: List<LinkServiceSpec> = listOf(
         LinkServiceSpec(
@@ -423,14 +416,6 @@ object HermesLinksCatalog {
             scopes = listOf("channels:read", "كتابة: chat:write بموافقة إضافية"),
             noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات».",
             settingsAr = listOf("القنوات المسموحة", "إرسال الرسائل")
-        ),
-        LinkServiceSpec(
-            id = "wabi", displayName = "Wabi",
-            descriptionAr = "مساحة عمل Wabi عبر جلسة المتصفح",
-            envKey = "WABI_CLIENT_ID", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("جلسة متصفح محفوظة", "المنفذ المحلي: 8771"),
-            noteAr = "لا ربط OAuth عام لدى Wabi. سجّل الدخول مرة في متصفح التطبيق وتبقى الجلسة محفوظة. معرّف العميل: 6c270a38-bb03-4c8a-90e5-44f67fbc8257",
-            settingsAr = listOf("فتح Wabi", "جلسة المتصفح", "أذونات الوكيل")
         ),
         LinkServiceSpec(
             id = "linear", displayName = "Linear",
@@ -3348,17 +3333,6 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         write: Boolean = false,
         launchGoogleResolution: ((PendingIntent) -> Unit)? = null
     ) {
-        if (spec.id == "wabi") {
-            // ربط جلسة متصفح بصراحة: لا OAuth ولا تحقق من تسجيل الدخول.
-            TokenVault.putAccount(appContext, "wabi", VaultAccount(
-                id = "wabi-browser-session", label = "جلسة متصفح",
-                accessToken = WabiLink.CLIENT_ID,
-                scopes = listOf("browser-session")), makeActive = true)
-            HermesBrowser.openTab(WabiLink.URL, profile = "wabi")
-            banner = "افتح Wabi وسجّل الدخول مرة؛ تبقى الجلسة محفوظة في متصفح التطبيق."
-            loadLinksStatus(force = true)
-            return
-        }
         val oauth = HermesOAuthServices.byId(spec.id)
         if (oauth == null) { linksError = "الربط عبر المتصفح غير متاح لهذه الخدمة."; return }
         if (oauth.clientId.isBlank()) {
