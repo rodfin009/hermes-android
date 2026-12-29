@@ -625,7 +625,8 @@ fun ChatPanel(
                             if (msg.fromUser) UserBubble(msg)
                             else AssistantTurn(
                                 msg, showHeader = prev?.fromUser != false,
-                                onRetry = onRetry, expandedStates = expandedStates
+                                onRetry = onRetry, expandedStates = expandedStates,
+                                isLast = index == messages.lastIndex && !busy
                             )
                         }
                     }
@@ -997,7 +998,8 @@ private fun ChatInputBar(
     val canSend = input.isNotBlank() || pendingAttachments.isNotEmpty()
     fun submit() {
         val t = input.trim()
-        if ((t.isNotEmpty() || pendingAttachments.isNotEmpty()) && !busy) {
+        if (t.isNotEmpty() || pendingAttachments.isNotEmpty()) {
+            // أثناء الرد تُحجز الرسالة في قائمة الانتظار بدل ابتلاع الضغطة.
             onSend(t)
             input = ""
         }
@@ -1061,8 +1063,30 @@ private fun ChatInputBar(
                         keyboardActions = KeyboardActions(onSend = { submit() })
                     )
                 }
+                if (busy && canSend) {
+                    FilledIconButton(
+                        onClick = { submit() }, modifier = Modifier.size(40.dp), shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        HermesIcon(
+                            HermesIcons.SendUp, "حجز الرسالة بعد الرد الحالي",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 SendStopButton(busy, canSend, { submit() }, onStop)
             }
+        }
+        if (busy && canSend) {
+            Text(
+                "ستُرسل بعد انتهاء الرد الحالي",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)
+            )
         }
     }
 }
@@ -1142,11 +1166,20 @@ private fun UserBubble(msg: ChatMessage) {
                     .background(hermesUserBubbleBrush())
             ) {
                 SelectionContainer {
-                    Text(
-                        msg.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                        color = bubbleContent
-                    )
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(
+                            msg.displayText.ifBlank { msg.text },
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                            color = bubbleContent
+                        )
+                        if (msg.attachmentCount > 0) {
+                            Text(
+                                "مرفقات: ${msg.attachmentCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = bubbleContent.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1157,12 +1190,17 @@ private fun UserBubble(msg: ChatMessage) {
 private fun AssistantTurn(
     msg: ChatMessage, showHeader: Boolean,
     onRetry: (Long) -> Unit,
-    expandedStates: MutableMap<String, Boolean>
+    expandedStates: MutableMap<String, Boolean>,
+    isLast: Boolean = false
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (showHeader) HermesMark(size = 20.dp)
         if (msg.steps.isNotEmpty()) ThinkingPanel(msg, expandedStates)
         when {
+            msg.incompleteReason.isNotBlank() && msg.text.isNotBlank() -> {
+                MarkdownText(msg.text)
+                IncompleteTurn(msg, onRetry)
+            }
             msg.isError -> ErrorTurn(msg, onRetry)
             // أثناء البث: نص عادي فقط. إعادة تحليل Markdown كاملاً مع
             // كل رمز O(n²) وهي سبب رئيسي لبطء ظهور النص؛ التنسيق
@@ -1175,9 +1213,65 @@ private fun AssistantTurn(
                 )
             }
             msg.text.isNotBlank() -> MarkdownText(msg.text)
-            !msg.done && msg.steps.isEmpty() -> TypingDots()
+            !msg.done && msg.steps.isEmpty() -> WaitingForReply(msg)
         }
-        if (msg.done && msg.text.isNotBlank() && !msg.isError) MessageActions(msg)
+        if (msg.done && msg.text.isNotBlank() && !msg.isError) {
+            MessageActions(msg, onRegenerate = if (isLast) onRetry else null)
+        }
+    }
+}
+
+@Composable
+private fun IncompleteTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(HermesRadius.lg),
+        color = c.errorContainer.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, c.error.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(start = HermesSpacing.md, end = HermesSpacing.xs, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+        ) {
+            HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(16.dp), tint = c.error)
+            Text(
+                msg.incompleteReason,
+                style = MaterialTheme.typography.labelMedium, color = c.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = { onRetry(msg.id) },
+                modifier = Modifier.heightIn(min = 40.dp)
+                    .semantics { contentDescription = "إعادة توليد الرد"; role = Role.Button }
+            ) {
+                HermesIcon(HermesIcons.Retry, null, modifier = Modifier.size(15.dp), tint = c.error)
+                Spacer(Modifier.width(5.dp))
+                Text("إعادة توليد", color = c.error, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WaitingForReply(msg: ChatMessage) {
+    var elapsed by remember(msg.id) { mutableStateOf(0) }
+    LaunchedEffect(msg.id) {
+        while (true) {
+            elapsed = ((System.currentTimeMillis() - msg.at) / 1000L).toInt().coerceAtLeast(0)
+            delay(1_000L)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TypingDots()
+        if (elapsed >= 3) {
+            Text(
+                "بانتظار أول رد… ${elapsed}ث",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -1211,7 +1305,7 @@ private fun ErrorTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
 }
 
 @Composable
-private fun MessageActions(msg: ChatMessage) {
+private fun MessageActions(msg: ChatMessage, onRegenerate: ((Long) -> Unit)? = null) {
     val context = LocalContext.current
     var copied by remember(msg.id) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1600); copied = false } }
@@ -1236,6 +1330,24 @@ private fun MessageActions(msg: ChatMessage) {
                 if (copied) "نُسخ" else "نسخ", style = MaterialTheme.typography.labelSmall,
                 color = if (copied) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        if (onRegenerate != null) {
+            TextButton(
+                onClick = { onRegenerate(msg.id) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 36.dp)
+                    .semantics { contentDescription = "إعادة توليد الرد" }
+            ) {
+                HermesIcon(
+                    HermesIcons.Retry, null, modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "إعادة توليد", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         if (msg.stopped) {
             Surface(shape = CircleShape, color = Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
