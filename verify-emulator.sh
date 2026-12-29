@@ -6,8 +6,7 @@ adb shell pm grant com.muse.visitor android.permission.POST_NOTIFICATIONS || tru
 adb logcat -c
 adb shell am start -n com.muse.visitor/.Main
 sleep 5
-adb shell uiautomator dump /sdcard/ui.xml
-adb pull /sdcard/ui.xml /tmp/ui0.xml
+for i in 1 2 3 4 5; do adb shell input swipe 500 1800 500 600 300; sleep 1; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui0.xml >/dev/null 2>&1; grep -q 'text="Start"' /tmp/ui0.xml && break; done
 python3 - <<'PY'
 import re,subprocess
 x=open('/tmp/ui0.xml',encoding='utf-8',errors='ignore').read()
