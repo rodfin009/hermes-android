@@ -712,8 +712,8 @@ private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) 
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when (step) {
                     0 -> {
-                        Text("يُثبّت Ubuntu كاملاً وHermes Agent داخل التطبيق (نحو 6GB، " +
-                            "ويُفضّل Wi-Fi). يعمل بالخلفية ويمكنك المتابعة أثناء التثبيت.")
+                        Text("يُثبَّت Ubuntu وHermes داخل التطبيق (نحو 6 غيغابايت). " +
+                            "يستمر التثبيت في الخلفية.")
                         if (state.installing || state.ubuntuState == RunState.STARTING) {
                             LinearProgressIndicator(
                                 progress = { state.installProgress.coerceIn(0f, 1f) },
@@ -722,7 +722,7 @@ private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) 
                             Text(state.installLog.ifBlank { "جارٍ التثبيت…" },
                                 style = MaterialTheme.typography.bodySmall)
                         } else if (state.ubuntuState == RunState.RUNNING) {
-                            Text("اكتمل التثبيت. Gateway: ${state.gatewayState.label}")
+                            Text("اكتمل التثبيت")
                         } else {
                             if (state.installLog.isNotBlank()) {
                                 Text(state.installLog,
