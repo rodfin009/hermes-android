@@ -1,35 +1,172 @@
 #!/bin/bash
-set -x
-base64 -d visitor-apk.b64 > /tmp/visitor.apk
-adb install -r /tmp/visitor.apk || exit 1
-adb shell pm grant com.muse.visitor android.permission.POST_NOTIFICATIONS || true
-adb logcat -c
-adb shell am start -n com.muse.visitor/.Main
-sleep 5
-for i in 1 2 3 4 5; do adb shell input swipe 500 1800 500 600 300; sleep 1; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui0.xml >/dev/null 2>&1; grep -q 'text="Start"' /tmp/ui0.xml && break; done
-python3 - <<'PY'
-import re,subprocess
-x=open('/tmp/ui0.xml',encoding='utf-8',errors='ignore').read()
-m=re.search(r'text="Start"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
-print('START_BOUNDS',m.groups() if m else None)
-if m:
- a,b,c,d=map(int,m.groups()); subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)])
+# v23 loaded-history verification:
+# 1) install v22 and run it long enough to create real app history/cache;
+# 2) upgrade in place to v23 (adb install -r preserves app data);
+# 3) run v23 and require lanes/busy/usableReady/forceEnqueued evidence.
+set -u
+set -o pipefail
+
+PKG=com.muse.visitor
+mkdir -p shots
+
+fail() {
+  echo "VERIFY_FAIL: $*"
+  adb exec-out screencap -p > emulator-screenshot.png 2>/dev/null || true
+  adb logcat -d > emulator-logcat.txt 2>/dev/null || true
+  grep -iE "FATAL EXCEPTION|AndroidRuntime" emulator-logcat.txt | tail -50 || true
+  exit 1
+}
+
+[ -f visitor-v22.apk.b64 ] || fail "visitor-v22.apk.b64 missing"
+[ -f visitor-v23.apk.b64 ] || fail "visitor-v23.apk.b64 missing"
+base64 -d visitor-v22.apk.b64 > /tmp/visitor-v22.apk || fail "cannot decode v22"
+base64 -d visitor-v23.apk.b64 > /tmp/visitor-v23.apk || fail "cannot decode v23"
+echo "APK_MD5 v22=$(md5sum /tmp/visitor-v22.apk | awk '{print $1}') v23=$(md5sum /tmp/visitor-v23.apk | awk '{print $1}')"
+
+dump_ui() {
+  local out="$1"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml "$out" >/dev/null 2>&1 || true
+  [ -s "$out" ] || echo '<hierarchy/>' > "$out"
+}
+
+print_ui() {
+  local file="$1"
+  python3 - "$file" <<'PY'
+import re, sys
+x = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+keys = ('Visitor v', 'Status:', 'lanes', 'المسارات', 'تشخيص', 'مراحل',
+        'جاهز', 'طابور', 'قسري', 'forceEnqueued', 'Sent', 'Loaded',
+        'استُخدم', 'الحية', 'كتلة', 'stack-', 'ptp-', 'smart-')
+for t in re.findall(r'text="([^"]+)"', x):
+    if any(k in t for k in keys):
+        print(t)
 PY
-for i in 1 2 3 4 5 6; do
-  sleep 30
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb pull /sdcard/ui.xml /tmp/ui$i.xml >/dev/null 2>&1
-  echo "=== t=$((i*30))s ==="
-  python3 -c "
-import re,sys
-x=open('/tmp/ui$i.xml',encoding='utf-8',errors='ignore').read()
-for t in re.findall(r'text=\"([^\"]+)\"',x):
- if any(k in t for k in ['Status:','lanes','مراحل','طابور','جاهز','Sent','Loaded','تشخيص','استُخدم','الحية']): print(t)
-"
-  adb shell pidof com.muse.visitor || echo MAIN_PROCESS_DEAD
-done
-adb exec-out screencap -p > emulator-screenshot.png || true
-adb logcat -d > emulator-logcat.txt || true
-grep -iE "FATAL|AndroidRuntime|com.muse.visitor" emulator-logcat.txt | tail -50 || true
-cp /tmp/ui*.xml emulator-screenshot.png emulator-logcat.txt . 2>/dev/null || true
-mkdir -p shots; cp /tmp/ui*.xml shots/ 2>/dev/null || true
+}
+
+tap_start() {
+  local phase="$1" i
+  adb shell am start -n "$PKG/.Main" >/dev/null || fail "cannot start Main in $phase"
+  sleep 5
+  for i in 1 2 3 4 5 6; do
+    dump_ui /tmp/ui-start.xml
+    if grep -q 'text="Start"' /tmp/ui-start.xml; then
+      python3 - <<'PY' || exit 1
+import re, subprocess, sys
+x = open('/tmp/ui-start.xml', encoding='utf-8', errors='ignore').read()
+m = re.search(r'text="Start"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+print('START_BOUNDS', m.groups() if m else None)
+if not m:
+    sys.exit(1)
+a, b, c, d = map(int, m.groups())
+subprocess.run(['adb', 'shell', 'input', 'tap', str((a+c)//2), str((b+d)//2)], check=False)
+PY
+      echo "START_TAPPED phase=$phase attempt=$i"
+      return 0
+    fi
+    adb shell input swipe 500 1800 500 600 300 >/dev/null 2>&1 || true
+    sleep 1
+  done
+  print_ui /tmp/ui-start.xml || true
+  fail "Start button not found in $phase"
+}
+
+observe() {
+  local phase="$1" seconds="$2" step=30 elapsed=0 n=0
+  while [ "$elapsed" -lt "$seconds" ]; do
+    sleep "$step"
+    elapsed=$((elapsed + step)); n=$((n + 1))
+    dump_ui "/tmp/ui-${phase}-${elapsed}.xml"
+    cp "/tmp/ui-${phase}-${elapsed}.xml" "shots/ui-${phase}-${elapsed}.xml" 2>/dev/null || true
+    echo "=== phase=$phase t=${elapsed}s ==="
+    print_ui "/tmp/ui-${phase}-${elapsed}.xml"
+    if adb shell pidof "$PKG" >/dev/null 2>&1; then
+      echo "MAIN_PROCESS_ALIVE phase=$phase t=${elapsed}s pid=$(adb shell pidof "$PKG" | tr -d '\r')"
+    else
+      echo "MAIN_PROCESS_DEAD phase=$phase t=${elapsed}s"
+    fi
+  done
+}
+
+echo "=== PHASE v22: create loaded history ==="
+adb uninstall "$PKG" >/dev/null 2>&1 || true
+adb install /tmp/visitor-v22.apk || fail "v22 install failed"
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb logcat -c || true
+adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | head -4 || true
+tap_start v22
+# Three minutes is enough for source cache/history/cooldown state to exist;
+# the upgrade below deliberately does not clear it.
+observe v22 180
+dump_ui /tmp/ui-v22-final.xml
+cp /tmp/ui-v22-final.xml shots/ui-v22-final.xml 2>/dev/null || true
+echo "=== v22 final before upgrade ==="
+print_ui /tmp/ui-v22-final.xml
+adb shell pidof "$PKG" >/dev/null 2>&1 || fail "main process dead after v22 history phase"
+
+echo "=== PHASE v23: in-place upgrade, history preserved ==="
+adb install -r /tmp/visitor-v23.apk || fail "v23 upgrade install failed"
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | head -4 || true
+# Do not pm clear: this is the loaded-history condition under test.
+tap_start v23
+observe v23 240
+dump_ui /tmp/ui-v23-final.xml
+cp /tmp/ui-v23-final.xml shots/ui-v23-final.xml 2>/dev/null || true
+echo "=== v23 final ==="
+print_ui /tmp/ui-v23-final.xml
+
+adb exec-out screencap -p > emulator-screenshot.png 2>/dev/null || true
+adb logcat -d > emulator-logcat.txt 2>/dev/null || true
+echo "=== logcat fatal/runtime tail ==="
+grep -iE "FATAL EXCEPTION|AndroidRuntime" emulator-logcat.txt | tail -50 || true
+if grep -q "FATAL EXCEPTION" emulator-logcat.txt; then
+  fail "FATAL EXCEPTION found in logcat"
+fi
+adb shell pidof "$PKG" >/dev/null 2>&1 || fail "main process dead after v23 phase"
+
+python3 - <<'PY'
+import glob, re, sys
+
+files = sorted(glob.glob('/tmp/ui-v23-*.xml'))
+best = {'lanes': 0, 'want': 0, 'busy': 0, 'unique': 0, 'ready': 0,
+        'usableReady': 0, 'forceEnqueued': 0, 'sent': 0, 'loaded': 0}
+seen_v23 = False
+for path in files:
+    x = open(path, encoding='utf-8', errors='ignore').read()
+    texts = re.findall(r'text="([^"]+)"', x)
+    joined = '\n'.join(texts)
+    if 'Visitor v23' in joined:
+        seen_v23 = True
+    for m in re.finditer(r'Status:\s*lanes\s+(\d+)/(\d+)\s+busy\s+(\d+)\s+unique proxies\s+(\d+)\s+ready\s+(\d+)', joined):
+        lanes, want, busy, unique, ready = map(int, m.groups())
+        best['lanes'] = max(best['lanes'], lanes)
+        best['want'] = max(best['want'], want)
+        best['busy'] = max(best['busy'], busy)
+        best['unique'] = max(best['unique'], unique)
+        best['ready'] = max(best['ready'], ready)
+    for pat in (r'قابل للاستعمال\s+(\d+)', r'قابل\s+(\d+)'):
+        for m in re.finditer(pat, joined):
+            best['usableReady'] = max(best['usableReady'], int(m.group(1)))
+    for pat in (r'قسري\s+(\d+)', r'forceEnqueued[^\d]*(\d+)'):
+        for m in re.finditer(pat, joined):
+            best['forceEnqueued'] = max(best['forceEnqueued'], int(m.group(1)))
+    for m in re.finditer(r'Sent \(تراكمي\):\s*(\d+)', joined):
+        best['sent'] = max(best['sent'], int(m.group(1)))
+    for m in re.finditer(r'Loaded \(JS done, تراكمي\):\s*(\d+)', joined):
+        best['loaded'] = max(best['loaded'], int(m.group(1)))
+
+print('RESULT_V23_LOADED_HISTORY ' + ' '.join(f'{k}={v}' for k, v in best.items()) + f' seen_v23={seen_v23}')
+checks = {
+    'seen_v23': seen_v23,
+    'lanes>=10': best['lanes'] >= 10,
+    'busy>=10': best['busy'] >= 10,
+    'usableReady>0': best['usableReady'] > 0,
+    'forceEnqueued>0': best['forceEnqueued'] > 0,
+}
+print('CHECKS ' + ' '.join(f'{k}={v}' for k, v in checks.items()))
+if not all(checks.values()):
+    print('VERIFY_FAIL: v23 loaded-history thresholds not met')
+    sys.exit(1)
+print('VERIFY_PASS: v23 loaded-history lanes/busy/usableReady/forceEnqueued evidence present')
+PY
