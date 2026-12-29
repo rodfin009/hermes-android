@@ -143,10 +143,6 @@ object HermesBrowser {
 
     private fun saveTabs() {
         val arr = JSONArray()
-        if (userControl) {
-            out.put("tabs", arr)
-            return out
-        }
         tabs.forEach {
             arr.put(
                 JSONObject().put("id", it.id).put("profile", it.profile)
