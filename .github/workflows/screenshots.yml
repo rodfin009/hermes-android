@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [2]  # links-page verification; part 1 screens unchanged
+        part: [3]  # live chat UX verification with mock gateway; no release
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -35,8 +35,8 @@ jobs:
         run: >-
           gradle assembleDebug --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=211
-          -PhermesVersionName=1.0.111
+          -PhermesVersionCode=212
+          -PhermesVersionName=1.0.112
       - name: Capture screens on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
