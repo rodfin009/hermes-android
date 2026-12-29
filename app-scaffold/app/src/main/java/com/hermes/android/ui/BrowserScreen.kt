@@ -292,8 +292,10 @@ object HermesBrowser {
                 fileChooserCallback?.onReceiveValue(null)
                 fileChooserCallback = filePathCallback
                 val launcher = fileChooserLauncher ?: return false
-                launcher(fileChooserParams?.acceptTypes?.takeIf { it.isNotEmpty() }
-                    ?: arrayOf("*/*"))
+                // acceptTypes قد يحمل سلسلة فارغة فيعطّل المنتقي كل الملفات.
+                val types = fileChooserParams?.acceptTypes
+                    ?.filter { it.isNotBlank() }?.toTypedArray()
+                launcher(if (types.isNullOrEmpty()) arrayOf("*/*") else types)
                 return true
             }
         }

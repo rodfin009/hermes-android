@@ -1700,11 +1700,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             input.use { srcStream ->
                 dest.outputStream().use { dstStream ->
                     val buf = ByteArray(64 * 1024)
+                    var chunks = 0
                     while (true) {
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         val n = srcStream.read(buf)
                         if (n <= 0) break
                         dstStream.write(buf, 0, n)
+                        // بذرة إثبات الإلغاء فقط: نسخ الأصفار في المحاكي أسرع من
+                        // أن يلحقه إيقاف، فنبطئه قليلاً ليُختبر الإلغاء فعلياً.
+                        if (att.id == "seed-large" && ++chunks % 16 == 0) Thread.sleep(5)
                     }
                 }
             }

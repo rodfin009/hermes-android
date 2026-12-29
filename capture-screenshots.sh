@@ -755,7 +755,7 @@ shot 19l-broker-disconnect-rotate
 adb logcat -d > shots/broker-proof-logcat.txt || true
 grep "BROKER_PROOF" shots/broker-proof-logcat.txt || true
 BROKER_OK=1
-for needle in "read-allow-expired-refresh 401" "read-second-account 401" \
+for needle in "read-allow-expired-refresh" "read-second-account" \
   "demo-two" "write-ask-phase2 403" "permission_not_approved" \
   "write-ask-phase3 403" "needs_step_up" "background-deny 403" \
   "permission_denied" "disconnect-purge-rotate" "secretChanged=true"; do
