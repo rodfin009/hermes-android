@@ -197,11 +197,13 @@ if [ "$PART" = "3" ]; then
   echo
   send_prompt() {
     local text="$1"
-    tap "رسالة إلى Hermes" contains || adb shell input tap 620 2160
-    sleep 1
+    adb shell input tap 540 2258
+    sleep 2
     adb shell input text "$text"
     sleep 1
-    tap "إرسال الرسالة" desc || adb shell input tap 990 2160
+    tap "إرسال الرسالة" desc || tap "حجز الرسالة بعد الرد الحالي" desc
+    sleep 1
+    adb shell input keyevent 111
   }
   shot 30-live-empty
   send_prompt "FASTCHAT%splease%sexplain%sthe%sresult"
@@ -213,7 +215,7 @@ if [ "$PART" = "3" ]; then
   adb shell input swipe 540 700 540 1750 350; sleep 4
   shot 33-live-scroll-up-during
   sleep 12; shot 34-live-long-done
-  tap "رسالة إلى Hermes" contains || adb shell input tap 620 2160; sleep 1
+  adb shell input tap 540 2258; sleep 2
   adb shell input text "This%sis%a%slong%sprompt%sthat%sshould%swrap%sin%sthe%scomposer%swithout%shiding%sthe%ssend%sbutton%sor%spushing%sthe%sconversation%soff%sthe%sscreen%swhile%sthe%skeyboard%sis%sopen"
   sleep 2; shot 35-live-keyboard-longprompt
   adb shell input keyevent 111; sleep 1
@@ -236,8 +238,16 @@ if [ "$PART" = "3" ]; then
   back
   tap "النموذج الحالي" desc || true; sleep 2; shot 48-live-model-sheet
   back
+  grep -q "FAST_DONE" shots/32-live-fast-done.xml || fail "fast reply not rendered"
+  grep -q "بانتظار أول رد" shots/37-live-slow-first-token.xml || fail "slow first-token waiting state absent"
+  grep -q "إعادة" shots/39-live-empty-error.xml || fail "empty reply retry absent"
+  grep -q "انقطع الرد قبل اكتماله" shots/40-live-error-mid.xml || fail "mid-stream error not marked incomplete"
+  grep -q "توقف الرد عند حد الرموز" shots/41-live-length-cut.xml || fail "length cut not marked incomplete"
+  grep -q "أُوقف يدوياً" shots/44-live-stopped.xml || fail "stopped state absent"
+  grep -q "PROMPT FASTCHAT" shots/mock-gateway.log || fail "mock gateway received no prompt"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
+  if [ "$FAIL" -ne 0 ]; then echo "PART3 FAILED: ${FAIL_REASONS[*]}"; exit 1; fi
   echo "PART3 LIVE CHAT DONE"
   exit 0
 fi
