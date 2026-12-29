@@ -171,6 +171,16 @@ fun MutableList<ChatActivityStep>.closeRunningTools(exceptId: String? = null) {
     }
 }
 
+/** بدء نص الرد يعني انتهاء التفكير: أغلقه حتى لا يبقى «يفكّر…» أثناء الكتابة. */
+fun MutableList<ChatActivityStep>.closeRunningReasoning() {
+    for (i in indices) {
+        val step = this[i]
+        if (step.kind == ChatActivityStep.Kind.REASONING && step.running) {
+            this[i] = step.copy(running = false)
+        }
+    }
+}
+
 /** يغلق كل ما يزال «قيد التنفيذ» — يُستدعى عند نهاية البثّ أو عند اكتمال النصّ. */
 fun MutableList<ChatActivityStep>.finishChatActivity() {
     for (i in indices) if (this[i].running) this[i] = this[i].copy(running = false)
@@ -1461,12 +1471,29 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
                     }
                     when (step.kind) {
                         ChatActivityStep.Kind.REASONING -> SelectionContainer {
-                            Text(
-                                if (step.detail.length > 1200) "…" + step.detail.takeLast(1200) else step.detail,
-                                modifier = Modifier.padding(start = 36.dp),
-                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            // تفكير Nemotron طويل وإنجليزي غالباً: أثناء الجريان اعرض
+                            // الذيل فقط حتى لا يبتلع الشاشة، وبعد الانتهاء النص الأوسع
+                            // عند فتح المستخدم. الاتجاه بحسب لغة التفكير نفسه.
+                            val cap = if (step.running && !msg.done) 420 else 1200
+                            val shown = if (step.detail.length > cap)
+                                "…" + step.detail.takeLast(cap) else step.detail
+                            val latin = shown.count { it in 'a'..'z' || it in 'A'..'Z' }
+                            val arabic = shown.count { it in '\u0600'..'\u06FF' }
+                            val ltr = latin > arabic
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides
+                                    if (ltr) LayoutDirection.Ltr else LayoutDirection.Rtl
+                            ) {
+                                Text(
+                                    shown,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(start = 36.dp),
+                                    style = MaterialTheme.typography.bodySmall
+                                        .copy(lineHeight = 20.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = if (ltr) TextAlign.Left else TextAlign.Right
+                                )
+                            }
                         }
                         ChatActivityStep.Kind.TOOL -> ToolStepRow(step, msg.id, expandedStates, messageDone = msg.done)
                         ChatActivityStep.Kind.STATUS -> Text(

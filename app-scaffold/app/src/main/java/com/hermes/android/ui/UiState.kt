@@ -39,6 +39,9 @@ import com.hermes.android.net.ChatActivity
 import com.hermes.android.net.CrashReporter
 import com.hermes.android.net.HermesApiClient
 import com.hermes.android.net.UpdateManager
+import android.app.Activity
+import android.app.PendingIntent
+import com.hermes.android.oauth.GoogleAuthorization
 import com.hermes.android.oauth.HermesOAuthServices
 import com.hermes.android.oauth.OAuthEngine
 import com.hermes.android.oauth.OAuthFlowType
@@ -296,7 +299,7 @@ object HermesLinksCatalog {
             descriptionAr = "قراءة البريد والبحث فيه وإرساله",
             envKey = "GOOGLE_GMAIL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("gmail.readonly", "gmail.send"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("التصنيفات المسموحة", "إرسال البريد", "المسودات")
         ),
         LinkServiceSpec(
@@ -304,7 +307,7 @@ object HermesLinksCatalog {
             descriptionAr = "الأحداث والمواعيد والتذكيرات",
             envKey = "GOOGLE_CALENDAR_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("calendar.readonly", "calendar.events"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("التقاويم المسموحة", "إنشاء أحداث", "دعوة الحضور")
         ),
         LinkServiceSpec(
@@ -312,7 +315,7 @@ object HermesLinksCatalog {
             descriptionAr = "الملفات والمستندات",
             envKey = "GOOGLE_DRIVE_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("drive.file"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("المجلدات المسموحة", "رفع الملفات", "المشاركة")
         ),
         LinkServiceSpec(
@@ -320,7 +323,7 @@ object HermesLinksCatalog {
             descriptionAr = "قراءة المستندات وتحريرها",
             envKey = "GOOGLE_DOCS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("documents.readonly", "documents"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("المستندات المسموحة", "التحرير", "التعليقات")
         ),
         LinkServiceSpec(
@@ -328,7 +331,7 @@ object HermesLinksCatalog {
             descriptionAr = "جداول البيانات وقيم الخلايا",
             envKey = "GOOGLE_SHEETS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("spreadsheets.readonly", "spreadsheets"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("الجداول المسموحة", "تعديل القيم", "إنشاء جداول")
         ),
         LinkServiceSpec(
@@ -336,7 +339,7 @@ object HermesLinksCatalog {
             descriptionAr = "جهات الاتصال وأرقامها وبريدها",
             envKey = "GOOGLE_CONTACTS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("contacts.readonly"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("البحث في الجهات", "إضافة جهات")
         ),
         LinkServiceSpec(
@@ -344,7 +347,7 @@ object HermesLinksCatalog {
             descriptionAr = "قوائم المهام ومواعيدها",
             envKey = "GOOGLE_TASKS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("tasks.readonly", "tasks"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("القوائم المسموحة", "إكمال المهام", "المواعيد")
         ),
         LinkServiceSpec(
@@ -1547,7 +1550,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 if (i >= 0) messages[i] = transform(messages[i])
             }
             // تجميع تحديثات البث: إعادة تركيب الواجهة لكل رمز SSE هي سبب
-            // بطء ظهور النص. نحدّث الشاشة ٢٠ مرة/ثانية كحد أقصى، وأول
+            // بطء ظهور النص. نحدّث الشاشة نحو ٣٠ مرة/ثانية كحد أقصى، وأول
             // جزء يظهر فوراً، وآخر جزء يُدفع بمؤقّت أو عند الانتهاء.
             var lastFlushAt = 0L
             var flushJob: Job? = null
@@ -1558,10 +1561,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             }
             fun scheduleFlush() {
                 val now = SystemClock.elapsedRealtime()
-                if (lastFlushAt == 0L || now - lastFlushAt >= 50L) { flushReply(); return }
+                if (lastFlushAt == 0L || now - lastFlushAt >= 34L) { flushReply(); return }
                 if (flushJob == null) {
                     flushJob = scope.launch {
-                        delay(50L - (now - lastFlushAt))
+                        delay(34L - (now - lastFlushAt))
                         if (generation == chatGeneration) flushReply()
                     }
                 }
@@ -1623,6 +1626,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         detectPreview(delta)
                         // بدء نص الرد يعني انتهاء الأدوات: لا دوران بعد الاكتمال.
                         steps.closeRunningTools()
+                        steps.closeRunningReasoning()
                         scheduleFlush()
                     }
                 }
@@ -2991,6 +2995,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             withContext(Dispatchers.Main) {
                 val obj = res.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
                 if (obj != null && obj.optBoolean("ok", false)) {
+                    googleSilentTried.remove(spec.id)
                     setLinkState(spec) {
                         it.copy(
                             status = LinkStatus.CONNECTED,
@@ -3005,6 +3010,37 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 } else {
                     val detail = obj?.optString("detail", "")?.takeIf { d -> d.isNotBlank() }
                         ?: res.exceptionOrNull()?.message ?: "تعذّر التحقق"
+                    // رمز Google قصير العمر: جدّده صامتاً مرة واحدة ما دامت
+                    // الموافقة قائمة، بدل إعلان خطأ كل ساعة.
+                    val googleOAuth = HermesOAuthServices.byId(spec.id)
+                    if (googleOAuth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION &&
+                        "401" in detail && googleSilentTried.add(spec.id)
+                    ) {
+                        setLinkState(spec) {
+                            it.copy(status = LinkStatus.CHECKING, detail = "تجديد رمز Google…")
+                        }
+                        GoogleAuthorization.authorize(
+                            appContext, googleOAuth,
+                            onResolution = {
+                                setLinkState(spec) {
+                                    it.copy(
+                                        status = LinkStatus.ERROR, account = "",
+                                        detail = "انتهت صلاحية رمز Google — اضغط التوصيل للتجديد"
+                                    )
+                                }
+                            },
+                            emit = { st ->
+                                if (st is OAuthUiState.Success) connectLink(spec, st.accessToken)
+                                else setLinkState(spec) {
+                                    it.copy(
+                                        status = LinkStatus.ERROR, account = "",
+                                        detail = "انتهت صلاحية رمز Google — اضغط التوصيل للتجديد"
+                                    )
+                                }
+                            }
+                        )
+                        return@withContext
+                    }
                     setLinkState(spec) {
                         it.copy(
                             status = if (detail == "no-token") LinkStatus.DISCONNECTED else LinkStatus.ERROR,
@@ -3033,8 +3069,19 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
-    /** Browser OAuth / device flow only — no personal token entry. */
-    fun startOAuth(spec: LinkServiceSpec) {
+    private var pendingGoogleSpec: LinkServiceSpec? = null
+    private val googleSilentTried = mutableSetOf<String>()
+
+    /**
+     * Browser OAuth / device flow / Google AuthorizationClient only — no
+     * personal token entry. [activityContext] و[launchGoogleResolution]
+     * يلزمان لفتح واجهة موافقة Google من الشاشة.
+     */
+    fun startOAuth(
+        spec: LinkServiceSpec,
+        activityContext: Context = appContext,
+        launchGoogleResolution: ((PendingIntent) -> Unit)? = null
+    ) {
         val oauth = HermesOAuthServices.byId(spec.id)
         if (oauth == null) { linksError = "الربط عبر المتصفح غير متاح لهذه الخدمة."; return }
         if (oauth.clientId.isBlank()) {
@@ -3056,6 +3103,20 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
                 else { oauthState = OAuthUiState.OpenBrowser(url); openBrowserUrl(url) }
             }
+            OAuthFlowType.GOOGLE_AUTHORIZATION -> {
+                pendingGoogleSpec = spec
+                GoogleAuthorization.authorize(
+                    activityContext, oauth,
+                    onResolution = { pending ->
+                        if (launchGoogleResolution != null) launchGoogleResolution(pending)
+                        else {
+                            pendingGoogleSpec = null
+                            oauthState = OAuthUiState.Error("تعذّر فتح واجهة موافقة Google.")
+                        }
+                    },
+                    emit = { st -> pendingGoogleSpec = null; onOAuthResult(spec, st) }
+                )
+            }
             OAuthFlowType.PKCE_LOOPBACK -> {
                 val url = OAuthEngine.pkceAuthUrl(oauth)
                 if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
@@ -3066,6 +3127,23 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }
             }
         }
+    }
+
+    /** نتيجة واجهة موافقة Google (موافقة/رفض/إلغاء) من ActivityResultLauncher. */
+    fun handleGoogleAuthIntent(data: Intent?, resultCode: Int) {
+        val spec = pendingGoogleSpec ?: return
+        pendingGoogleSpec = null
+        if (resultCode != Activity.RESULT_OK && data == null) {
+            oauthState = OAuthUiState.Error("أُلغي ربط Google قبل إتمام الموافقة.")
+            return
+        }
+        oauthState = OAuthUiState.Waiting
+        GoogleAuthorization.handleIntent(appContext, data) { st -> onOAuthResult(spec, st) }
+    }
+
+    fun onGoogleLaunchFailed() {
+        pendingGoogleSpec = null
+        oauthState = OAuthUiState.Error("تعذّر فتح واجهة موافقة Google على هذا الجهاز.")
     }
 
     fun handleOAuthRedirect(uri: Uri) {
@@ -3090,7 +3168,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             }
             scope.launch {
                 oauthState = null; oauthServiceId = null
-                banner = "تم الربط عبر المتصفح — جارٍ التحقق من ${spec.displayName}…"
+                banner = if (oauth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION)
+                    "تم تفويض Google — جارٍ التحقق من ${spec.displayName}…"
+                else "تم الربط عبر المتصفح — جارٍ التحقق من ${spec.displayName}…"
                 connectLink(spec, st.accessToken)
             }
         } else {
@@ -3114,12 +3194,21 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         linksBusyId = spec.id
         linksError = null
         scope.launch(Dispatchers.IO) {
+            val oauth = HermesOAuthServices.byId(spec.id)
+            if (oauth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION) {
+                GoogleAuthorization.clearToken(
+                    appContext, data.readEnvValues(listOf(spec.envKey))[spec.envKey].orEmpty()
+                )
+                googleSilentTried.remove(spec.id)
+            }
+            val removeKeys = listOf(spec.envKey, oauth?.envKeyRefresh.orEmpty())
+                .filter { it.isNotBlank() }
             val envRes = runPythonJson(
                 envUpsertScript,
                 JSONObject()
                     .put("env_path", "~/.hermes/.env")
                     .put("set", JSONObject())
-                    .put("remove", JSONArray(listOf(spec.envKey)))
+                    .put("remove", JSONArray(removeKeys))
             )
             val mcpRes = if (envRes.isSuccess && spec.mcp != null) {
                 runPythonJson(

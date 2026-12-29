@@ -2,6 +2,9 @@ package com.hermes.android.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -79,6 +82,23 @@ fun LinksScreen(state: HermesUiState) {
     }
     LaunchedEffect(Unit) { state.loadLinksStatus() }
 
+    // واجهة موافقة Google الحقيقية (AuthorizationClient) تُفتح من هنا لأنها
+    // تحتاج Activity؛ النتيجة (موافقة/رفض/إلغاء) ترجع إلى UiState.
+    val activityContext = LocalContext.current
+    val googleAuthLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result -> state.handleGoogleAuthIntent(result.data, result.resultCode) }
+    fun connect(spec: LinkServiceSpec) {
+        oauthSpec = spec
+        state.startOAuth(spec, activityContext) { pending ->
+            runCatching {
+                googleAuthLauncher.launch(
+                    IntentSenderRequest.Builder(pending.intentSender).build()
+                )
+            }.onFailure { state.onGoogleLaunchFailed() }
+        }
+    }
+
     val selected = selectedId?.let { HermesLinksCatalog.byId(it) }
     if (selected != null) {
         androidx.activity.compose.BackHandler { selectedId = null }
@@ -86,14 +106,14 @@ fun LinksScreen(state: HermesUiState) {
             state = state,
             spec = selected,
             onBack = { selectedId = null },
-            onConnect = { oauthSpec = selected; state.startOAuth(selected) },
+            onConnect = { connect(selected) },
             onDisconnect = { pendingDisconnect = selected }
         )
     } else {
         LinksListScreen(
             state = state,
             onView = { selectedId = it.id },
-            onConnect = { oauthSpec = it; state.startOAuth(it) }
+            onConnect = { connect(it) }
         )
     }
 
@@ -807,6 +827,9 @@ private fun PermissionSegmented(
     }
 }
 
+private val GOOGLE_LINK_IDS =
+    setOf("gmail", "calendar", "drive", "docs", "sheets", "contacts", "tasks")
+
 @Composable
 private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -815,7 +838,12 @@ private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss:
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(HermesRadius.xl),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text("ربط ${spec.displayName} عبر المتصفح") },
+        title = {
+            Text(
+                if (spec.id in GOOGLE_LINK_IDS) "ربط ${spec.displayName} بحساب Google"
+                else "ربط ${spec.displayName} عبر المتصفح"
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 when (uiState) {

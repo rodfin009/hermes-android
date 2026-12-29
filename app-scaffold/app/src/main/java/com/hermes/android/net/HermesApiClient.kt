@@ -262,6 +262,74 @@ class HermesApiClient(private val context: Context) {
     private class ChunkParser {
         private val toolNames = mutableMapOf<String, String>()
         private val startedTools = mutableSetOf<String>()
+        // بعض النماذج/البوابات تضع التفكير داخل content بوسم <think> بدل
+        // reasoning_content. نفصله فقط إن بدأ الرد به، حتى لا نمس كوداً
+        // يذكره لاحقاً داخل الرد نفسه.
+        private var thinkState = 0 // 0 لم يُحسم، 1 داخل التفكير، 2 رد عادي
+        private var thinkPending = ""
+
+        private fun splitThinkTags(
+            delta: String,
+            activities: MutableList<ChatActivity>,
+            finishing: Boolean = false
+        ): String {
+            if (thinkState == 2) return delta
+            var buf = thinkPending + delta
+            thinkPending = ""
+            val out = StringBuilder()
+            while (buf.isNotEmpty()) {
+                if (thinkState == 0) {
+                    val trimmed = buf.trimStart()
+                    val open = listOf("<think>", "<thinking>")
+                        .firstOrNull { trimmed.startsWith(it) }
+                    when {
+                        open != null -> {
+                            thinkState = 1
+                            buf = trimmed.removePrefix(open)
+                        }
+                        trimmed.isEmpty() ||
+                            listOf("<think>", "<thinking>").any { it.startsWith(trimmed) } -> {
+                            if (finishing) {
+                                thinkState = 2; out.append(buf); buf = ""
+                            } else {
+                                thinkPending = buf; buf = ""
+                            }
+                        }
+                        else -> {
+                            thinkState = 2; out.append(buf); buf = ""
+                        }
+                    }
+                } else { // داخل التفكير
+                    val close = listOf("</think>", "</thinking>")
+                        .map { it to buf.indexOf(it) }
+                        .filter { it.second >= 0 }
+                        .minByOrNull { it.second }
+                    if (close != null) {
+                        val (tag, idx) = close
+                        if (idx > 0) activities += ChatActivity.Reasoning(buf.substring(0, idx))
+                        thinkState = 2
+                        buf = buf.substring(idx + tag.length).trimStart('\n', '\r')
+                        out.append(buf); buf = ""
+                    } else if (finishing) {
+                        if (buf.isNotEmpty()) activities += ChatActivity.Reasoning(buf)
+                        buf = ""
+                    } else {
+                        // احتفظ بذيل قد يكون بداية وسم إغلاق مقطوع بين قطعتين.
+                        var keep = 0
+                        for (tag in listOf("</think>", "</thinking>")) {
+                            for (k in 1 until tag.length) {
+                                if (buf.endsWith(tag.substring(0, k))) keep = maxOf(keep, k)
+                            }
+                        }
+                        val emit = if (keep > 0) buf.dropLast(keep) else buf
+                        if (emit.isNotEmpty()) activities += ChatActivity.Reasoning(emit)
+                        thinkPending = if (keep > 0) buf.takeLast(keep) else ""
+                        buf = ""
+                    }
+                }
+            }
+            return out.toString()
+        }
 
         fun parse(json: String, eventName: String?): ParsedChunk {
             val root = try {
@@ -291,7 +359,9 @@ class HermesApiClient(private val context: Context) {
                 if (part != null) {
                     delta = parsePart(part, activities)
                 }
-                str(first, "finish_reason")?.let {
+                val finish = str(first, "finish_reason")
+                delta = splitThinkTags(delta, activities, finishing = finish != null)
+                finish?.let {
                     activities += ChatActivity.Finished(it)
                 }
             }

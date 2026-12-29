@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [3]  # live chat UX verification with mock gateway; no release
+        part: [2, 3]  # part2 links incl. Google AuthorizationClient; part3 live chat UX incl. Nemotron; no release
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -30,13 +30,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      # توقيع Hermes نفسه: عميل Google الأندرويدي مربوط بـSHA-1 شهادة التوقيع،
+      # فبدونها يرفض AuthorizationClient الطلب في المحاكي.
+      - name: Decode signing keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/hermes-release.jks"
       - name: Build APK (x86_64, current version)
         working-directory: app-scaffold
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/hermes-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: >-
           gradle assembleDebug --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=212
-          -PhermesVersionName=1.0.112
+          -PhermesVersionCode=214
+          -PhermesVersionName=1.0.114
       - name: Capture screens on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

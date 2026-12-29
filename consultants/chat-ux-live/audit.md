@@ -69,3 +69,21 @@ composer coordinates + assertions that prompts reached the mock and replies rend
   drawer recent sessions populated, model sheet.
 - Archived: versions/1.0.112-chat-ux-live/screenshots/ (run 52468099509).
 - NOT published. Published remains v1.0.89. No merge to main.
+
+## NVIDIA Nemotron round — 2026-12-29 (internal 1.0.114, emulator only)
+Real probe (nvidia/nemotron-3-nano-omni-30b-a3b-reasoning via custom.nvidia-build):
+reasoning_content is separate from content; 144 reasoning chunks / 577 English
+chars in ~1.7s, then 64 Arabic content chunks; total 3.234s, first token 0.9s.
+So the app parser separation is correct for NVIDIA direct; the UX defects were:
+18. Reasoning step never closed when content started: status stayed "يفكّر…"
+    while the answer streamed and the panel collapsed suddenly at finish.
+19. Long English reasoning auto-expanded in RTL layout, dominating the screen.
+20. Gateways merging reasoning as <think> inside content would leak raw tags
+    and internal reasoning into the answer.
+21. 50ms flush (20/s) steps visibly at ~90 chunks/s.
+Fixes: close reasoning on first content delta; running reasoning preview
+capped to last 420 chars with language-based direction; <think> splitter in
+ChunkParser (chunk-cut tags, reply-start only); flush 34ms. Mock scenarios
+NEMOTRONCHAT (real rate/size) and THINKTAG; capture 49-53 with assertions.
+Combined with internal 1.0.113 Google AuthorizationClient push (Riyad approved
+push to screenshots-round2, build + emulator verify, NO publish).

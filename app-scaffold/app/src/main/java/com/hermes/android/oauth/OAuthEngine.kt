@@ -1,6 +1,16 @@
 package com.hermes.android.oauth
 
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Scope
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
@@ -14,7 +24,7 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-enum class OAuthFlowType { DEVICE, PKCE_CUSTOM_SCHEME, PKCE_LOOPBACK }
+enum class OAuthFlowType { DEVICE, PKCE_CUSTOM_SCHEME, PKCE_LOOPBACK, GOOGLE_AUTHORIZATION }
 
 data class OAuthService(
     val id: String, val displayNameAr: String, val flowType: OAuthFlowType,
@@ -32,6 +42,7 @@ object HermesOAuthClients {
     const val GITLAB_CLIENT_ID = "0f97f2890edc4bd0e3e2bd3072d7e97d5ee00142c16a0f74afb1dd877b7847fc"
     const val SLACK_CLIENT_ID = "13023521420980.13013604439459"
     const val LINEAR_CLIENT_ID = ""
+    /** غير مستخدم: عميل loopback يحتاج سراً؛ الربط الفعلي بالعميل الأندرويدي أدناه. */
     const val GOOGLE_CLIENT_ID = ""
     /** Android-type client (package+SHA-1 bound); used via AuthorizationClient, not loopback. */
     const val GOOGLE_ANDROID_CLIENT_ID = "444689264680-d9eudchv8iq7qvd7eig0fu57nfpqu1t9.apps.googleusercontent.com"
@@ -60,55 +71,34 @@ object HermesOAuthServices {
             redirectUri = "hermes://oauth/linear", scopes = listOf("read", "write"),
             envKeyAccess = "LINEAR_API_KEY", envKeyRefresh = "LINEAR_REFRESH_TOKEN",
             revocationUrl = "https://api.linear.app/oauth/revoke", scopeSeparator = ","),
-        OAuthService("gmail", "Gmail", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
-            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
-            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
-            scopes = listOf("https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send", "openid", "email"),
-            envKeyAccess = "GOOGLE_GMAIL_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_GMAIL_REFRESH_TOKEN",
-            revocationUrl = "https://oauth2.googleapis.com/revoke",
-            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
-        OAuthService("calendar", "Google Calendar", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
-            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
-            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
-            scopes = listOf("https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar.events", "openid", "email"),
-            envKeyAccess = "GOOGLE_CALENDAR_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_CALENDAR_REFRESH_TOKEN",
-            revocationUrl = "https://oauth2.googleapis.com/revoke",
-            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
-        OAuthService("drive", "Google Drive", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
-            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
-            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
-            scopes = listOf("https://www.googleapis.com/auth/drive.file", "openid", "email"),
-            envKeyAccess = "GOOGLE_DRIVE_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_DRIVE_REFRESH_TOKEN",
-            revocationUrl = "https://oauth2.googleapis.com/revoke",
-            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
-        OAuthService("docs", "Google Docs", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
-            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
-            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
-            scopes = listOf("https://www.googleapis.com/auth/documents", "openid", "email"),
-            envKeyAccess = "GOOGLE_DOCS_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_DOCS_REFRESH_TOKEN",
-            revocationUrl = "https://oauth2.googleapis.com/revoke",
-            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
-        OAuthService("sheets", "Google Sheets", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
-            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
-            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
-            scopes = listOf("https://www.googleapis.com/auth/spreadsheets", "openid", "email"),
-            envKeyAccess = "GOOGLE_SHEETS_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_SHEETS_REFRESH_TOKEN",
-            revocationUrl = "https://oauth2.googleapis.com/revoke",
-            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
-        OAuthService("contacts", "Google Contacts", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
-            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
-            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
-            scopes = listOf("https://www.googleapis.com/auth/contacts.readonly", "openid", "email"),
-            envKeyAccess = "GOOGLE_CONTACTS_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_CONTACTS_REFRESH_TOKEN",
-            revocationUrl = "https://oauth2.googleapis.com/revoke",
-            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
-        OAuthService("tasks", "Google Tasks", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.GOOGLE_CLIENT_ID,
-            authUrl = "https://accounts.google.com/o/oauth2/v2/auth", tokenUrl = "https://oauth2.googleapis.com/token",
-            redirectUri = "http://127.0.0.1:8765/oauth2redirect",
-            scopes = listOf("https://www.googleapis.com/auth/tasks", "openid", "email"),
-            envKeyAccess = "GOOGLE_TASKS_ACCESS_TOKEN", envKeyRefresh = "GOOGLE_TASKS_REFRESH_TOKEN",
-            revocationUrl = "https://oauth2.googleapis.com/revoke",
-            extraAuthParams = mapOf("access_type" to "offline", "prompt" to "consent")),
+        OAuthService("gmail", "Gmail", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
+            scopes = listOf("https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/userinfo.email"),
+            envKeyAccess = "GOOGLE_GMAIL_ACCESS_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke"),
+        OAuthService("calendar", "Google Calendar", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
+            scopes = listOf("https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/userinfo.email"),
+            envKeyAccess = "GOOGLE_CALENDAR_ACCESS_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke"),
+        OAuthService("drive", "Google Drive", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
+            scopes = listOf("https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/userinfo.email"),
+            envKeyAccess = "GOOGLE_DRIVE_ACCESS_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke"),
+        OAuthService("docs", "Google Docs", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
+            scopes = listOf("https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/userinfo.email"),
+            envKeyAccess = "GOOGLE_DOCS_ACCESS_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke"),
+        OAuthService("sheets", "Google Sheets", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
+            scopes = listOf("https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/userinfo.email"),
+            envKeyAccess = "GOOGLE_SHEETS_ACCESS_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke"),
+        OAuthService("contacts", "Google Contacts", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
+            scopes = listOf("https://www.googleapis.com/auth/contacts.readonly", "https://www.googleapis.com/auth/userinfo.email"),
+            envKeyAccess = "GOOGLE_CONTACTS_ACCESS_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke"),
+        OAuthService("tasks", "Google Tasks", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
+            scopes = listOf("https://www.googleapis.com/auth/tasks", "https://www.googleapis.com/auth/userinfo.email"),
+            envKeyAccess = "GOOGLE_TASKS_ACCESS_TOKEN",
+            revocationUrl = "https://oauth2.googleapis.com/revoke"),
         OAuthService("outlook", "Outlook", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.OUTLOOK_CLIENT_ID,
             authUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
             tokenUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -246,5 +236,89 @@ object OAuthEngine {
     fun revoke(service: OAuthService, token: String) {
         if (service.revocationUrl.isBlank() || token.isBlank()) return
         runCatching { httpForm(service.revocationUrl, "token=${enc(token)}&client_id=${enc(service.clientId)}") }
+    }
+}
+
+/**
+ * ربط Google الحقيقي عبر Play services AuthorizationClient بالعميل الأندرويدي
+ * المسجل (حزمة + SHA-1): بلا متصفح، بلا سر عميل، بلا رمز شخصي. يُرجع رمز
+ * وصول قصير العمر فقط (لا refresh token)؛ عند انتهائه يُجدَّد صامتاً ما دامت
+ * الموافقة قائمة، وإلا يضغط المستخدم «التوصيل» من جديد.
+ */
+object GoogleAuthorization {
+
+    fun authorize(
+        context: Context,
+        service: OAuthService,
+        onResolution: (PendingIntent) -> Unit,
+        emit: (OAuthUiState) -> Unit
+    ) {
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(service.scopes.map { Scope(it) })
+            .build()
+        Identity.getAuthorizationClient(context).authorize(request)
+            .addOnSuccessListener { result -> emitResult(result, onResolution, emit) }
+            .addOnFailureListener { e -> emit(OAuthUiState.Error(errorMessage(e))) }
+    }
+
+    /** نتيجة واجهة موافقة Google بعد إغلاقها (موافقة/رفض/إلغاء). */
+    fun handleIntent(context: Context, data: Intent?, emit: (OAuthUiState) -> Unit) {
+        if (data == null) {
+            emit(OAuthUiState.Error("أُلغي ربط Google قبل إتمام الموافقة."))
+            return
+        }
+        try {
+            val result = Identity.getAuthorizationClient(context)
+                .getAuthorizationResultFromIntent(data)
+            emitResult(result, onResolution = {
+                emit(OAuthUiState.Error("تعذّر إتمام موافقة Google. أعد المحاولة."))
+            }, emit)
+        } catch (e: Exception) {
+            emit(OAuthUiState.Error(errorMessage(e)))
+        }
+    }
+
+    /** إبطال الرمز المخزن محلياً عند فصل الخدمة (المنحة نفسها تبقى عند Google). */
+    fun clearToken(context: Context, token: String) {
+        if (token.isBlank()) return
+        runCatching {
+            Identity.getAuthorizationClient(context)
+                .clearToken(ClearTokenRequest.builder().setToken(token).build())
+        }
+    }
+
+    private fun emitResult(
+        result: AuthorizationResult,
+        onResolution: (PendingIntent) -> Unit,
+        emit: (OAuthUiState) -> Unit
+    ) {
+        if (result.hasResolution()) {
+            val pending = result.pendingIntent
+            if (pending != null) onResolution(pending)
+            else emit(OAuthUiState.Error("تعذّر فتح واجهة موافقة Google."))
+            return
+        }
+        val token = result.accessToken.orEmpty()
+        if (token.isBlank()) {
+            emit(OAuthUiState.Error("لم تُعد Google رمز وصول. أعد المحاولة."))
+        } else {
+            emit(OAuthUiState.Success(token))
+        }
+    }
+
+    private fun errorMessage(e: Exception): String {
+        val code = (e as? ApiException)?.statusCode
+        return when (code) {
+            CommonStatusCodes.CANCELED -> "أُلغي ربط Google قبل إتمام الموافقة."
+            CommonStatusCodes.NETWORK_ERROR ->
+                "تعذّر الاتصال بـGoogle. تحقق من الإنترنت ثم أعد المحاولة."
+            CommonStatusCodes.DEVELOPER_ERROR ->
+                "رفضت Google طلب الربط (رمز ${code}): توقيع التطبيق أو تسجيله لا يطابق عميل Google المسجل."
+            CommonStatusCodes.API_NOT_CONNECTED, CommonStatusCodes.SERVICE_DISABLED,
+            CommonStatusCodes.SERVICE_VERSION_UPDATE_REQUIRED ->
+                "خدمات Google Play غير متاحة أو تحتاج تحديثاً على هذا الجهاز (رمز ${code})."
+            null -> "تعذّر ربط Google على هذا الجهاز."
+            else -> "تعذّر ربط Google (رمز خطأ Google: ${code})."
+        }
     }
 }

@@ -160,7 +160,7 @@ PART1_SHOTS=(
 )
 PART2_SHOTS=(
   15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
-  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 19f-gitlab-browser 20-long-bottom 21-long-scrolled-up 22-long-back-down
+  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 19f-gitlab-browser 19g-google-authorization 20-long-bottom 21-long-scrolled-up 22-long-back-down
 )
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
@@ -206,6 +206,17 @@ if [ "$PART" = "3" ]; then
     adb shell input keyevent 111
   }
   shot 30-live-empty
+  # Nemotron واقعي: تفكير إنجليزي طويل سريع ثم رد عربي. إرسال مباشر بلا
+  # تأخير tap.py حتى نلتقط منتصف التفكير فعلاً.
+  adb shell input tap 540 2258; sleep 2
+  adb shell input text "NEMOTRONCHAT"
+  sleep 1; adb shell input tap 150 2258
+  sleep 1; shot 49-nemotron-reasoning-mid
+  sleep 4; shot 50-nemotron-done
+  tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
+  send_prompt "THINKTAG"
+  sleep 4; shot 52-thinktag-done
+  tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 53-thinktag-thinking-open
   send_prompt "FASTCHAT%splease%sexplain%sthe%sresult"
   sleep 2; shot 31-live-fast-mid
   sleep 8; shot 32-live-fast-done
@@ -245,6 +256,12 @@ if [ "$PART" = "3" ]; then
   grep -q "توقف الرد عند حد الرموز" shots/41-live-length-cut.xml || fail "length cut not marked incomplete"
   grep -q "أُوقف يدوياً" shots/44-live-stopped.xml || fail "stopped state absent"
   grep -q "PROMPT FASTCHAT" shots/mock-gateway.log || fail "mock gateway received no prompt"
+  grep -q "يفك" shots/49-nemotron-reasoning-mid.xml || fail "nemotron reasoning state absent mid-stream"
+  grep -q "NEMOTRON_DONE" shots/50-nemotron-done.xml || fail "nemotron arabic answer not rendered"
+  grep -q "Internal reasoning" shots/50-nemotron-done.xml && fail "reasoning leaked into answer area"
+  grep -q "THINKTAG_DONE" shots/52-thinktag-done.xml || fail "think-tag answer not rendered"
+  grep -q "think>" shots/52-thinktag-done.xml && fail "think tag leaked to user"
+  grep -q "Internal reasoning" shots/53-thinktag-thinking-open.xml || fail "think-tag reasoning not in thinking panel"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
   if [ "$FAIL" -ne 0 ]; then echo "PART3 FAILED: ${FAIL_REASONS[*]}"; exit 1; fi
@@ -623,6 +640,46 @@ if grep -qiE "chrome|browser" shots/19f-gitlab-browser.focus.txt || grep -qiE "g
   echo "GITLAB BROWSER FLOW VERIFIED"
 else
   fail "GITLAB BROWSER FLOW DID NOT START in 19f"; LINKS_OK=0
+fi
+adb shell input keyevent 4; sleep 2
+# بدء ربط Google الحقيقي (AuthorizationClient) بلا بذرة وبلا حساب Google في
+# المحاكي: يجب أن تفتح واجهة Google الحقيقية (اختيار/إضافة حساب) أو يظهر
+# خطأ Google الحقيقي في حوار الربط — لا رسالة «يلزم تسجيل» بعد الآن.
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true
+sleep 2
+if ! tap "الروابط" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "الروابط" exact || tap "الروابط" contains
+fi
+sleep 2
+tap "ابحث عن خدمة" contains || true
+sleep 1
+adb shell input text "Gmail"
+sleep 2
+adb shell input keyevent 111; sleep 1
+shot 19g0-gmail-connect-row
+tap "التوصيل" exact || tap "التوصيل" contains
+sleep 10
+dismiss_anr
+adb shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" > shots/19g-google-authorization.focus.txt || true
+dump_ui 19g-google-authorization
+adb exec-out screencap -p > shots/19g-google-authorization.png 2>/dev/null
+cat shots/19g-google-authorization.focus.txt
+if grep -q "يلزم تسجيل" shots/19g-google-authorization.xml; then
+  fail "GOOGLE STILL SHOWS REGISTRATION ERROR in 19g"; LINKS_OK=0
+fi
+if grep -qiE "com.google.android.gms|accounts.google|choose an account|add account|sign in|تسجيل الدخول" shots/19g-google-authorization.xml shots/19g-google-authorization.focus.txt; then
+  echo "GOOGLE AUTHORIZATION UI VERIFIED"
+elif grep -q "ربط Gmail بحساب Google" shots/19g-google-authorization.xml; then
+  echo "GOOGLE AUTHORIZATION ERROR DIALOG SHOWN (real Google error, see screenshot)"
+else
+  fail "GOOGLE AUTHORIZATION FLOW DID NOT START in 19g"; LINKS_OK=0
 fi
 adb shell input keyevent 4; sleep 2
 if [ "$LINKS_OK" != "1" ]; then

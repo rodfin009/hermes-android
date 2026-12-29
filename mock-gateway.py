@@ -66,7 +66,28 @@ class H(BaseHTTPRequestHandler):
         print("PROMPT",last[:160],flush=True)
         self.send_response(200); self.send_header("Content-Type","text/event-stream"); self.send_header("Cache-Control","no-cache"); self.end_headers()
         try:
-            if "SLOWTOKEN" in last:
+            if "NEMOTRONCHAT" in last:
+                # قياس حقيقي 2026-12-29: reasoning_content إنجليزي 144 قطعة/577 حرفاً
+                # في ~1.7ث، ثم content عربي 64 قطعة. نعيد نفس المعدل والحجم.
+                reasoning = ("The user asks in Arabic why the chat interface sometimes "
+                    "appears slow, with one example. I should answer briefly in Arabic, "
+                    "mention network and server processing, and keep the example concrete. "
+                    "No need for tools here; a short paragraph plus the example is enough. "
+                    "Make sure the Arabic is natural and the explanation stays simple. ")
+                reasoning = (reasoning * 2)[:577]
+                for i in range(0, len(reasoning), 4):
+                    self.chunk({"reasoning_content": reasoning[i:i+4]}, delay=0.012)
+                answer = ("لأن الخادم يحتاج وقتاً لمعالجة طلبك أو لتدفق البيانات عبر الشبكة، "
+                    "قد يظهر تأخير في عرض الرد. مثال: إذا كان الاتصال بطيئاً، قد يستغرق "
+                    "الخادم بضع ثوانٍ قبل إرسال النص، فتبدو الواجهة بطيئة. NEMOTRON_DONE")
+                for i in range(0, len(answer), 4):
+                    self.chunk({"content": answer[i:i+4]}, delay=0.010)
+            elif "THINKTAG" in last:
+                # بوابة تدمج التفكير داخل content بوسم مقطوع بين القطع.
+                for part in ["<thi", "nk>Internal reasoning that must not appear ",
+                             "as the answer.</thi", "nk>\nهذا هو الرد العربي فقط. THINKTAG_DONE"]:
+                    self.chunk({"content": part}, delay=0.05)
+            elif "SLOWTOKEN" in last:
                 time.sleep(150)
                 self.stream_text("وصل أول رمز بعد انتظار طويل. SLOW_DONE",delay=0.03)
             elif "EMPTYRESP" in last:
