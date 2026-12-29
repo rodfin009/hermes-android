@@ -78,7 +78,7 @@ class HermesApiClient(private val context: Context) {
         (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 5_000
-            readTimeout = 120_000
+            readTimeout = 600_000
             setRequestProperty("Accept", "application/json")
             apiKey()?.let { setRequestProperty("Authorization", "Bearer $it") }
         }
@@ -161,7 +161,14 @@ class HermesApiClient(private val context: Context) {
                 val err = try {
                     conn.errorStream?.bufferedReader()?.readText()?.take(400) ?: ""
                 } catch (_: Exception) { "" }
-                error("Hermes API أعاد HTTP $code $err")
+                val detail = runCatching {
+                    val root = JSONObject(err)
+                    root.optJSONObject("error")?.optString("message")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: root.optString("message").takeIf { it.isNotBlank() }
+                        ?: root.optString("detail").takeIf { it.isNotBlank() }
+                }.getOrNull() ?: err
+                error("Hermes API أعاد HTTP $code" + if (detail.isNotBlank()) ": $detail" else "")
             }
             val full = StringBuilder()
             val parser = ChunkParser()
