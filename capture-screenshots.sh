@@ -114,8 +114,8 @@ dismiss_anr() {
 }
 
 ensure_app() {
-  # pidof رخيص؛ dumpsys window windows كان يكلف ~دقيقة لكل لقطة.
-  if adb shell pidof $PKG >/dev/null 2>&1; then
+  # pidof + topResumed رخيصان؛ dumpsys window windows كان يكلف ~دقيقة لكل لقطة.
+  if adb shell pidof $PKG >/dev/null 2>&1 && adb shell dumpsys activity activities 2>/dev/null | grep -q "topResumedActivity.*$PKG"; then
     return 0
   fi
   echo "APP NOT RUNNING, relaunching"
