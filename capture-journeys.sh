@@ -93,7 +93,6 @@ adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez seed
 shot j3-attachment-seeded
 adb shell input tap 101 2258; sleep 1
 tap "إيقاف الرد" desc || adb shell input tap 100 2258
-sleep 1; adb shell input tap 100 2258 || true
 sleep 2; shot j3-attachment-cancelled
 grep -q "أُلغي تجهيز المرفقات" shots/j3-attachment-cancelled.xml || fail "J3 attachment cancel absent"
 grep -q "journey-large" shots/j3-attachment-cancelled.xml || fail "J3 attachment preview not restored"
