@@ -224,7 +224,7 @@ if [ "$PART" = "3" ]; then
   sleep 8; shot 36-live-after-longprompt
   send_prompt "SLOWTOKEN"
   sleep 4; shot 37-live-slow-first-token
-  sleep 28; shot 38-live-slow-done
+  sleep 160; shot 38-live-slow-done
   send_prompt "EMPTYRESP"; sleep 4; shot 39-live-empty-error
   send_prompt "ERRORMID"; sleep 5; shot 40-live-error-mid
   send_prompt "LENGTHCUT"; sleep 5; shot 41-live-length-cut
