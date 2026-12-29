@@ -363,7 +363,8 @@ object HermesBrowser {
                         .replace(Regex("[^A-Za-z0-9_-]"), "-")
                     val host = hostOf(url)
                     val perm = if (profile == "preview" &&
-                        (host == "localhost" || host == "127.0.0.1")
+                        (host == "localhost" || host == "127.0.0.1") &&
+                        !url.contains(":8642")
                     ) "allow" else permissionFor(host)
                     if (isPrivateHost(host) && perm != "allow") {
                         pendingPermissionHost = host
@@ -517,7 +518,8 @@ object HermesBrowser {
     private fun checkHostPermission(tab: BrowserTab): JSONObject? {
         val host = hostOf(tab.url)
         if (host.isBlank() || tab.url == "about:blank") return null
-        if (tab.profile == "preview" && (host == "localhost" || host == "127.0.0.1")) return null
+        if (tab.profile == "preview" && (host == "localhost" || host == "127.0.0.1") &&
+            !tab.url.contains(":8642")) return null
         return when (permissionFor(host)) {
             "allow" -> null
             "deny" -> JSONObject().put("error", "site_denied").put("host", host)
@@ -597,6 +599,12 @@ object HermesBrowser {
     }
 }
 
+private fun profileLabelAr(profile: String): String = when (profile) {
+    "default" -> "الأساسي"
+    "preview" -> "معاينة"
+    else -> profile.replace("account-", "حساب ")
+}
+
 @Composable
 fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = false) {
     val context = LocalContext.current
@@ -624,7 +632,7 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
     val tab = HermesBrowser.activeTab()
     var address by remember(tab?.id) { mutableStateOf(tab?.url ?: "") }
     LaunchedEffect(tab?.url) { if (tab != null) address = tab.url }
-    var profileName by remember { mutableStateOf("account-2") }
+    var profileName by remember { mutableStateOf("حساب-2") }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         Row(
@@ -652,8 +660,8 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                 }
             ) {
                 Text(
-                    if (HermesBrowser.userControl) "أنت تتحكم · أعد للنموذج"
-                    else "النموذج يتحكم · تولَّ التحكم",
+                    if (HermesBrowser.userControl) "أعد للنموذج"
+                    else "تولَّ التحكم",
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold
@@ -685,7 +693,7 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "${t.profile} · ${t.title.ifBlank { t.url }.take(28)}",
+                            "${profileLabelAr(t.profile)} · ${t.title.ifBlank { t.url }.take(28)}",
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
@@ -719,11 +727,19 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            OutlinedTextField(
-                value = address, onValueChange = { address = it },
-                singleLine = true, modifier = Modifier.weight(1f),
-                label = { Text("العنوان") }
-            )
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides
+                    androidx.compose.ui.unit.LayoutDirection.Ltr
+            ) {
+                OutlinedTextField(
+                    value = address, onValueChange = { address = it },
+                    singleLine = true, modifier = Modifier.weight(1f),
+                    label = { Text("العنوان") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                    )
+                )
+            }
             TextButton(onClick = {
                 val url = if (address.startsWith("http")) address else "https://$address"
                 tab?.let {
@@ -793,15 +809,34 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "إذن النموذج لهذا الموقع: ${HermesBrowser.permissionFor(host)}",
+                        "إذن الموقع: " + when (HermesBrowser.permissionFor(host)) {
+                            "allow" -> "سماح"; "deny" -> "منع"; else -> "سؤال"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
                     listOf("allow" to "سماح", "ask" to "سؤال", "deny" to "منع")
                         .forEach { (value, label) ->
-                            TextButton(onClick = { HermesBrowser.setPermission(host, value) }) {
-                                Text(label)
+                            val selected = HermesBrowser.permissionFor(host) == value
+                            Surface(
+                                onClick = { HermesBrowser.setPermission(host, value) },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) when (value) {
+                                    "allow" -> MaterialTheme.semanticColors.success
+                                    "deny" -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.primary
+                                } else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.padding(horizontal = 2.dp)
+                            ) {
+                                Text(
+                                    label,
+                                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                 }

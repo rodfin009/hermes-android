@@ -186,8 +186,17 @@ object TokenBroker {
             c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         }
         val text = runCatching {
-            (if (c.responseCode in 200..299) c.inputStream else c.errorStream)
-                .bufferedReader().use(BufferedReader::readText)
+            val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+            val buf = ByteArray(2_000_000)
+            var total = 0
+            stream.use { ins ->
+                while (total < buf.size) {
+                    val n = ins.read(buf, total, buf.size - total)
+                    if (n <= 0) break
+                    total += n
+                }
+            }
+            String(buf, 0, total, Charsets.UTF_8)
         }.getOrDefault("")
         return c.responseCode to text
     }

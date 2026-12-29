@@ -411,6 +411,7 @@ private fun LinkDetailScreen(
     val vaultAccounts = state.vaultAccounts(spec)
     val activeAccount = state.activeVaultAccount(spec)
     val accounts = vaultAccounts.map { it.label }
+        .ifEmpty { state.linkAccounts[spec.id].orEmpty() }
     val perms = state.linkPermissions[spec.id] ?: LinkPermissions()
 
     Column(
@@ -429,7 +430,12 @@ private fun LinkDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            HermesIcon(HermesIcons.ChevronRight, "رجوع إلى الروابط", Modifier.size(22.dp))
+            HermesIcon(
+                if (androidx.compose.ui.platform.LocalLayoutDirection.current ==
+                    androidx.compose.ui.unit.LayoutDirection.Rtl
+                ) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
+                "رجوع إلى الروابط", Modifier.size(22.dp)
+            )
             Text("الروابط", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
 
@@ -486,7 +492,11 @@ private fun LinkDetailScreen(
                     style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant
                 )
             } else {
-                vaultAccounts.forEachIndexed { index, vaultAccount ->
+                val displayAccounts = if (vaultAccounts.isNotEmpty()) vaultAccounts
+                    else accounts.map {
+                        com.hermes.android.oauth.VaultAccount(id = it, label = it, accessToken = "")
+                    }
+                displayAccounts.forEachIndexed { index, vaultAccount ->
                     val account = vaultAccount.label
                     if (index > 0) Hairline()
                     Row(

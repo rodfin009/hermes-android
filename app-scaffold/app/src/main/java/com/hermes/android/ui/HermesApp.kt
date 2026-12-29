@@ -616,6 +616,23 @@ private fun HermesHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Box(
+                        Modifier.size(8.dp).clip(CircleShape).background(
+                            when (state.gatewayState) {
+                                RunState.RUNNING -> MaterialTheme.semanticColors.success
+                                RunState.STARTING -> MaterialTheme.semanticColors.warning
+                                else -> MaterialTheme.colorScheme.error
+                            }
+                        )
+                    )
+                    if (state.gatewayState != RunState.RUNNING) {
+                        Text(
+                            statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                     Text(
                         shortName,
                         style = MaterialTheme.typography.titleMedium,

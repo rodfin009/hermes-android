@@ -40,6 +40,7 @@ object TokenVault {
     private const val FILE = "link-vault.bin"
     private val lock = Any()
     @Volatile private var cache: JSONObject? = null
+    @Volatile private var loadFailed = false
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -66,12 +67,13 @@ object TokenVault {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
             JSONObject(String(cipher.doFinal(ct), Charsets.UTF_8))
-        }.getOrElse { JSONObject() }
+        }.getOrElse { loadFailed = true; JSONObject() }
         cache = root
         return root
     }
 
     private fun save(ctx: Context) {
+        if (loadFailed) return // فشل فك التشفير لا يمسح الخزنة أبداً
         val root = cache ?: return
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())

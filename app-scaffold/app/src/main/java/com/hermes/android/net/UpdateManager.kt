@@ -54,7 +54,8 @@ class UpdateManager(private val context: Context) {
         val urlOk = info.apkUrl.startsWith(
             "https://github.com/rodfin009/hermes-android/releases/download/"
         )
-        return if (info.versionCode > currentVersionCode && urlOk) info else null
+        return if (info.versionCode > currentVersionCode && urlOk &&
+            info.sha256.length == 64 && info.sizeBytes > 0) info else null
     }
 
     /** ينزّل APK إلى cacheDir/updates ويعيد الملف. onProgress: 0..1 أو -1 إن غاب الحجم. */
@@ -83,10 +84,10 @@ class UpdateManager(private val context: Context) {
             conn.disconnect()
         }
         if (out.length() == 0L) throw IllegalStateException("APK فارغ بعد التنزيل")
-        if (info.sizeBytes > 0 && out.length() != info.sizeBytes) {
+        if (out.length() != info.sizeBytes) {
             out.delete(); throw IllegalStateException("حجم APK لا يطابق manifest")
         }
-        if (info.sha256.isNotBlank()) {
+        if (true) {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             out.inputStream().use { ins ->
                 val b = ByteArray(64 * 1024)

@@ -637,7 +637,7 @@ fun ChatPanel(
             } else {
                 LazyColumn(
                     state = listState, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 64.dp)
                 ) {
                     itemsIndexed(messages, key = { _, m -> m.id }, contentType = { _, m -> if (m.fromUser) "user" else "assistant" }) { index, msg ->
                         val prev = messages.getOrNull(index - 1)
@@ -664,7 +664,7 @@ fun ChatPanel(
                     }
                 }
                 if (!atBottom && messages.isNotEmpty()) {
-                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
+                    Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 12.dp, end = 12.dp)) {
                         Surface(
                             onClick = {
                                 stickToBottom = true
@@ -673,7 +673,7 @@ fun ChatPanel(
                             shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                             shadowElevation = 4.dp,
-                            modifier = Modifier.size(38.dp).semantics { contentDescription = "النزول إلى آخر رسالة" }
+                            modifier = Modifier.size(36.dp).semantics { contentDescription = "النزول إلى آخر رسالة" }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 HermesIcon(HermesIcons.ScrollBottom, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1466,7 +1466,7 @@ private fun ThinkingPanel(
         else -> buildString {
             if (hasReasoning) {
                 append("فكّر")
-                if (msg.thinkingMs > 0) append(" لمدة ${secondsLabel((msg.thinkingMs / 1000).toInt().coerceAtLeast(1))}")
+                if (msg.thinkingMs > 0 && (keySuffix.isEmpty() || keySuffix == ":0")) append(" لمدة ${secondsLabel((msg.thinkingMs / 1000).toInt().coerceAtLeast(1))}")
             }
             if (toolCount > 0) {
                 if (isNotEmpty()) append(" · ")
@@ -1556,7 +1556,7 @@ private fun ThinkingPanel(
                                 )
                             }
                         }
-                        ChatActivityStep.Kind.TOOL -> ToolStepRow(step, msg.id, expandedStates, messageDone = msg.done)
+                        ChatActivityStep.Kind.TOOL -> ToolStepRow(step, msg.id, expandedStates, messageDone = msg.done, messageStopped = msg.stopped)
                         ChatActivityStep.Kind.STATUS -> Text(
                             step.title + if (step.detail.isNotBlank()) " — ${step.detail}" else "",
                             modifier = Modifier.padding(start = 36.dp),
@@ -1576,7 +1576,8 @@ private fun ThinkingPanel(
 private fun ToolStepRow(
     step: ChatActivityStep, messageId: Long,
     expandedStates: MutableMap<String, Boolean>,
-    messageDone: Boolean = false
+    messageDone: Boolean = false,
+    messageStopped: Boolean = false
 ) {
     val isRunning = step.running && !messageDone && step.result.isBlank() && !step.failed
     val openKey = "$messageId:${step.id}:open"
@@ -1621,6 +1622,10 @@ private fun ToolStepRow(
                 step.failed -> HermesIcon(
                     HermesIcons.Warning, "فشلت",
                     modifier = Modifier.size(16.dp), tint = MaterialTheme.semanticColors.warning
+                )
+                messageStopped && step.result.isBlank() -> HermesIcon(
+                    HermesIcons.Stop, "أُوقفت",
+                    modifier = Modifier.size(14.dp), tint = c.onSurfaceVariant
                 )
                 else -> SuccessCheck(contentDescription = "اكتملت", modifier = Modifier.size(16.dp))
             }

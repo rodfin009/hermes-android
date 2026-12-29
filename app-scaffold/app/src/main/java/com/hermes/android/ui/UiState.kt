@@ -520,8 +520,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
     private var queuedAttachments: List<PendingAttachment> = emptyList()
 
+    @Volatile private var pendingTailFlush: (() -> Unit)? = null
+
     fun stopChat() {
         if (!chatBusy) return
+        // ادفع ذيل البث المجمّع قبل رفع الجيل حتى لا يضيع آخر جزء.
+        pendingTailFlush?.invoke()
         // أنهِ الرد الظاهر فوراً قبل إلغاء المهمة: إرسال رسالة جديدة مباشرة
         // بعد الإيقاف كان قد يترك الرد القديم «قيد البث» إلى الأبد لأن
         // finally القديم يتجاهل نفسه عند تغيّر الجيل.
@@ -541,7 +545,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             )
         }
         chatJob?.cancel(); chatJob = null; chatBusy = false
-        drainQueuedPrompt()
+        // الإيقاف لا يرسل المحجوز تلقائياً؛ يبقى ظاهراً للإلغاء أو الإرسال اليدوي.
+        if (queuedPrompt != null) banner = "أُوقف الرد. رسالتك المحجوزة لم تُرسل."
     }
 
     private fun drainQueuedPrompt() {
@@ -1188,13 +1193,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         HermesLinksCatalog.all.forEach { sp ->
             val pm = linkPermissions[sp.id] ?: LinkPermissions()
             all.put(sp.id, JSONObject()
-                .put("read", pm.read.name.lowercase())
-                .put("write", pm.write.name.lowercase())
-                .put("background", pm.background.name.lowercase())
                 .put("settings", JSONObject(linkSettings[sp.id] ?: emptyMap<String, String>()))
-                .put("toolMap", JSONObject()
-                    .put("read", JSONArray(listOf("*get*", "*list*", "*search*", "*read*")))
-                    .put("write", JSONArray(listOf("*create*", "*update*", "*delete*", "*send*", "*post*")))))
+                .put("permissionsEnforcedBy", "token-broker-outside-guest"))
         }
         scope.launch(Dispatchers.IO) {
             runPythonJson(
@@ -1479,12 +1479,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         serviceState = RunState.RUNNING
     }
 
-    fun startGateway() {
+    fun startGateway(userInitiated: Boolean = false) {
         if (!installer.isInstalled) {
             banner = "التثبيت لم يكتمل بعد — تابع التقدم في حالة النظام."
             return
         }
-        emergencyHalted = false
+        if (emergencyHalted && !userInitiated) return
+        if (userInitiated) emergencyHalted = false
         gatewayState = RunState.STARTING
         serviceIntent(HermesForegroundService.ACTION_START_GATEWAY)
     }
@@ -1496,14 +1497,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun toggleGateway() {
         if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) stopGateway()
-        else startGateway()
+        else startGateway(userInitiated = true)
     }
 
     fun restartGateway() {
         if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) {
             stopGateway()
-            scope.launch { delay(1500); startGateway() }
-        } else startGateway()
+            scope.launch { delay(1500); startGateway(userInitiated = true) }
+        } else startGateway(userInitiated = true)
     }
 
     // ---------- المحادثة ----------
@@ -1748,6 +1749,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             var finishReason = ""
             var firstActivityAt = 0L
             var thoughtMs = 0L
+            var lastReasoningAt = 0L
             fun updateReply(transform: (ChatMessage) -> ChatMessage) {
                 if (generation != chatGeneration) return
                 val i = messages.indexOfLast { it.id == replyId }
@@ -1768,6 +1770,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     )
                 }
             }
+            pendingTailFlush = { flushReply() }
             fun scheduleFlush() {
                 val now = SystemClock.elapsedRealtime()
                 if (lastFlushAt == 0L || now - lastFlushAt >= 34L) { flushReply(); return }
@@ -1814,6 +1817,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     onActivity = { event ->
                         if (generation == chatGeneration) {
                             if (firstActivityAt == 0L) firstActivityAt = SystemClock.elapsedRealtime()
+                            if (event is ChatActivity.Reasoning) {
+                                val nowR = SystemClock.elapsedRealtime()
+                                if (lastReasoningAt > 0L && nowR - lastReasoningAt < 2_000L) {
+                                    thoughtMs += nowR - lastReasoningAt
+                                }
+                                lastReasoningAt = nowR
+                            }
                             when (event) {
                                 is ChatActivity.ToolResult -> detectPreview(event.preview)
                                 is ChatActivity.Event -> detectPreview(event.name + " " + (event.detail ?: ""))
@@ -1829,9 +1839,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                 ) { delta ->
                     if (generation == chatGeneration) {
-                        if (thoughtMs == 0L && firstActivityAt > 0L) {
-                            thoughtMs = SystemClock.elapsedRealtime() - firstActivityAt
-                        }
+                        if (thoughtMs == 0L && lastReasoningAt > 0L) thoughtMs = 1_000L
                         sb.append(delta)
                         detectPreview(delta)
                         // بدء نص الرد يعني انتهاء الأدوات: لا دوران بعد الاكتمال.
@@ -1878,9 +1886,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }
                 if (generation == chatGeneration) {
                     steps.finishChatActivity()
-                    if (thoughtMs == 0L && firstActivityAt > 0L) {
-                        thoughtMs = SystemClock.elapsedRealtime() - firstActivityAt
-                    }
+                    if (thoughtMs == 0L && lastReasoningAt > 0L) thoughtMs = 1_000L
                     val finalSegments = segments.map { seg ->
                         seg.copy(steps = seg.steps.map {
                             if (it.running) it.copy(running = false) else it
