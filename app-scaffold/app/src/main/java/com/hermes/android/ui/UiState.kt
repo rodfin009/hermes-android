@@ -72,6 +72,13 @@ data class PendingAttachment(
     val thumbnail: ImageBitmap? = null
 )
 
+/** مقطع زمني داخل رد الوكيل: تفكير/أدوات أو كلام، بترتيب حدوثه الحقيقي. */
+data class ChatSegment(
+    val isText: Boolean,
+    val text: String = "",
+    val steps: List<ChatActivityStep> = emptyList()
+)
+
 data class ChatMessage(
     val id: Long,
     val fromUser: Boolean,
@@ -87,7 +94,9 @@ data class ChatMessage(
     val incompleteReason: String = "",
     /** ما يراه المستخدم في فقاعته؛ يختلف عن نص الطلب عند وجود مرفقات ومسارات داخلية. */
     val displayText: String = "",
-    val attachmentCount: Int = 0
+    val attachmentCount: Int = 0,
+    /** مقاطع الرد بترتيبها الزمني؛ فارغة للرسائل القديمة/المستعادة بلا مقاطع. */
+    val segments: List<ChatSegment> = emptyList()
 )
 
 data class CronTask(
@@ -478,6 +487,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     @Volatile private var emergencyHalted = false
 
     private var queuedPrompt: String? = null
+    var queuedPromptText by mutableStateOf<String?>(null)
+        private set
+
+    fun cancelQueuedPrompt() {
+        queuedPrompt = null
+        queuedPromptText = null
+        queuedAttachments = emptyList()
+        banner = "أُلغيت الرسالة المحجوزة."
+    }
     private var queuedAttachments: List<PendingAttachment> = emptyList()
 
     fun stopChat() {
@@ -492,6 +510,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             messages[i] = m.copy(
                 text = m.text.ifBlank { "أُوقف الرد." },
                 steps = m.steps.map { if (it.running) it.copy(running = false) else it },
+                segments = m.segments.map { seg ->
+                    seg.copy(steps = seg.steps.map {
+                        if (it.running) it.copy(running = false) else it
+                    })
+                },
                 done = true, stopped = true
             )
         }
@@ -502,6 +525,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     private fun drainQueuedPrompt() {
         val q = queuedPrompt ?: return
         queuedPrompt = null
+        queuedPromptText = null
         val atts = queuedAttachments; queuedAttachments = emptyList()
         if (atts.isNotEmpty()) {
             pendingAttachments.clear(); pendingAttachments.addAll(atts)
@@ -514,7 +538,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         chatJob?.cancel()
         chatJob = null
         chatBusy = false
-        queuedPrompt = null; queuedAttachments = emptyList()
+        queuedPrompt = null; queuedPromptText = null; queuedAttachments = emptyList()
         messages.clear()
         clearAttachments()
         dismissedPreviewPort = null
@@ -846,13 +870,71 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         banner = "حالة تجريبية: قائمة نماذج مزروعة (${debugModels.size}) — بدون مفتاح"
     }
 
+    var workspacePath by mutableStateOf(Prefs.workspacePath(appContext))
+        private set
+    var workspaceRepoStatus by mutableStateOf("لم تُفحص بعد")
+        private set
+
+    fun refreshWorkspace() {
+        scope.launch {
+            val path = workspacePath.replaceFirst("~", "\$HOME")
+            val out = withContext(Dispatchers.IO) {
+                runCatching {
+                    runner.runShellCapture(
+                        "mkdir -p \"$path\" && cd \"$path\" && pwd && " +
+                            "(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo NO_GIT) && " +
+                            "ls -1 | wc -l"
+                    ).output
+                }.getOrDefault("")
+            }
+            val lines = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            workspaceRepoStatus = when {
+                lines.size >= 3 && lines[1] != "NO_GIT" ->
+                    "مستودع Git · فرع ${lines[1]} · ${lines[2]} عنصر"
+                lines.size >= 3 -> "بلا مستودع Git · ${lines[2]} عنصر"
+                else -> "تعذّر فحص المجلد (Ubuntu غير جاهز؟)"
+            }
+        }
+    }
+
+    /** تغيير مجلد العمل: اسم مشروع واحد تحت ~/workspace، وGit اختياري صريح. */
+    fun setWorkspaceProject(name: String, initGit: Boolean) {
+        val clean = name.trim().replace(Regex("[^A-Za-z0-9._-]"), "-")
+            .trim('-', '.')
+        if (clean.isBlank()) {
+            banner = "اكتب اسم مجلد صالحاً."
+            return
+        }
+        val path = "~/workspace/$clean"
+        workspacePath = path
+        Prefs.setWorkspacePath(appContext, path)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val shellPath = path.replaceFirst("~", "\$HOME")
+                    runner.runShellCapture(
+                        "mkdir -p \"$shellPath\"" +
+                            if (initGit) " && cd \"$shellPath\" && git init -q" else ""
+                    )
+                }
+            }
+            banner = "مساحة العمل الآن $path"
+            refreshWorkspace()
+        }
+    }
+
     private fun sessionDirectives(): List<HermesApiClient.ChatTurn> {
-        val parts = mutableListOf<String>()
+        val parts = mutableListOf(
+            "Working directory for all file/project work: $workspacePath. " +
+                "Create projects inside it, state the exact folder you used, " +
+                "and when serving a preview state the localhost port. " +
+                "Use web search for discovery/information; use the browser " +
+                "tool only for login, clicking, typing or real interaction."
+        )
         if (subagentLimit.roundToInt() != 3) {
             parts += "Limit concurrent subagents to ${subagentLimit.roundToInt()}."
         }
-        return if (parts.isEmpty()) emptyList()
-        else listOf(HermesApiClient.ChatTurn("system", parts.joinToString(" ")))
+        return listOf(HermesApiClient.ChatTurn("system", parts.joinToString(" ")))
     }
 
     val toolToggles = mutableStateListOf(
@@ -1448,6 +1530,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             // لا تبتلع الرسالة بصمت أثناء الرد: ضعها في قائمة انتظار واحدة
             // وأرسلها تلقائياً عند انتهاء الرد الحالي أو إيقافه.
             queuedPrompt = trimmed
+            queuedPromptText = trimmed
             queuedAttachments = pendingAttachments.toList()
             clearAttachments()
             banner = "ستُرسل رسالتك بعد انتهاء الرد الحالي."
@@ -1540,6 +1623,31 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             }
         chatJob = scope.launch {
             val steps = mutableListOf<ChatActivityStep>()
+            val segments = mutableListOf<ChatSegment>()
+            fun segmentActivity(event: ChatActivity) {
+                val last = segments.lastOrNull()
+                val segSteps = if (last != null && !last.isText)
+                    last.steps.toMutableList() else mutableListOf()
+                segSteps.applyChatActivity(event)
+                val seg = ChatSegment(false, steps = segSteps.toList())
+                if (last != null && !last.isText) segments[segments.lastIndex] = seg
+                else segments.add(seg)
+            }
+            fun segmentText(delta: String) {
+                val last = segments.lastOrNull()
+                if (last != null && last.isText)
+                    segments[segments.lastIndex] = last.copy(text = last.text + delta)
+                else segments.add(ChatSegment(true, text = delta))
+            }
+            fun closeSegmentReasoning() {
+                val i = segments.indexOfLast { !it.isText }
+                if (i >= 0) {
+                    val seg = segments[i]
+                    val closed = seg.steps.toMutableList()
+                    closed.closeRunningReasoning()
+                    segments[i] = seg.copy(steps = closed.toList())
+                }
+            }
             val sb = StringBuilder()
             var finishReason = ""
             var firstActivityAt = 0L
@@ -1557,7 +1665,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             fun flushReply() {
                 flushJob?.cancel(); flushJob = null
                 lastFlushAt = SystemClock.elapsedRealtime()
-                updateReply { it.copy(text = sb.toString(), steps = steps.toList(), thinkingMs = thoughtMs) }
+                updateReply {
+                    it.copy(
+                        text = sb.toString(), steps = steps.toList(),
+                        segments = segments.toList(), thinkingMs = thoughtMs
+                    )
+                }
             }
             fun scheduleFlush() {
                 val now = SystemClock.elapsedRealtime()
@@ -1613,6 +1726,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             }
                             if (event is ChatActivity.Finished) finishReason = event.reason
                             steps.applyChatActivity(event)
+                            segmentActivity(event)
                             // أحداث الأدوات تظهر فوراً، دلتا التفكير تُجمَّع.
                             if (event is ChatActivity.Reasoning || event is ChatActivity.ToolCallArguments) scheduleFlush() else flushReply()
                         }
@@ -1627,6 +1741,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         // بدء نص الرد يعني انتهاء الأدوات: لا دوران بعد الاكتمال.
                         steps.closeRunningTools()
                         steps.closeRunningReasoning()
+                        closeSegmentReasoning()
+                        segmentText(delta)
                         scheduleFlush()
                     }
                 }
@@ -1661,12 +1777,25 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }
             } finally {
                 flushJob?.cancel(); flushJob = null
+                if (generation == chatGeneration && sb.isNotEmpty()) {
+                    updateReply { if (it.text.length < sb.length) it.copy(text = sb.toString()) else it }
+                }
                 if (generation == chatGeneration) {
                     steps.finishChatActivity()
                     if (thoughtMs == 0L && firstActivityAt > 0L) {
                         thoughtMs = SystemClock.elapsedRealtime() - firstActivityAt
                     }
-                    updateReply { it.copy(steps = steps.toList(), thinkingMs = thoughtMs, done = true) }
+                    val finalSegments = segments.map { seg ->
+                        seg.copy(steps = seg.steps.map {
+                            if (it.running) it.copy(running = false) else it
+                        })
+                    }
+                    updateReply {
+                        it.copy(
+                            steps = steps.toList(), segments = finalSegments,
+                            thinkingMs = thoughtMs, done = true
+                        )
+                    }
                     chatBusy = false
                     drainQueuedPrompt()
                 }
@@ -3430,6 +3559,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun emergencyStop() {
         emergencyHalted = true
+        queuedPrompt = null; queuedPromptText = null; queuedAttachments = emptyList()
         stopChat()
         chatBusy = false
         stopGateway()

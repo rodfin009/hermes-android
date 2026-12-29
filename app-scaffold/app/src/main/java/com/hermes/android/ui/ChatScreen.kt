@@ -519,7 +519,9 @@ fun ChatScreen(
         providerMissingKey = state.providerMissingKey,
         onOpenProviders = onOpenProviders,
         pendingAttachments = state.pendingAttachments,
-        onRemoveAttachment = { state.removeAttachment(it) }
+        onRemoveAttachment = { state.removeAttachment(it) },
+        queuedText = state.queuedPromptText,
+        onCancelQueued = { state.cancelQueuedPrompt() }
     )
 }
 
@@ -561,7 +563,9 @@ fun ChatPanel(
     providerMissingKey: Boolean = false,
     onOpenProviders: () -> Unit = {},
     pendingAttachments: List<PendingAttachment> = emptyList(),
-    onRemoveAttachment: (String) -> Unit = {}
+    onRemoveAttachment: (String) -> Unit = {},
+    queuedText: String? = null,
+    onCancelQueued: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -679,7 +683,10 @@ fun ChatPanel(
                 }
             }
         }
-        ChatInputBar(busy, onSend, onStop, onOpenOptions, pendingAttachments, onRemoveAttachment)
+        ChatInputBar(
+            busy, onSend, onStop, onOpenOptions, pendingAttachments,
+            onRemoveAttachment, queuedText, onCancelQueued
+        )
     }
 }
 
@@ -1010,7 +1017,9 @@ private fun ChatInputBar(
     onStop: (() -> Unit)?,
     onOpenOptions: () -> Unit,
     pendingAttachments: List<PendingAttachment> = emptyList(),
-    onRemoveAttachment: (String) -> Unit = {}
+    onRemoveAttachment: (String) -> Unit = {},
+    queuedText: String? = null,
+    onCancelQueued: () -> Unit = {}
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -1024,6 +1033,26 @@ private fun ChatInputBar(
         }
     }
     Column(Modifier.fillMaxWidth()) {
+        if (queuedText != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "محجوزة: $queuedText",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onCancelQueued,
+                    modifier = Modifier.semantics {
+                        contentDescription = "إلغاء الرسالة المحجوزة"; role = Role.Button
+                    }
+                ) { Text("إلغاء الحجز") }
+            }
+        }
         AnimatedVisibility(
             visible = pendingAttachments.isNotEmpty(),
             enter = expandVertically(tween(180)) + fadeIn(tween(180)),
@@ -1219,6 +1248,33 @@ private fun AssistantTurn(
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (showHeader) HermesMark(size = 20.dp)
+        if (msg.segments.isNotEmpty()) {
+            // ترتيب زمني حرفي: تفكير ثم كلام ثم تفكير جديد أسفله وهكذا.
+            msg.segments.forEachIndexed { segIndex, seg ->
+                if (seg.isText) {
+                    if (seg.text.isNotBlank()) {
+                        if (!msg.done && segIndex == msg.segments.lastIndex) {
+                            SelectionContainer {
+                                Text(
+                                    seg.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        } else MarkdownText(seg.text)
+                    }
+                } else if (seg.steps.isNotEmpty()) {
+                    ThinkingPanel(
+                        msg.copy(steps = seg.steps), expandedStates,
+                        keySuffix = ":seg$segIndex"
+                    )
+                }
+            }
+            if (msg.incompleteReason.isNotBlank()) IncompleteTurn(msg, onRetry, isLast)
+            if (!msg.done && msg.text.isBlank() &&
+                msg.segments.none { !it.isText && it.steps.any { s -> s.running } }
+            ) WaitingForReply(msg)
+        } else {
         if (msg.steps.isNotEmpty()) ThinkingPanel(msg, expandedStates)
         when {
             msg.incompleteReason.isNotBlank() && msg.text.isNotBlank() -> {
@@ -1238,6 +1294,7 @@ private fun AssistantTurn(
             }
             msg.text.isNotBlank() -> MarkdownText(msg.text)
             !msg.done && msg.steps.isEmpty() -> WaitingForReply(msg)
+        }
         }
         if (msg.done && msg.text.isNotBlank() && !msg.isError) {
             MessageActions(msg, onRegenerate = if (isLast) onRetry else null)
@@ -1387,10 +1444,14 @@ private fun MessageActions(msg: ChatMessage, onRegenerate: ((Long) -> Unit)? = n
 }
 
 @Composable
-private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, Boolean>) {
+private fun ThinkingPanel(
+    msg: ChatMessage,
+    expandedStates: MutableMap<String, Boolean>,
+    keySuffix: String = ""
+) {
     val steps = msg.steps
-    val running = !msg.done
-    val thinkKey = "${msg.id}:thinking"
+    val running = !msg.done && steps.any { it.running }
+    val thinkKey = "${msg.id}:thinking$keySuffix"
     val expanded = expandedStates[thinkKey] ?: (running && steps.any { it.running })
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(200), label = "thinkChevron")
     val toolCount = steps.count { it.kind == ChatActivityStep.Kind.TOOL }

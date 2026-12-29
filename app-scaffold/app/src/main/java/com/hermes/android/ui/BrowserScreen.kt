@@ -1,0 +1,830 @@
+package com.hermes.android.ui
+
+import android.app.DownloadManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URI
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class BrowserTab(
+    val id: String,
+    val profile: String,
+    var url: String,
+    var title: String = "",
+    var progress: Int = 0
+)
+
+/**
+ * متصفح Hermes الوحيد: WebView أصلي خفيف، تبويبات بملفات حسابات منفصلة
+ * (كوكيز/تخزين دائم في بيانات التطبيق)، تحكم مرئي للمستخدم، وجسر أداة
+ * واحد للنموذج عبر خادم محلي على 127.0.0.1:8766 بمفتاح ملف داخل Ubuntu.
+ * لا Chromium داخل Ubuntu ولا متصفح ثانٍ: المعاينة المحلية تبويب هنا.
+ */
+object HermesBrowser {
+    val tabs = mutableStateListOf<BrowserTab>()
+    var activeId by mutableStateOf<String?>(null)
+        private set
+    var userControl by mutableStateOf(false)
+        private set
+    var pendingPermissionHost by mutableStateOf<String?>(null)
+        private set
+    var lastActionAr by mutableStateOf("")
+        private set
+    var multiProfileSupported by mutableStateOf(false)
+        private set
+
+    private val webViews = mutableMapOf<String, WebView>()
+    private var appContext: Context? = null
+    private var serverStarted = false
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    var fileChooserLauncher: ((Array<String>) -> Unit)? = null
+
+    fun activeTab(): BrowserTab? = tabs.firstOrNull { it.id == activeId }
+
+    fun init(context: Context) {
+        if (appContext != null) return
+        appContext = context.applicationContext
+        multiProfileSupported =
+            WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        CookieManager.getInstance().setAcceptCookie(true)
+        loadTabs()
+        if (tabs.isEmpty()) openTab("about:blank", "default", activate = true)
+        cleanupCacheIfNeeded()
+        startServer()
+    }
+
+    private fun prefs() = appContext!!.getSharedPreferences("hermes_browser", Context.MODE_PRIVATE)
+
+    private fun loadTabs() {
+        runCatching {
+            val arr = JSONArray(prefs().getString("tabs", "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                tabs.add(
+                    BrowserTab(
+                        o.getString("id"), o.optString("profile", "default"),
+                        o.optString("url", "about:blank"), o.optString("title", "")
+                    )
+                )
+            }
+            activeId = prefs().getString("active", tabs.firstOrNull()?.id)
+        }
+    }
+
+    private fun saveTabs() {
+        val arr = JSONArray()
+        if (userControl) {
+            out.put("tabs", arr)
+            return out
+        }
+        tabs.forEach {
+            arr.put(
+                JSONObject().put("id", it.id).put("profile", it.profile)
+                    .put("url", it.url).put("title", it.title)
+            )
+        }
+        prefs().edit().putString("tabs", arr.toString())
+            .putString("active", activeId).apply()
+    }
+
+    /** تنظيف الكاش فقط فوق 100MB؛ الكوكيز والتخزين لا يُمسّان أبداً هنا. */
+    private fun cleanupCacheIfNeeded() {
+        Thread {
+            runCatching {
+                val cache = appContext!!.cacheDir
+                fun size(f: File): Long =
+                    if (f.isDirectory) f.listFiles()?.sumOf { size(it) } ?: 0 else f.length()
+                if (size(cache) > 100L * 1024 * 1024) {
+                    cache.listFiles()?.forEach { it.deleteRecursively() }
+                }
+            }
+        }.start()
+    }
+
+    fun openTab(url: String, profile: String = "default", activate: Boolean = true): BrowserTab {
+        val tab = BrowserTab(UUID.randomUUID().toString().take(8), profile, url)
+        tabs.add(tab)
+        if (activate) activate(tab.id)
+        saveTabs()
+        return tab
+    }
+
+    fun activate(id: String) {
+        activeId = id
+        webViews.forEach { (tabId, wv) ->
+            if (tabId == id) {
+                wv.onResume(); wv.resumeTimers()
+            } else {
+                // تبويب واحد نشط فعلاً؛ الباقي مجمّد.
+                wv.onPause()
+            }
+        }
+        saveTabs()
+    }
+
+    fun closeTab(id: String) {
+        webViews.remove(id)?.destroy()
+        tabs.removeAll { it.id == id }
+        if (activeId == id) activeId = tabs.lastOrNull()?.id
+        if (tabs.isEmpty()) openTab("about:blank")
+        saveTabs()
+    }
+
+    fun setUserControl(v: Boolean) {
+        userControl = v
+        lastActionAr = if (v) "أنت تتحكم بالمتصفح الآن" else "النموذج يتحكم بالمتصفح"
+    }
+
+    fun permissionFor(host: String): String =
+        prefs().getString("perm_$host", "ask") ?: "ask"
+
+    fun setPermission(host: String, value: String) {
+        prefs().edit().putString("perm_$host", value).apply()
+        if (pendingPermissionHost == host) pendingPermissionHost = null
+    }
+
+    fun webViewFor(context: Context, tab: BrowserTab): WebView {
+        webViews[tab.id]?.let { return it }
+        val wv = WebView(context)
+        if (multiProfileSupported && tab.profile != "default") {
+            runCatching {
+                ProfileStore.getInstance().getOrCreateProfile(tab.profile)
+                WebViewCompat.setProfile(wv, tab.profile)
+            }
+        }
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
+            mediaPlaybackRequiresUserGesture = true
+            @Suppress("DEPRECATION") allowFileAccess = false
+            @Suppress("DEPRECATION") allowContentAccess = false
+            @Suppress("DEPRECATION") allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION") allowUniversalAccessFromFileURLs = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            saveFormData = false
+            userAgentString = userAgentString.replace("; wv", "")
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?, request: WebResourceRequest?
+            ): Boolean {
+                val u = request?.url?.toString() ?: return false
+                if (u.startsWith("http://") || u.startsWith("https://") ||
+                    u.startsWith("about:")
+                ) return false
+                // روابط OAuth/تطبيقات خارجية لا تُفتح من أداة النموذج.
+                lastActionAr = "حُظر رابط غير ويب: ${u.take(60)}"
+                return true
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                tab.url = url ?: tab.url; tab.progress = 5; saveTabs()
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                tab.url = url ?: tab.url
+                tab.title = view?.title ?: tab.title
+                tab.progress = 100
+                CookieManager.getInstance().flush()
+                saveTabs()
+            }
+        }
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                tab.progress = newProgress
+            }
+
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                tab.title = title ?: tab.title; saveTabs()
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = filePathCallback
+                val launcher = fileChooserLauncher ?: return false
+                launcher(fileChooserParams?.acceptTypes?.takeIf { it.isNotEmpty() }
+                    ?: arrayOf("*/*"))
+                return true
+            }
+        }
+        wv.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+            if (!url.startsWith("https://") && !url.startsWith("http://")) return@setDownloadListener
+            runCatching {
+                val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val req = DownloadManager.Request(Uri.parse(url))
+                    .setTitle(name)
+                    .setDestinationInExternalPublicDir(
+                        Environment.DIRECTORY_DOWNLOADS, "Hermes/$name"
+                    )
+                    .setNotificationVisibility(
+                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    )
+                (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager)
+                    .enqueue(req)
+                lastActionAr = "بدأ تنزيل $name"
+            }
+        }
+        webViews[tab.id] = wv
+        if (tab.url.startsWith("http://") || tab.url.startsWith("https://") || tab.url == "about:blank") wv.loadUrl(tab.url)
+        return wv
+    }
+
+    fun deliverFileChooser(uris: List<Uri>) {
+        fileChooserCallback?.onReceiveValue(
+            if (uris.isEmpty()) null else uris.toTypedArray()
+        )
+        fileChooserCallback = null
+    }
+
+    private fun hostOf(url: String): String =
+        runCatching { URI(url).host ?: "" }.getOrDefault("")
+
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block()
+        else Handler(Looper.getMainLooper()).post(block)
+    }
+
+    private fun evalJs(tab: BrowserTab, js: String): String {
+        val latch = CountDownLatch(1)
+        var result = ""
+        onMain {
+            val wv = webViews[tab.id]
+            if (wv == null) {
+                result = """{"error":"tab_not_open_in_ui","hint":"open browser screen"}"""
+                latch.countDown()
+            } else {
+                wv.evaluateJavascript(js) { value ->
+                    result = value ?: ""
+                    latch.countDown()
+                }
+            }
+        }
+        latch.await(15, TimeUnit.SECONDS)
+        // evaluateJavascript يعيد JSON string مقتبساً؛ فكّه إن أمكن.
+        return runCatching {
+            val v = org.json.JSONTokener(result).nextValue()
+            if (v is String) v else result
+        }.getOrDefault(result)
+    }
+
+    /** تنفيذ أمر النموذج الوحيد؛ يعيد JSON دائماً مع التبويب النشط صراحة. */
+    fun execute(cmd: JSONObject): JSONObject {
+        val action = cmd.optString("action", "state")
+        val out = JSONObject()
+        try {
+            if (userControl && action != "state") {
+                return out.put("error", "user_has_control")
+                    .put("hint", "Riyad is controlling the browser; wait for return control")
+            }
+            when (action) {
+                "state", "tabs" -> Unit
+                "open" -> {
+                    val url = cmd.optString("url")
+                    if (!url.startsWith("https://") && !url.startsWith("http://")) {
+                        return out.put("error", "scheme_forbidden")
+                            .put("hint", "only http/https URLs may be opened by the model")
+                    }
+                    val profile = cmd.optString("profile", "default")
+                        .replace(Regex("[^A-Za-z0-9_-]"), "-")
+                    val host = hostOf(url)
+                    val perm = if (profile == "preview" &&
+                        (host == "localhost" || host == "127.0.0.1")
+                    ) "allow" else permissionFor(host)
+                    if (isPrivateHost(host) && perm != "allow") {
+                        pendingPermissionHost = host
+                        return out.put("error", "needs_user_approval").put("host", host)
+                            .put("hint", "private/LAN/localhost need explicit user approval")
+                    }
+                    if (perm == "deny") return out.put("error", "site_denied").put("host", host)
+                    if (perm == "ask") {
+                        pendingPermissionHost = host
+                        return out.put("error", "needs_user_approval").put("host", host)
+                            .put("hint", "ask Riyad to allow this site in the browser screen")
+                    }
+                    val latch = CountDownLatch(1)
+                    onMain {
+                        val existing = tabs.firstOrNull {
+                            it.profile == profile && hostOf(it.url) == host && host.isNotBlank()
+                        }
+                        if (existing != null && !cmd.optBoolean("new_tab", false)) {
+                            activate(existing.id)
+                            webViews[existing.id]?.loadUrl(url)
+                            existing.url = url
+                        } else {
+                            val tab = openTab(url, profile)
+                            appContext?.let { webViewFor(it, tab) }
+                        }
+                        lastActionAr = "فتح $host"
+                        latch.countDown()
+                    }
+                    latch.await(10, TimeUnit.SECONDS)
+                }
+                "switch" -> {
+                    val id = cmd.optString("tab_id")
+                    val target = tabs.firstOrNull { it.id == id }
+                        ?: return out.put("error", "unknown_tab")
+                    checkHostPermission(target)?.let { return it }
+                    onMain { activate(id) }
+                }
+                "close" -> {
+                    val target = tabs.firstOrNull { it.id == cmd.optString("tab_id", activeId ?: "") }
+                    if (target != null) checkHostPermission(target)?.let { return it }
+                    onMain { closeTab(cmd.optString("tab_id", activeId ?: "")) }
+                }
+                "back" -> {
+                    activeTab()?.let { checkHostPermission(it)?.let { e -> return e } }
+                    onMain { webViews[activeId]?.let { if (it.canGoBack()) it.goBack() } }
+                }
+                "reload" -> {
+                    activeTab()?.let { checkHostPermission(it)?.let { e -> return e } }
+                    onMain { webViews[activeId]?.reload() }
+                }
+                "read", "click", "type", "scroll", "screenshot" -> {
+                    val tab = activeTab() ?: return out.put("error", "no_active_tab")
+                    val host = hostOf(tab.url)
+                    if (host.isNotBlank() && host != "localhost" && host != "127.0.0.1") {
+                        when (permissionFor(host)) {
+                            "deny" -> return out.put("error", "site_denied").put("host", host)
+                            "ask" -> {
+                                pendingPermissionHost = host
+                                return out.put("error", "needs_user_approval").put("host", host)
+                            }
+                        }
+                    }
+                    when (action) {
+                        "read" -> {
+                            val js = """(function(){var els=[].slice.call(document.querySelectorAll('a,button,input,textarea,select,[role=button]')).slice(0,80).map(function(e,i){return {i:i,tag:e.tagName.toLowerCase(),type:e.type||'',text:(e.innerText||e.placeholder||e.getAttribute('aria-label')||'').trim().slice(0,120),href:e.href||''}});var t=(document.body?document.body.innerText:'').slice(0,8000);return JSON.stringify({title:document.title,url:location.href,text:t,elements:els,captcha:/captcha|are you human|verify you are human/i.test(t)||!!document.querySelector('iframe[src*=captcha],iframe[src*=recaptcha],iframe[src*=hcaptcha]')});})()"""
+                            out.put("page", JSONObject(evalJs(tab, js)))
+                            lastActionAr = "قرأ الصفحة"
+                        }
+                        "click" -> {
+                            val text = JSONObject.quote(cmd.optString("text"))
+                            val selector = JSONObject.quote(cmd.optString("selector"))
+                            val js = """(function(){var sel=$selector,txt=$text.toLowerCase();var e=sel?document.querySelector(sel):[].slice.call(document.querySelectorAll('a,button,[role=button],input[type=submit],input[type=checkbox]')).find(function(x){return ((x.innerText||x.value||x.getAttribute('aria-label')||'').trim().toLowerCase()).indexOf(txt)>=0});if(!e)return JSON.stringify({error:'element_not_found'});var lbl=((e.innerText||e.value||e.getAttribute('aria-label')||'')+'').toLowerCase();if(e.type==='submit'||/pay|checkout|purchase|buy now|place order/.test(lbl))return JSON.stringify({error:'sensitive_click_forbidden',hint:'Riyad confirms payment/submit himself'});e.scrollIntoView({block:'center'});e.click();return JSON.stringify({clicked:(e.innerText||e.value||e.tagName).trim().slice(0,120)});})()"""
+                            out.put("result", JSONObject(evalJs(tab, js)))
+                            lastActionAr = "نقر عنصراً"
+                        }
+                        "type" -> {
+                            val selector = JSONObject.quote(cmd.optString("selector"))
+                            val text = JSONObject.quote(cmd.optString("text"))
+                            val js = """(function(){var e=document.querySelector($selector);if(!e)return JSON.stringify({error:'element_not_found'});var ac=(e.getAttribute('autocomplete')||'').toLowerCase();var nm=((e.name||'')+' '+(e.id||'')).toLowerCase();if(e.type==='password'||/cc-|one-time-code|otp|card|cvv|cvc/.test(ac+' '+nm))return JSON.stringify({error:'sensitive_field_forbidden',hint:'Riyad types secrets himself'});e.focus();e.value=$text;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({typed:true});})()"""
+                            out.put("result", JSONObject(evalJs(tab, js)))
+                            lastActionAr = "كتب في حقل"
+                        }
+                        "scroll" -> {
+                            val dy = cmd.optInt("dy", 700)
+                            evalJs(tab, "window.scrollBy(0,$dy);'ok'")
+                            lastActionAr = "مرّر الصفحة"
+                        }
+                        "screenshot" -> {
+                            val latch = CountDownLatch(1)
+                            var b64 = ""
+                            onMain {
+                                val wv = webViews[tab.id]
+                                if (wv != null && wv.width > 0 && wv.height > 0) {
+                                    val bmp = Bitmap.createBitmap(
+                                        wv.width, wv.height, Bitmap.Config.ARGB_8888
+                                    )
+                                    wv.draw(Canvas(bmp))
+                                    val scaled = Bitmap.createScaledBitmap(
+                                        bmp, 720,
+                                        (720f * bmp.height / bmp.width).toInt().coerceAtLeast(1),
+                                        true
+                                    )
+                                    val bos = ByteArrayOutputStream()
+                                    scaled.compress(Bitmap.CompressFormat.JPEG, 55, bos)
+                                    b64 = Base64.encodeToString(
+                                        bos.toByteArray(), Base64.NO_WRAP
+                                    )
+                                }
+                                latch.countDown()
+                            }
+                            latch.await(10, TimeUnit.SECONDS)
+                            out.put("screenshot_jpeg_base64", b64)
+                            lastActionAr = "التقط صورة للصفحة"
+                        }
+                    }
+                }
+                else -> return out.put("error", "unknown_action").put("action", action)
+            }
+        } catch (e: Exception) {
+            out.put("error", e.message ?: "browser_error")
+        }
+        out.put("active_tab_id", activeId)
+        out.put("user_control", userControl)
+        out.put("multi_profile", multiProfileSupported)
+        val arr = JSONArray()
+        if (userControl) {
+            out.put("tabs", arr)
+            return out
+        }
+        tabs.forEach {
+            arr.put(
+                JSONObject().put("id", it.id).put("profile", it.profile)
+                    .put("url", it.url).put("title", it.title)
+                    .put("active", it.id == activeId)
+            )
+        }
+        out.put("tabs", arr)
+        return out
+    }
+
+    private fun isPrivateHost(host: String): Boolean {
+        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+        val parts = host.split(".").mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return false
+        return parts[0] == 10 || parts[0] == 127 ||
+            (parts[0] == 172 && parts[1] in 16..31) ||
+            (parts[0] == 192 && parts[1] == 168) ||
+            (parts[0] == 169 && parts[1] == 254)
+    }
+
+    private fun checkHostPermission(tab: BrowserTab): JSONObject? {
+        val host = hostOf(tab.url)
+        if (host.isBlank() || tab.url == "about:blank") return null
+        if (tab.profile == "preview" && (host == "localhost" || host == "127.0.0.1")) return null
+        return when (permissionFor(host)) {
+            "allow" -> null
+            "deny" -> JSONObject().put("error", "site_denied").put("host", host)
+            else -> {
+                pendingPermissionHost = host
+                JSONObject().put("error", "needs_user_approval").put("host", host)
+            }
+        }
+    }
+
+    private fun token(): String {
+        val f = File(appContext!!.filesDir, "browser-token")
+        if (!f.exists()) f.writeText(UUID.randomUUID().toString())
+        val token = f.readText().trim()
+        // نسخة داخل Ubuntu ليقرأها خادم MCP؛ الملف لا يخرج من الجهاز.
+        runCatching {
+            val dir = File(appContext!!.filesDir, "ubuntu-rootfs/root/.hermes")
+            if (dir.exists()) File(dir, "browser-token").writeText(token)
+        }
+        return token
+    }
+
+    private fun startServer() {
+        if (serverStarted) return
+        serverStarted = true
+        Thread {
+            runCatching {
+                val server = ServerSocket(8766, 8, InetAddress.getByName("127.0.0.1"))
+                while (true) {
+                    val socket = server.accept()
+                    Thread {
+                        runCatching {
+                            val reader = socket.getInputStream().bufferedReader()
+                            val requestLine = reader.readLine() ?: ""
+                            var length = 0
+                            var auth = ""
+                            while (true) {
+                                val line = reader.readLine() ?: break
+                                if (line.isEmpty()) break
+                                if (line.startsWith("Content-Length:", true)) {
+                                    length = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                                }
+                                if (line.startsWith("X-Hermes-Browser-Token:", true)) {
+                                    auth = line.substringAfter(':').trim()
+                                }
+                            }
+                            val body = CharArray(length)
+                            var read = 0
+                            while (read < length) {
+                                val n = reader.read(body, read, length - read)
+                                if (n < 0) break
+                                read += n
+                            }
+                            val response = when {
+                                auth != token() -> JSONObject().put("error", "unauthorized")
+                                requestLine.startsWith("POST /command") ->
+                                    execute(JSONObject(String(body, 0, read)))
+                                requestLine.startsWith("GET /state") ->
+                                    execute(JSONObject().put("action", "state"))
+                                else -> JSONObject().put("error", "not_found")
+                            }
+                            val bytes = response.toString().toByteArray(Charsets.UTF_8)
+                            socket.getOutputStream().apply {
+                                write(
+                                    ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+                                        "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n")
+                                        .toByteArray()
+                                )
+                                write(bytes); flush()
+                            }
+                        }
+                        runCatching { socket.close() }
+                    }.start()
+                }
+            }
+        }.start()
+    }
+}
+
+@Composable
+fun BrowserScreen(state: HermesUiState, onBack: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        HermesBrowser.init(context)
+        state.previewCard?.let { card ->
+            if (HermesBrowser.tabs.none { it.url == card.url }) {
+                HermesBrowser.openTab(card.url, "preview")
+            }
+        }
+    }
+    val fileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> HermesBrowser.deliverFileChooser(uris) }
+    LaunchedEffect(fileLauncher) {
+        HermesBrowser.fileChooserLauncher = { types ->
+            runCatching { fileLauncher.launch(types) }
+        }
+    }
+    val tab = HermesBrowser.activeTab()
+    var address by remember(tab?.id) { mutableStateOf(tab?.url ?: "") }
+    LaunchedEffect(tab?.url) { if (tab != null) address = tab.url }
+    var profileName by remember { mutableStateOf("account-2") }
+
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            BackIconButton(onClick = onBack)
+            Text(
+                "المتصفح", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.weight(1f))
+            Surface(
+                onClick = { HermesBrowser.setUserControl(!HermesBrowser.userControl) },
+                shape = CircleShape,
+                color = if (HermesBrowser.userControl)
+                    MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.semantics {
+                    contentDescription =
+                        if (HermesBrowser.userControl) "إعادة التحكم للنموذج"
+                        else "تولّي التحكم بالمتصفح"
+                    role = Role.Button
+                }
+            ) {
+                Text(
+                    if (HermesBrowser.userControl) "أنت تتحكم · أعد للنموذج"
+                    else "النموذج يتحكم · تولَّ التحكم",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HermesBrowser.tabs.forEach { t ->
+                Surface(
+                    onClick = { HermesBrowser.activate(t.id) },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (t.id == HermesBrowser.activeId)
+                        MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier.semantics {
+                        contentDescription = "تبويب ${t.profile} ${t.title.ifBlank { t.url }}"
+                        role = Role.Button
+                    }
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "${t.profile} · ${t.title.ifBlank { t.url }.take(28)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "×", style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.clickable { HermesBrowser.closeTab(t.id) }
+                                .semantics {
+                                    contentDescription = "إغلاق التبويب"; role = Role.Button
+                                }.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
+            Surface(
+                onClick = { HermesBrowser.openTab("about:blank", profileName) },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.semantics {
+                    contentDescription = "تبويب جديد"; role = Role.Button
+                }
+            ) {
+                Text(
+                    "+ تبويب", modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedTextField(
+                value = address, onValueChange = { address = it },
+                singleLine = true, modifier = Modifier.weight(1f),
+                label = { Text("العنوان") }
+            )
+            TextButton(onClick = {
+                val url = if (address.startsWith("http")) address else "https://$address"
+                tab?.let {
+                    it.url = url
+                    HermesBrowser.webViewFor(context, it).loadUrl(url)
+                }
+            }) { Text("فتح") }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            TextButton(onClick = {
+                tab?.let {
+                    val wv = HermesBrowser.webViewFor(context, it)
+                    if (wv.canGoBack()) wv.goBack()
+                }
+            }) { Text("السابق") }
+            TextButton(onClick = {
+                tab?.let { HermesBrowser.webViewFor(context, it).reload() }
+            }) { Text("تحديث") }
+            OutlinedTextField(
+                value = profileName, onValueChange = { profileName = it },
+                singleLine = true, modifier = Modifier.width(130.dp),
+                label = { Text("حساب/ملف") }
+            )
+            Spacer(Modifier.weight(1f))
+            if (HermesBrowser.lastActionAr.isNotBlank()) {
+                Text(
+                    HermesBrowser.lastActionAr,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        HermesBrowser.pendingPermissionHost?.let { host ->
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "يسمح النموذج باستخدام $host؟",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    TextButton(onClick = { HermesBrowser.setPermission(host, "allow") }) {
+                        Text("سماح")
+                    }
+                    TextButton(onClick = { HermesBrowser.setPermission(host, "deny") }) {
+                        Text("منع")
+                    }
+                }
+            }
+        }
+        tab?.let { t ->
+            val host = runCatching { URI(t.url).host ?: "" }.getOrDefault("")
+            if (host.isNotBlank() && host != "localhost" && host != "127.0.0.1") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "إذن النموذج لهذا الموقع: ${HermesBrowser.permissionFor(host)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    listOf("allow" to "سماح", "ask" to "سؤال", "deny" to "منع")
+                        .forEach { (value, label) ->
+                            TextButton(onClick = { HermesBrowser.setPermission(host, value) }) {
+                                Text(label)
+                            }
+                        }
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (tab != null) {
+                androidx.compose.runtime.key(tab.id) {
+                AndroidView(
+                    factory = { ctx -> HermesBrowser.webViewFor(ctx, tab) },
+                    update = { },
+                    modifier = Modifier.fillMaxSize()
+                )
+                }
+            }
+        }
+        Text(
+            if (HermesBrowser.multiProfileSupported)
+                "الجلسات محفوظة لكل ملف حساب ولا تُمسح مع الكاش."
+            else
+                "هذا WebView لا يدعم ملفات منفصلة؛ الجلسة الافتراضية محفوظة، وحساب ثانٍ قد يشاركها.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}

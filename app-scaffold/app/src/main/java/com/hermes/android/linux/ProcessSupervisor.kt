@@ -96,17 +96,26 @@ object ProcessSupervisor {
             try {
                 _state.value = GatewayState.STARTING
                 val bootStart = System.currentTimeMillis()
+                Log.i(TAG, "BOOT_STAGE app_supervise_start=$bootStart")
                 val p = runner.execShell("exec /usr/local/bin/hermes-supervisor.sh")
+                Log.i(TAG, "BOOT_STAGE proot_launched=${System.currentTimeMillis()}")
                 process = p
                 // RUNNING فقط بعد /health سليم فعلياً (كانت تُعلن فور
                 // بدء العملية قبل جاهزية API). القياس يُسجَّل ويُحفظ.
                 healthJob = scope.launch {
-                    if (awaitHealthy(p)) {
+                    if (!awaitHealthy(p)) {
+                        // لا STARTING أبدياً: مهلة صحة منتهية = خطأ ظاهر.
+                        if (wantRunning && process === p) {
+                            _state.value = GatewayState.ERROR
+                            Log.e(TAG, "Gateway never became healthy; see supervisor log")
+                        }
+                    } else {
                         backoffMs.set(2_000L)
                         val bootMs = System.currentTimeMillis() - bootStart
                         _lastBootMs.value = bootMs
                         Prefs.setLastGatewayBootMs(context, bootMs)
                         Log.i(TAG, "HERMES_BOOT_MS=$bootMs")
+                        Log.i(TAG, "BOOT_STAGE health_ready=${System.currentTimeMillis()}")
                         if (wantRunning && process === p && p.isAlive) {
                             _state.value = GatewayState.RUNNING
                         }

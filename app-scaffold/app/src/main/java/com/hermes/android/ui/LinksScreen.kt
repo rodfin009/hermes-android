@@ -572,7 +572,7 @@ private fun LinkDetailScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                "تُحفظ الأذونات وتُكتب للوكيل في ملف أذونات؛ رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً، و«اسأل» تعني أن يطلب موافقتك قبل الإجراء.",
+                "تنبيه صادق: رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً. بقية الخيارات (اسأل/خلفية/رفض واحد) محفوظة كتفضيل ولم تُفرض بعد على كل أداة — لا تعتمد عليها كحماية حتى يكتمل وسيط الأذونات.",
                 Modifier.padding(HermesSpacing.md),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
             )

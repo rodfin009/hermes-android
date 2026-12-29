@@ -160,7 +160,7 @@ PART1_SHOTS=(
 )
 PART2_SHOTS=(
   15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
-  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 19f-gitlab-browser 19g-google-authorization 20-long-bottom 21-long-scrolled-up 22-long-back-down
+  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 19f-gitlab-browser 19g-google-authorization 62-browser 63-browser-takeover 64-browser-after-restart 20-long-bottom 21-long-scrolled-up 22-long-back-down
 )
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
@@ -217,6 +217,23 @@ if [ "$PART" = "3" ]; then
   send_prompt "THINKTAG"
   sleep 4; shot 52-thinktag-done
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 53-thinktag-thinking-open
+  send_prompt "INTERLEAVE"
+  sleep 6; shot 54-interleave-done
+  tap "عرض التفكير والخطوات" desc || true; sleep 1
+  tap "عرض التفكير والخطوات" desc || true; sleep 1
+  tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 55-interleave-open
+  send_prompt "CREATEPROJECT"
+  sleep 6; shot 56-project-created
+  send_prompt "THINKLONG"
+  sleep 3; shot 57-cancel-thinking-mid
+  tap "إيقاف الرد" desc || true; sleep 2; shot 58-cancel-thinking-done
+  send_prompt "STOPSTREAM"
+  sleep 3
+  adb shell input tap 540 2258; sleep 2
+  adb shell input text "QUEUEDCANCEL"
+  sleep 1; adb shell input tap 150 2258; sleep 2; shot 59-queued
+  tap "إلغاء الرسالة المحجوزة" desc || true; sleep 1; shot 60-queued-cancelled
+  tap "إيقاف الرد" desc || true; sleep 2; shot 61-after-queue-cancel-stop
   send_prompt "FASTCHAT%splease%sexplain%sthe%sresult"
   sleep 2; shot 31-live-fast-mid
   sleep 8; shot 32-live-fast-done
@@ -262,6 +279,21 @@ if [ "$PART" = "3" ]; then
   grep -q "THINKTAG_DONE" shots/52-thinktag-done.xml || fail "think-tag answer not rendered"
   grep -q "think>" shots/52-thinktag-done.xml && fail "think tag leaked to user"
   grep -q "Internal reasoning" shots/53-thinktag-thinking-open.xml || fail "think-tag reasoning not in thinking panel"
+  grep -q "INTERLEAVE_DONE" shots/54-interleave-done.xml || fail "interleave reply not rendered"
+  python3 - <<'PYEOF' || fail "interleave order wrong in UI tree"
+import sys
+xml=open("shots/55-interleave-open.xml",encoding="utf-8",errors="ignore").read()
+order=["FIRST_THINK","FIRST_SPEAK","SECOND_THINK","SECOND_SPEAK","THIRD_THINK","FINAL_SPEAK"]
+pos=[xml.find(x) for x in order]
+print("interleave positions",pos)
+sys.exit(0 if all(p>=0 for p in pos) and pos==sorted(pos) else 1)
+PYEOF
+  grep -q "PROJECT_DONE" shots/56-project-created.xml || fail "project journey reply absent"
+  grep -q "demo-app" shots/56-project-created.xml || fail "project folder not shown in reply"
+  grep -q "أُوقف يدوياً" shots/58-cancel-thinking-done.xml || fail "cancel during thinking not stopped"
+  grep -q "يفك" shots/58-cancel-thinking-done.xml && fail "thinking indicator remains after cancel"
+  grep -q "محجوزة" shots/59-queued.xml || fail "queued chip absent"
+  grep -q "PROMPT QUEUEDCANCEL" shots/mock-gateway.log && fail "cancelled queued prompt was sent"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
   if [ "$FAIL" -ne 0 ]; then echo "PART3 FAILED: ${FAIL_REASONS[*]}"; exit 1; fi
@@ -766,6 +798,39 @@ assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بق
 assert_xml_grep 01-chat.xml "مفتاح API مطلوب"
 echo "SEEDED MODEL SHEET + LIGHT CHAT VERIFIED"
 fi
+
+# رحلة متصفح حرفية: فتح موقع، تولّي تحكم، إعادة تشغيل وبقاء التبويب/الجلسة.
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8; dismiss_anr; ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true; sleep 2
+shot 61b-drawer-workspace
+grep -q "مساحة العمل" shots/61b-drawer-workspace.xml || fail "workspace card absent in drawer"
+grep -q "~/workspace" shots/61b-drawer-workspace.xml || fail "workspace path absent in drawer"
+if ! tap "المتصفح" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "المتصفح" exact || tap "المتصفح" contains
+fi
+sleep 3
+tap "العنوان" contains || true; sleep 1
+adb shell input text "example.com"
+sleep 1; tap "فتح" exact || true
+sleep 6; shot 62-browser
+grep -q "example.com" shots/62-browser.xml || fail "browser did not open example.com"
+tap "تولّي التحكم بالمتصفح" desc || true; sleep 2; shot 63-browser-takeover
+grep -q "أنت تتحكم" shots/63-browser-takeover.xml || fail "takeover state absent"
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8; dismiss_anr; ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true; sleep 2
+if ! tap "المتصفح" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "المتصفح" exact || tap "المتصفح" contains
+fi
+sleep 5; shot 64-browser-after-restart
+grep -q "example.com" shots/64-browser-after-restart.xml || fail "browser tab/session did not persist after restart"
 
 if [ "$PART" = "2" ]; then
   verify_shots "${PART2_SHOTS[@]}"

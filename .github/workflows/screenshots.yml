@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [2, 3]  # part2 links incl. Google AuthorizationClient; part3 live chat UX incl. Nemotron; no release
+        part: [1, 2, 3]  # part2 links incl. Google AuthorizationClient; part3 live chat UX incl. Nemotron; no release
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -44,8 +44,8 @@ jobs:
         run: >-
           gradle assembleDebug --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=214
-          -PhermesVersionName=1.0.114
+          -PhermesVersionCode=216
+          -PhermesVersionName=1.0.116
       - name: Capture screens on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

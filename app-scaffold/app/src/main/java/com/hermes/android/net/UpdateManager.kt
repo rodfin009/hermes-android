@@ -23,7 +23,9 @@ class UpdateManager(private val context: Context) {
         val versionCode: Long,
         val versionName: String,
         val apkUrl: String,
-        val notes: String
+        val notes: String,
+        val sha256: String = "",
+        val sizeBytes: Long = 0
     )
 
     val currentVersionCode: Long
@@ -45,15 +47,21 @@ class UpdateManager(private val context: Context) {
             versionCode = json.optLong("versionCode", 0),
             versionName = json.optString("versionName", "?"),
             apkUrl = json.optString("apkUrl", ""),
-            notes = json.optString("notes", "")
+            notes = json.optString("notes", ""),
+            sha256 = json.optString("sha256", ""),
+            sizeBytes = json.optLong("sizeBytes", 0)
         )
-        return if (info.versionCode > currentVersionCode && info.apkUrl.isNotBlank()) info else null
+        val urlOk = info.apkUrl.startsWith(
+            "https://github.com/rodfin009/hermes-android/releases/download/"
+        )
+        return if (info.versionCode > currentVersionCode && urlOk) info else null
     }
 
     /** ينزّل APK إلى cacheDir/updates ويعيد الملف. onProgress: 0..1 أو -1 إن غاب الحجم. */
     fun downloadApk(info: UpdateInfo, onProgress: (Float) -> Unit): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val out = File(dir, "hermes-android-${info.versionName}.apk")
+        val safeName = info.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val out = File(dir, "hermes-android-$safeName.apk")
         val conn = open(info.apkUrl)
         try {
             val total = conn.contentLengthLong
@@ -66,6 +74,7 @@ class UpdateManager(private val context: Context) {
                         if (n < 0) break
                         output.write(buf, 0, n)
                         done += n
+                        if (done > 300L * 1024 * 1024) throw IllegalStateException("APK أكبر من الحد المسموح")
                         onProgress(if (total > 0) done.toFloat() / total else -1f)
                     }
                 }
@@ -74,6 +83,20 @@ class UpdateManager(private val context: Context) {
             conn.disconnect()
         }
         if (out.length() == 0L) throw IllegalStateException("APK فارغ بعد التنزيل")
+        if (info.sizeBytes > 0 && out.length() != info.sizeBytes) {
+            out.delete(); throw IllegalStateException("حجم APK لا يطابق manifest")
+        }
+        if (info.sha256.isNotBlank()) {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            out.inputStream().use { ins ->
+                val b = ByteArray(64 * 1024)
+                while (true) { val n = ins.read(b); if (n < 0) break; digest.update(b, 0, n) }
+            }
+            val hex = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!hex.equals(info.sha256, ignoreCase = true)) {
+                out.delete(); throw IllegalStateException("بصمة APK لا تطابق manifest — رُفض التثبيت")
+            }
+        }
         return out
     }
 

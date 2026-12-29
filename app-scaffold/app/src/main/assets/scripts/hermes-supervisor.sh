@@ -21,6 +21,7 @@ if [ -f "$HOME/.hermes/logs/supervisor.log" ] && \
     && mv "$HOME/.hermes/logs/supervisor.log.tmp" "$HOME/.hermes/logs/supervisor.log"
 fi
 exec >>"$HOME/.hermes/logs/supervisor.log" 2>&1
+echo "BOOT_STAGE supervisor_start=$(date +%s%3N)"
 
 child=""
 watchdog=""
@@ -58,9 +59,42 @@ stop() {
 }
 trap stop TERM INT
 
+# متصفح واحد مرئي داخل التطبيق: سجّل جسر MCP وعطّل أدوات المتصفح
+# الثقيلة الأصلية (Chromium) حتى لا يرى النموذج متصفحين. بحث الويب يبقى.
+python3 - <<'PYEOF' 2>/dev/null || true
+import os
+try:
+    import yaml
+except Exception:
+    raise SystemExit(0)
+path = os.path.expanduser("~/.hermes/config.yaml")
+data = {}
+if os.path.exists(path):
+    with open(path) as f:
+        data = yaml.safe_load(f) or {}
+mcp = data.setdefault("mcp_servers", {})
+mcp["hermes_browser"] = {
+    "command": "python3",
+    "args": ["/usr/local/bin/hermes-browser-mcp.py"],
+}
+agent = data.setdefault("agent", {})
+disabled = agent.get("disabled_toolsets") or []
+if isinstance(disabled, str):
+    disabled = [disabled]
+for name in ("browser", "browser_cdp"):
+    if name not in disabled:
+        disabled.append(name)
+agent["disabled_toolsets"] = disabled
+with open(path, "w") as f:
+    yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+PYEOF
+
 backoff=5
 while true; do
   echo "[$(date -Is)] starting: hermes gateway run"
+  echo "BOOT_STAGE gateway_launch=$(date +%s%3N)"
+  echo "BOOT_STAGE python_probe_start=$(date +%s%3N)"
+  python3 -c "import sys; print('BOOT_STAGE python_ready=' + str(int(__import__('time').time()*1000)))" 2>/dev/null || true
   if command -v setsid >/dev/null 2>&1; then
     setsid hermes gateway run &
   else
@@ -82,6 +116,7 @@ while true; do
       if check_health; then
         if [ "$announced" != 1 ]; then
           echo "[$(date -Is)] API server healthy on 127.0.0.1:8642"
+          echo "BOOT_STAGE health_ready=$(date +%s%3N)"
           announced=1
         fi
         fails=0

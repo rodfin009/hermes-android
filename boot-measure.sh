@@ -104,6 +104,10 @@ log "capture exit=$?"
 adb shell run-as $PKG cat files/ubuntu-rootfs/root/.hermes/logs/supervisor.log \
   > shots/supervisor.log 2>/dev/null || true
 tail -40 shots/supervisor.log >> "$RESULTS" 2>/dev/null || true
+log "=== BOOT_STAGE lines (supervisor) ==="
+grep "BOOT_STAGE" shots/supervisor.log >> "$RESULTS" 2>/dev/null || true
+log "=== BOOT_STAGE lines (logcat) ==="
+adb logcat -d 2>/dev/null | grep -E "BOOT_STAGE|HERMES_BOOT_MS" | tail -40 >> "$RESULTS" || true
 adb logcat -d > shots/boot-logcat.txt
 log "DONE"
 cat "$RESULTS"

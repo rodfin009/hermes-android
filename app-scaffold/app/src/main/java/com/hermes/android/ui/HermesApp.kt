@@ -1,5 +1,7 @@
 package com.hermes.android.ui
 
+import com.hermes.android.BuildConfig
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -73,12 +75,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class HermesRoute {
-    CHAT, PREVIEW, TASKS, SKILLS, MORE, SETTINGS, PROVIDERS, GATEWAYS, LINKS, TERMINAL
+    CHAT, PREVIEW, BROWSER, TASKS, SKILLS, MORE, SETTINGS, PROVIDERS, GATEWAYS, LINKS, TERMINAL
 }
 
 fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.CHAT -> HermesIcons.Chat
     HermesRoute.PREVIEW -> HermesIcons.Preview
+    HermesRoute.BROWSER -> HermesIcons.Globe
     HermesRoute.TASKS -> HermesIcons.Tasks
     HermesRoute.SKILLS -> HermesIcons.Skills
     HermesRoute.MORE -> HermesIcons.System
@@ -92,6 +95,7 @@ fun HermesRoute.iconRes(): Int = when (this) {
 fun HermesRoute.labelAr(): String = when (this) {
     HermesRoute.CHAT -> "المحادثة"
     HermesRoute.PREVIEW -> "المعاينة"
+    HermesRoute.BROWSER -> "المتصفح"
     HermesRoute.TASKS -> "المهام"
     HermesRoute.SKILLS -> "المهارات"
     HermesRoute.MORE -> "حالة النظام"
@@ -133,55 +137,56 @@ fun HermesApp() {
     // مسار التحقق التجريبي: extras من الـIntent (بدون مفتاح API).
     LaunchedEffect(Unit) {
         val intent = activity?.intent
-        if (intent?.getBooleanExtra("hermes_seed_thinking", false) == true ||
+        val seedsAllowed = BuildConfig.DEBUG
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_thinking", false) == true ||
             intent?.getBooleanExtra("seedDebugThinking", false) == true
-        ) {
+        ) ) {
             state.seedDebugThinking()
             state.seedDebugReasoning("medium")
         }
-        if (intent?.getBooleanExtra("hermes_seed_discovery", false) == true) {
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_discovery", false) == true) ) {
             state.seedDebugDiscovery()
         }
-        if (intent?.getBooleanExtra("seedDebugModels", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("seedDebugModels", false) == true ||
             intent?.getBooleanExtra("hermes_seed_models", false) == true
-        ) {
+        ) ) {
             state.seedDebugModels()
         }
-        if (intent?.getBooleanExtra("hermes_seed_streaming", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_streaming", false) == true ||
             intent?.getBooleanExtra("seedDebugStreaming", false) == true
-        ) {
+        ) ) {
             state.seedDebugStreaming()
             state.seedDebugReasoning("medium")
         }
-        if (intent?.getBooleanExtra("hermes_seed_tools", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_tools", false) == true ||
             intent?.getBooleanExtra("seedDebugTools", false) == true
-        ) {
+        ) ) {
             state.seedDebugTools()
         }
-        if (intent?.getBooleanExtra("hermes_seed_memory_saved", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_memory_saved", false) == true ||
             intent?.getBooleanExtra("seedDebugMemorySaved", false) == true
-        ) {
+        ) ) {
             state.seedDebugMemorySaved()
         }
-        if (intent?.getBooleanExtra("seedDebugAttachments", false) == true) {
+        if (seedsAllowed && (intent?.getBooleanExtra("seedDebugAttachments", false) == true) ) {
             state.seedDebugAttachments()
         }
-        if (intent?.getBooleanExtra("seedDebugLinks", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("seedDebugLinks", false) == true ||
             intent?.getBooleanExtra("hermes_seed_links", false) == true
-        ) {
+        ) ) {
             state.seedDebugLinks()
         }
         intent?.data?.takeIf { it.scheme == "hermes" && it.host == "oauth" }
             ?.let { state.handleOAuthRedirect(it) }
-        if (intent?.getBooleanExtra("seedDebugLongConversation", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("seedDebugLongConversation", false) == true ||
             intent?.getBooleanExtra("hermes_seed_long_conversation", false) == true
-        ) {
+        ) ) {
             state.seedDebugLongConversation()
             state.seedDebugReasoning("medium")
         }
-        if (intent?.getBooleanExtra("hermes_seed_session_restore", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_session_restore", false) == true ||
             intent?.getBooleanExtra("seedDebugSessionArchiveRestore", false) == true
-        ) {
+        ) ) {
             state.seedDebugSessionArchiveRestore()
         }
     }
@@ -440,8 +445,8 @@ fun HermesApp() {
                                                     push(HermesRoute.PROVIDERS)
                                                 }
                                             )
-                                            HermesRoute.PREVIEW ->
-                                                PreviewScreen(state, ::goBack, ::askAndGo)
+                                            HermesRoute.PREVIEW, HermesRoute.BROWSER ->
+                                                BrowserScreen(state, ::goBack)
                                             HermesRoute.TASKS ->
                                                 TasksScreen(state, ::askAndGo)
                                             HermesRoute.SKILLS ->

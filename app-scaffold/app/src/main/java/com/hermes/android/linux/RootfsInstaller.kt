@@ -63,12 +63,17 @@ class RootfsInstaller(private val context: Context) {
             }
 
             if (!isRootfsExtracted) {
+                val free = context.filesDir.usableSpace
+                check(free > 6L * 1024 * 1024 * 1024) {
+                    "مساحة غير كافية: يلزم نحو 6GB حرة، المتاح ${free / (1024 * 1024)}MB"
+                }
                 val tarball = File(context.cacheDir, "ubuntu-base-${spec.arch}.tar.gz")
                 download(tarball, spec) { pct -> onProgress(Progress.Downloading(pct)) }
                 onProgress(Progress.Log("التحقق من بصمة SHA-256…"))
                 val actual = sha256(tarball)
-                check(actual == spec.sha256) {
-                    "بصمة rootfs غير مطابقة (متوقع ${spec.sha256}، فعلي $actual)"
+                if (actual != spec.sha256) {
+                    tarball.delete() // لا تحتفظ بملف فاسد يعيد الفشل للأبد
+                    error("بصمة rootfs غير مطابقة؛ حُذف الملف الفاسد، أعد المحاولة")
                 }
                 onProgress(Progress.Extracting)
                 var count = 0
@@ -119,6 +124,7 @@ class RootfsInstaller(private val context: Context) {
         when (conn.responseCode) {
             HttpURLConnection.HTTP_OK -> existing = 0L // الخادم تجاهل Range
             HttpURLConnection.HTTP_PARTIAL -> Unit
+            416 -> { dest.delete(); error("ملف تنزيل قديم غير صالح حُذف؛ أعد المحاولة") }
             else -> error("تنزيل rootfs فشل: HTTP ${conn.responseCode}")
         }
         val total = existing + conn.contentLengthLong.coerceAtLeast(0)

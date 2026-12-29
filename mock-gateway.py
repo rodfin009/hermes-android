@@ -66,7 +66,27 @@ class H(BaseHTTPRequestHandler):
         print("PROMPT",last[:160],flush=True)
         self.send_response(200); self.send_header("Content-Type","text/event-stream"); self.send_header("Cache-Control","no-cache"); self.end_headers()
         try:
-            if "NEMOTRONCHAT" in last:
+            if "INTERLEAVE" in last:
+                self.chunk({"reasoning_content":"FIRST_THINK أخطط للخطوة الأولى. "},delay=0.05)
+                self.stream_text("FIRST_SPEAK هذا كلام أول. ",size=8,delay=0.02)
+                self.chunk({"reasoning_content":"SECOND_THINK أعيد التفكير بعد الكلام. "},delay=0.05)
+                self.stream_text("SECOND_SPEAK هذا كلام ثانٍ. ",size=8,delay=0.02)
+                self.chunk({"tool_calls":[{"index":0,"id":"call-x","function":{"name":"read_file","arguments":"{\"path\":\"README.md\"}"}}]},delay=0.05)
+                time.sleep(0.5)
+                self.send_sse({"type":"tool_result","tool":"read_file","id":"call-x","detail":"ok"})
+                self.chunk({"reasoning_content":"THIRD_THINK أتحقق من النتيجة. "},delay=0.05)
+                self.stream_text("FINAL_SPEAK انتهى. INTERLEAVE_DONE",size=8,delay=0.02)
+            elif "THINKLONG" in last:
+                for i in range(60):
+                    self.chunk({"reasoning_content":f"أفكر في الخطوة {i}. "},delay=0.25)
+                self.stream_text("THINKLONG_DONE",delay=0.02)
+            elif "CREATEPROJECT" in last:
+                self.chunk({"reasoning_content":"أنشئ مجلد المشروع وملف الصفحة. "},delay=0.05)
+                self.chunk({"tool_calls":[{"index":0,"id":"call-p","function":{"name":"write_file","arguments":"{\"path\":\"~/workspace/demo-app/index.html\"}"}}]},delay=0.05)
+                time.sleep(0.5)
+                self.send_sse({"type":"tool_result","tool":"write_file","id":"call-p","detail":"created index.html"})
+                self.stream_text("أنشأت المشروع في ~/workspace/demo-app وشغّلته على http://localhost:3000 للمعاينة. PROJECT_DONE",size=10,delay=0.015)
+            elif "NEMOTRONCHAT" in last:
                 # قياس حقيقي 2026-12-29: reasoning_content إنجليزي 144 قطعة/577 حرفاً
                 # في ~1.7ث، ثم content عربي 64 قطعة. نعيد نفس المعدل والحجم.
                 reasoning = ("The user asks in Arabic why the chat interface sometimes "

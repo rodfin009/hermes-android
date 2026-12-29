@@ -25,6 +25,11 @@ object Prefs {
     fun setTaskNotifications(context: Context, v: Boolean) =
         prefs(context).edit().putBoolean("taskNotifications", v).apply()
 
+    fun workspacePath(context: Context): String =
+        prefs(context).getString("workspacePath", "~/workspace") ?: "~/workspace"
+    fun setWorkspacePath(context: Context, v: String) =
+        prefs(context).edit().putString("workspacePath", v).apply()
+
     fun provider(context: Context): String =
         prefs(context).getString("provider", "OpenRouter") ?: "OpenRouter"
     fun setProvider(context: Context, v: String) =
