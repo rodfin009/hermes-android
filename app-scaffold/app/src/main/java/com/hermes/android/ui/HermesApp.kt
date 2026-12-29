@@ -349,7 +349,9 @@ fun HermesApp() {
 
     val sessionSize = state.messages.size
     val sessionLastDone = state.messages.lastOrNull()?.done
-    LaunchedEffect(sessionSize, sessionLastDone, state.debugSeeded) {
+    // أرشف دورياً أثناء البث أيضاً حتى لا يضيع الرد الجزئي إن أُغلق التطبيق.
+    val sessionTextBucket = (state.messages.lastOrNull()?.text?.length ?: 0) / 500
+    LaunchedEffect(sessionSize, sessionLastDone, sessionTextBucket, state.debugSeeded) {
         if (sessionSize > 0 && !state.debugSeeded) {
             val snapshot = state.messages.toList()
             withContext(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot) }
