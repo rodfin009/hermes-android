@@ -275,7 +275,7 @@ if [ "$PART" = "3" ]; then
   tap "النموذج الحالي" desc || true; sleep 2; shot 48-live-model-sheet
   back
   grep -q "FAST_DONE" shots/32-live-fast-done.xml || fail "fast reply not rendered"
-  grep -q "بانتظار أول رد" shots/37-live-slow-first-token.xml || fail "slow first-token waiting state absent"
+  grep -q "بانتظار الرد" shots/37-live-slow-first-token.xml || fail "slow first-token waiting state absent"
   grep -q "إعادة" shots/39-live-empty-error.xml || fail "empty reply retry absent"
   grep -q "انقطع الرد قبل اكتماله" shots/40-live-error-mid.xml || fail "mid-stream error not marked incomplete"
   grep -q "توقف الرد عند حد الرموز" shots/41-live-length-cut.xml || fail "length cut not marked incomplete"
