@@ -50,7 +50,7 @@ equal = 0
 for path in sorted(glob.glob(sys.argv[1])):
     x = html.unescape(open(path, encoding='utf-8', errors='ignore').read())
     joined = '\n'.join(re.findall(r'text="([^"]+)"', x))
-    m = re.search(r'Visitor v(\d+)', joined)
+    m = re.search(r'(?:Visitor|الزوار) v(\d+)', joined)
     if m: best['version'] = max(best['version'], int(m.group(1)))
     for m in re.finditer(r'Status:\s*lanes\s+(\d+)/(\d+)\s+busy\s+(\d+)\s+'
                          r'unique proxies\s+(\d+)\s+ready\s+(\d+)', joined):
@@ -60,6 +60,34 @@ for path in sorted(glob.glob(sys.argv[1])):
                     ready=max(best['ready'], ready))
     for m in re.finditer(r'المسارات النشطة:\s*(\d+)\s*\|\s*بروكسيات مختلفة الآن:\s*(\d+)', joined):
         if int(m.group(1)) > 0 and m.group(1) == m.group(2): equal = 1
+    texts = re.findall(r'text="([^"]+)"', x)
+    def after(label):
+        for i,t in enumerate(texts):
+            if t == label and i+1 < len(texts): return texts[i+1]
+        return None
+    def numof(v):
+        if not v: return None
+        mm = re.search(r'([\d,]+)', v)
+        return int(mm.group(1).replace(',','')) if mm else None
+    kv = after('مسارات نشطة / مطلوبة')
+    if kv:
+        mm = re.search(r'(\d+)\s*/\s*(\d+)', kv)
+        if mm:
+            lanes, want = int(mm.group(1)), int(mm.group(2))
+            best.update(lanes=max(best['lanes'],lanes), want=max(best['want'],want),
+                        busy=max(best['busy'],lanes))
+    dv = after('بروكسيات مختلفة الآن')
+    if dv:
+        dn = numof(dv)
+        if dn is not None:
+            best['unique'] = max(best['unique'], dn)
+            if '✓' in dv and dn > 0: equal = 1
+    for key,label in [('usableReady','جاهز للاستعمال الآن'),('sent','أُرسلت'),
+                      ('loaded','حُمّلت بنجاح'),('usedAlive','بروكسيات زارت فعلاً')]:
+        n = numof(after(label))
+        if n is not None:
+            best[key] = max(best[key], n)
+            if key in last: last[key] = n
     for key, pat in [('usableReady', r'قابل للاستعمال\s+(\d+)'),
                      ('sent', r'Sent \(تراكمي\):\s*(\d+)'),
                      ('loaded', r'Loaded \(JS done, تراكمي\):\s*(\d+)'),
@@ -79,10 +107,10 @@ for path in sorted(glob.glob(sys.argv[1])):
     ms = re.findall(r'دول الزيارات \(مرسل/محمّل\):([^\n]*)', joined)
     if ms:
         last['ctryLine'] = 1
-        pairs = re.findall(r'([A-Z?]{2})\s+(\d+)/(\d+)', ms[-1])
+        pairs = re.findall(r'([A-Z]{2}|غير معروفة|\?\?)\s+(\d+)/(\d+)', ms[-1])
         last['ctrySent'] = sum(int(a) for _, a, _ in pairs)
         last['ctryLoaded'] = sum(int(b) for _, _, b in pairs)
-        last['ctryReal'] = sum(1 for cc, _, _ in pairs if cc != '??')
+        last['ctryReal'] = sum(1 for cc, _, _ in pairs if cc not in ('??','غير معروفة'))
     if 'دول الكتلة الحالية:' in joined: last['blkCtryLine'] = 1
 print(json.dumps({'best': best, 'last': last, 'lanesEqualDistinct': equal}))
 PY
@@ -98,8 +126,8 @@ print_ui() {
   python3 - "$1" <<'PY'
 import html, re, sys
 x = html.unescape(open(sys.argv[1], encoding='utf-8', errors='ignore').read())
-keys = ('Visitor v', 'Status:', 'المسارات النشطة', 'تشخيص', 'جاهز',
-        'استُخدم', 'Sent', 'Loaded', 'دول الزيارات', 'دول الكتلة')
+keys = ('Visitor v', 'الزوار v', 'يعمل', 'متوقف', 'مسارات', 'بروكسيات مختلفة',
+        'جاهز', 'أُرسلت', 'حُمّلت', 'دول الزيارات', 'دول الكتلة', 'الكتلة الحالية')
 for t in re.findall(r'text="([^"]+)"', x):
     if any(k in t for k in keys): print(t)
 PY
@@ -113,7 +141,7 @@ tap_start() { # safe even if service auto-restarted (plain startService)
     # Dismiss system dialogs that can cover the app on a cold emulator
     # (launcher ANR "Wait", permission "Allow") and retry.
     for dlg in Wait Allow "Close app"; do
-      if grep -q "text=\"$dlg\"" /tmp/ui-start.xml && ! grep -q 'text="Start"' /tmp/ui-start.xml; then
+      if grep -q "text=\"$dlg\"" /tmp/ui-start.xml && ! grep -qE 'text="(Start|▶ تشغيل)"' /tmp/ui-start.xml; then
         DLG="$dlg" python3 - <<'PYEOF' || true
 import os, re, subprocess
 x = open('/tmp/ui-start.xml', encoding='utf-8', errors='ignore').read()
@@ -130,11 +158,11 @@ PYEOF
       fi
     done
     dump_ui /tmp/ui-start.xml
-    if grep -q 'text="Start"' /tmp/ui-start.xml; then
+    if grep -qE 'text="(Start|▶ تشغيل)"' /tmp/ui-start.xml; then
       python3 - <<'PY' || exit 1
 import re, subprocess, sys
 x = open('/tmp/ui-start.xml', encoding='utf-8', errors='ignore').read()
-m = re.search(r'text="Start"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+m = re.search(r'text="(?:Start|▶ تشغيل)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
 print('START_BOUNDS', m.groups() if m else None)
 if not m: sys.exit(1)
 a, b, c, d = map(int, m.groups())
