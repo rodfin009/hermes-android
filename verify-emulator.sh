@@ -1,49 +1,36 @@
 #!/bin/bash
-set +e
-adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
-adb shell am start -n com.hermes.android/.MainActivity
-sleep 15
-adb shell pidof com.hermes.android || { echo "APP DIED ON STARTUP"; adb logcat -d | tail -200; exit 1; }
-INSTALLED=0
-for i in $(seq 1 25); do
-  echo "=== minute $i / 25 ==="
-  adb shell run-as com.hermes.android ls files/ 2>&1 | head -20
-  if adb shell run-as com.hermes.android ls files/ubuntu-rootfs/.hermes-installed >/dev/null 2>&1; then
-    echo "INSTALL COMPLETE (.hermes-installed found)"
-    INSTALLED=1
-    break
-  fi
-  adb shell run-as com.hermes.android du -sh files/ubuntu-rootfs 2>/dev/null || true
-  adb logcat -d 2>/dev/null | grep -iE 'hermes|proot|ubuntu|install' | tail -5 || true
-  if ! adb shell pidof com.hermes.android >/dev/null 2>&1; then
-    echo "APP PROCESS DIED DURING INSTALL"
-    adb logcat -d | tail -300
-    break
-  fi
-  sleep 60
+set -x
+base64 -d visitor-apk.b64 > /tmp/visitor.apk
+adb install -r /tmp/visitor.apk || exit 1
+adb shell pm grant com.muse.visitor android.permission.POST_NOTIFICATIONS || true
+adb logcat -c
+adb shell am start -n com.muse.visitor/.Main
+sleep 5
+adb shell uiautomator dump /sdcard/ui.xml
+adb pull /sdcard/ui.xml /tmp/ui0.xml
+python3 - <<'PY'
+import re,subprocess
+x=open('/tmp/ui0.xml',encoding='utf-8',errors='ignore').read()
+m=re.search(r'text="Start"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
+print('START_BOUNDS',m.groups() if m else None)
+if m:
+ a,b,c,d=map(int,m.groups()); subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)])
+PY
+for i in 1 2 3 4 5 6; do
+  sleep 30
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml /tmp/ui$i.xml >/dev/null 2>&1
+  echo "=== t=$((i*30))s ==="
+  python3 -c "
+import re,sys
+x=open('/tmp/ui$i.xml',encoding='utf-8',errors='ignore').read()
+for t in re.findall(r'text=\"([^\"]+)\"',x):
+ if any(k in t for k in ['Status:','lanes','مراحل','طابور','جاهز','Sent','Loaded','تشخيص','استُخدم','الحية']): print(t)
+"
+  adb shell pidof com.muse.visitor || echo MAIN_PROCESS_DEAD
 done
 adb exec-out screencap -p > emulator-screenshot.png || true
 adb logcat -d > emulator-logcat.txt || true
-if [ "$INSTALLED" != "1" ]; then
-  echo "INSTALL DID NOT COMPLETE IN 25 MINUTES"
-  tail -300 emulator-logcat.txt
-  exit 1
-fi
-echo "=== verify ~/.hermes ==="
-adb shell run-as com.hermes.android ls files/ubuntu-rootfs/root/.hermes || exit 1
-echo "=== verify API health on 8642 ==="
-adb forward tcp:8642 tcp:8642
-OK=0
-for i in $(seq 1 12); do
-  if curl -sf http://127.0.0.1:8642/health; then echo; OK=1; break; fi
-  echo "health not ready yet ($i/12), waiting 10s..."
-  sleep 10
-done
-adb exec-out screencap -p > emulator-screenshot.png || true
-adb logcat -d > emulator-logcat.txt || true
-if [ "$OK" != "1" ]; then
-  echo "HEALTH CHECK FAILED"
-  tail -300 emulator-logcat.txt
-  exit 1
-fi
-echo "FULL VERIFICATION PASSED: Ubuntu + Hermes installed, API healthy"
+grep -iE "FATAL|AndroidRuntime|com.muse.visitor" emulator-logcat.txt | tail -50 || true
+cp /tmp/ui*.xml emulator-screenshot.png emulator-logcat.txt . 2>/dev/null || true
+mkdir -p shots; cp /tmp/ui*.xml shots/ 2>/dev/null || true
