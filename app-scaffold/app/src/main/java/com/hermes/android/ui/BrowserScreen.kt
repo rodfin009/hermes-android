@@ -201,11 +201,26 @@ object HermesBrowser {
         lastActionAr = if (v) "أنت تتحكم بالمتصفح الآن" else "النموذج يتحكم بالمتصفح"
     }
 
+    /** إذن مثبّت على الأصل الكامل (scheme://host:port) لا المضيف وحده. */
+    fun originOf(url: String): String = runCatching {
+        val u = URI(url)
+        val port = if (u.port > 0) u.port else if (u.scheme == "https") 443 else 80
+        "${u.scheme}://${u.host}:$port"
+    }.getOrDefault(url)
+
     fun permissionFor(host: String): String =
-        prefs().getString("perm_$host", "ask") ?: "ask"
+        prefs().getString("perm_$host", null)
+            ?: prefs().getString("perm_https://$host:443", "ask") ?: "ask"
+
+    fun permissionForUrl(url: String): String =
+        prefs().getString("perm_${originOf(url)}", "ask") ?: "ask"
 
     fun setPermission(host: String, value: String) {
-        prefs().edit().putString("perm_$host", value).apply()
+        prefs().edit()
+            .putString("perm_$host", value)
+            .putString("perm_https://$host:443", value)
+            .putString("perm_http://$host:80", value)
+            .apply()
         if (pendingPermissionHost == host) pendingPermissionHost = null
     }
 
@@ -359,8 +374,12 @@ object HermesBrowser {
                         return out.put("error", "scheme_forbidden")
                             .put("hint", "only http/https URLs may be opened by the model")
                     }
-                    val profile = cmd.optString("profile", "default")
-                        .replace(Regex("[^A-Za-z0-9_-]"), "-")
+                    val rawProfile = cmd.optString("profile", "default")
+                    if (rawProfile.isBlank() || rawProfile.contains("..")) {
+                        return out.put("error", "profile_required")
+                            .put("hint", "pass profile explicitly (default or account label)")
+                    }
+                    val profile = rawProfile.replace(Regex("[^A-Za-z0-9_-]"), "-")
                     val host = hostOf(url)
                     val perm = if (profile == "preview" &&
                         (host == "localhost" || host == "127.0.0.1") &&

@@ -412,6 +412,7 @@ private fun LinkDetailScreen(
     val activeAccount = state.activeVaultAccount(spec)
     val accounts = vaultAccounts.map { it.label }
         .ifEmpty { state.linkAccounts[spec.id].orEmpty() }
+        .ifEmpty { listOfNotNull(link.account?.takeIf { it.isNotBlank() }) }
     val perms = state.linkPermissions[spec.id] ?: LinkPermissions()
 
     Column(
