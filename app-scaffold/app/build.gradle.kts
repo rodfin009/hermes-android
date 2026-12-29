@@ -49,7 +49,7 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     lint {
         // Detector crashes with IncompatibleClassChangeError on current Kotlin/lifecycle combo.
-        disable += "NullSafeMutableLiveData"
+        disable += setOf("NullSafeMutableLiveData", "ExpiredTargetSdkVersion") // targetSdk 28 intentional for PRoot exec, direct distribution not Play
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"; jniLibs { useLegacyPackaging = true } }
 }
