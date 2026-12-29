@@ -146,6 +146,7 @@ object ChatSessions {
                     .put("t", m.text.take(MAX_TEXT))
                     .put("at", m.at)
                     .put("err", m.isError)
+                    .put("done", m.done)
                     .put("stop", m.stopped)
                     .put("inc", m.incompleteReason)
                     .put("disp", m.displayText)
@@ -213,8 +214,11 @@ object ChatSessions {
                     text = o.getString("t"),
                     done = true,
                     isError = o.optBoolean("err", false),
-                    stopped = o.optBoolean("stop", false),
-                    incompleteReason = o.optString("inc", ""),
+                    stopped = o.optBoolean("stop", false) || !o.optBoolean("done", true),
+                    incompleteReason = o.optString("inc", "").ifBlank {
+                        if (!o.optBoolean("done", true) && !o.getBoolean("u"))
+                            "انقطع الرد بإغلاق التطبيق" else ""
+                    },
                     displayText = o.optString("disp", ""),
                     attachmentCount = o.optInt("atts", 0),
                     at = o.optLong("at", base),

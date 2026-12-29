@@ -10,7 +10,7 @@ sed -n '/cat > \/tmp\/tap.py/,/^PY$/p' capture-screenshots.sh > /tmp/make-tap.sh
 bash /tmp/make-tap.sh
 tap(){ python3 /tmp/tap.py "$1" "${2:-exact}"; }
 dump_ui(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "shots/$1.xml" 2>/dev/null; }
-shot(){ adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; dump_ui "$1"; echo "SHOT $1 $(stat -c%s shots/$1.png 2>/dev/null)"; [ -s "shots/$1.png" ] || fail "empty $1"; }
+shot(){ sleep 2; adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; dump_ui "$1"; echo "SHOT $1 $(stat -c%s shots/$1.png 2>/dev/null)"; [ -s "shots/$1.png" ] || fail "empty $1"; }
 back(){ adb shell input keyevent 4; sleep 2; }
 launch(){ adb shell am start -n $PKG/.MainActivity "$@" >/dev/null; sleep 8; }
 drawer_to(){ tap "القائمة الجانبية" desc || true; sleep 2; if ! tap "$1" exact; then adb shell input swipe 700 1800 700 700 400; sleep 1; tap "$1" exact || tap "$1" contains; fi; sleep 3; }
@@ -82,10 +82,11 @@ drawer_to "المزوّدون والنماذج"; shot j5-providers
 tap "محادثة جديدة" desc || drawer_to "المحادثة"; sleep 2
 tap "خيارات المحادثة" desc || true; sleep 2; shot j5-plus-sheet
 tap "كاميرا" exact || true; sleep 4; shot j5-camera-deny-or-app
-back; back
+tap "Don’t allow" exact || tap "Don't allow" exact || true; sleep 3; shot j5-camera-denied
+adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
 
 # J6 browser: 20 tabs via UI new-tab, download/upload/captcha pages via data? use example + local mock pages not available; open example, tabs
-drawer_to "المتصفح"; sleep 2
+adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5; drawer_to "المتصفح"; sleep 2
 for i in $(seq 1 19); do tap "تبويب جديد" desc >/dev/null 2>&1; sleep 1; done
 shot j6-browser-20tabs
 tap "العنوان" contains || true; sleep 1
