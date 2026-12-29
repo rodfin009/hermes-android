@@ -1,12 +1,13 @@
-# J0–J10 status (2026-12-29, internal 1.0.130 run 52574321294 parts1/2/3/4 ALL SUCCESS)
-- J0 fresh/wizard/offline/deny: PASS emulator (explicit install, no auto-install); low-storage guard code+df recorded, not filled-disk literal
-- J1 live chat: PASS emulator; J2 interleave PASS
-- J3 cancel: thinking/speaking/queued/tool PASS; attachment-copy/gateway-wait PARTIAL
-- J4 project/git/preview/workspace: PASS emulator mock-labelled; real model-created commit on device unverified
-- J5 screens: tasks/skills/settings/terminal/providers/plus/camera-permission PASS shots; cron TZ/skills-disable effect PARTIAL
-- J6 browser: persistence/takeover/preview PASS earlier; many tabs/example PASS; upload/download/CAPTCHA PARTIAL
-- J7 process death: partial restored; incomplete marking code-fixed, force-stop restore rerun pending; reboot PARTIAL
-- J8 failure: 401/429 PASS; offline wizard PASS; storage-full PARTIAL
-- J9 performance: boot ABAB + streaming framestats emulator; device absent
-- J10 release: workflow/hash/package recorded; release-signed install-over dry PARTIAL
-Gate NOT met. Signing reviewers owner action. Real-device unverified.
+# J0–J10 status (2026-12-30, internal 1.0.134 run 52632169172 parts1/2/3/4 ALL SUCCESS head 98c446a)
+- J0 fresh/wizard/offline/deny: PASS emulator; filled-disk literal PASS (مساحة غير كافية + cleanup)
+- J1 live chat PASS; J2 interleave chronological PASS
+- J3 cancel thinking/speaking/queued/tool/gateway-wait PASS; attachment-copy cancel PASS seeded-labelled (preview restored, send back)
+- J4 project/git/preview/workspace PASS emulator mock-labelled; real model commit/device unverified
+- J5 tasks cron TZ label PASS, skills disable/reenable file evidence PASS, settings/terminal/providers 41+Custom/plus/camera-deny PASS
+- J6 browser persistence/takeover/preview/example/20tabs/download/upload-chosen PASS; CAPTCHA page visible, model solving NOT proven; real login sites/device unverified
+- J7 force-stop restore incomplete PASS; reboot PARTIAL
+- J8 401/429/offline/storage-full PASS
+- J9 boot ABAB + streaming framestats emulator only; device absent
+- J10 release-signed install-over PASS non-debuggable data preserved; signing CI reviewers owner action
+- Copy consistency PASS screenshots+CI guard (glossary applied)
+- Gate NOT met: strict re-evaluation/Wabi batch, signing reviewers, real-device. Published v1.0.89.
