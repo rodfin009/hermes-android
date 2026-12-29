@@ -2523,7 +2523,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         print(json.dumps({'ok': True}))
     """.trimIndent()
 
-    // قراءة config.yaml عبر Python مرة واحدة مشتركة بين البوابات وMCP
+    // قراءة config.yaml عبر Python مرة واحدة مشتركة بين Gateway وMCP
     // (كانت قراءتين متطابقتين) مع ذاكرة 30 ثانية للتحميلات المتقاربة.
     private var configAllCache: Pair<String, Result<String>>? = null
     private fun readConfigAllCached(): Result<String> = synchronized(this) {

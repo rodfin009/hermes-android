@@ -8,7 +8,7 @@ import org.json.JSONObject
 /**
  * قراءة/كتابة بيانات Hermes الحقيقية من rootfs مباشرة:
  * الذاكرة (~/.hermes/memories)، المهارات (~/.hermes/skills)،
- * مهام Cron (~/.hermes/cron/jobs.json إن وجد)، وبوابات المراسلة
+ * مهام Cron (~/.hermes/cron/jobs.json إن وجد)، ومنصات Gateway
  * من مفاتيح ~/.hermes/.env وconfig.yaml.
  */
 class HermesData(private val context: Context) {
@@ -167,7 +167,7 @@ class HermesData(private val context: Context) {
         return k to v
     }
 
-    // ---- بوابات المراسلة ----
+    // ---- منصات Gateway ----
     /** منصة مفعّلة إن وجد مفتاحها في .env أو ذكرها في config.yaml. */
     fun gatewayConfigured(platform: String): Boolean {
         val envKeys = mapOf(

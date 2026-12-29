@@ -265,7 +265,7 @@ class HermesApiClient(private val context: Context) {
     private class ChunkParser {
         private val toolNames = mutableMapOf<String, String>()
         private val startedTools = mutableSetOf<String>()
-        // بعض النماذج/البوابات تضع التفكير داخل content بوسم <think> بدل
+        // بعض النماذج/Gateway تضع التفكير داخل content بوسم <think> بدل
         // reasoning_content. نفصله فقط إن بدأ الرد به، حتى لا نمس كوداً
         // يذكره لاحقاً داخل الرد نفسه.
         private var thinkState = 0 // 0 لم يُحسم، 1 داخل التفكير، 2 رد عادي
