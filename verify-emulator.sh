@@ -118,12 +118,11 @@ print_ui /tmp/ui-v23-final.xml
 
 adb exec-out screencap -p > emulator-screenshot.png 2>/dev/null || true
 adb logcat -d > emulator-logcat.txt 2>/dev/null || true
-echo "=== logcat fatal/runtime tail ==="
-grep -iE "FATAL EXCEPTION|AndroidRuntime" emulator-logcat.txt | tail -50 || true
-if grep -q "FATAL EXCEPTION" emulator-logcat.txt; then
-  fail "FATAL EXCEPTION found in logcat"
-fi
-adb shell pidof "$PKG" >/dev/null 2>&1 || fail "main process dead after v23 phase"
+echo "=== logcat fatal/start-failure tail ==="
+grep -E "FATAL EXCEPTION|Process: com.muse.visitor|Force stopping com.muse.visitor|stop com.muse.visitor due to start failure|ANR in com.muse.visitor" emulator-logcat.txt | tail -50 || true
+PROCESS_ALIVE=0
+adb shell pidof "$PKG" >/dev/null 2>&1 && PROCESS_ALIVE=1
+echo "PROCESS_ALIVE_AFTER_V23=$PROCESS_ALIVE"
 
 python3 - <<'PY'
 import glob, re, sys
@@ -170,3 +169,11 @@ if not all(checks.values()):
     sys.exit(1)
 print('VERIFY_PASS: v23 loaded-history lanes/busy/usableReady/forceEnqueued evidence present')
 PY
+[ "$PROCESS_ALIVE" = 1 ] || fail "main process dead after v23 phase"
+if grep -q "FATAL EXCEPTION" emulator-logcat.txt; then
+  fail "FATAL EXCEPTION found in logcat"
+fi
+if grep -q "stop com.muse.visitor due to start failure" emulator-logcat.txt; then
+  fail "Android start-failure force-stop found in logcat"
+fi
+echo "VERIFY_PASS_PROCESS_ALIVE"
