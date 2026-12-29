@@ -67,7 +67,7 @@ grep -q "429" shots/j8-http429.xml || fail "J8 429 not surfaced"
 
 # J7 process death mid-stream: start long, kill process, relaunch, session visible/stopped honest
 send_prompt STOPSTREAM; sleep 4; shot j7-mid-stream
-adb shell am kill $PKG; sleep 2; adb shell pidof $PKG || echo "process dead confirmed"
+adb shell am force-stop $PKG; sleep 2; adb shell pidof $PKG || echo "process dead confirmed"
 launch; adb shell input keyevent 111; sleep 1; shot j7-after-process-death
 
 # J5 screens literal: tasks, skills, terminal, settings, providers(41 guard via model sheet), camera deny path
