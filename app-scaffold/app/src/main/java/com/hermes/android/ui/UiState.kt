@@ -55,6 +55,7 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -1747,7 +1748,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 val imageUris = mutableListOf<String>()
                 val failedAtts = mutableListOf<PendingAttachment>()
                 snapshot.forEach { att ->
-                    kotlinx.coroutines.ensureActive()
+                    ensureActive()
                     val dest = copyAttachmentToWorkspace(att)
                     if (dest != null) {
                         paths += "~/workspace/uploads/${dest.name}"
