@@ -598,14 +598,19 @@ object HermesBrowser {
 }
 
 @Composable
-fun BrowserScreen(state: HermesUiState, onBack: () -> Unit) {
+fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = false) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         HermesBrowser.init(context)
-        state.previewCard?.let { card ->
-            if (HermesBrowser.tabs.none { it.url == card.url }) {
-                HermesBrowser.openTab(card.url, "preview")
-            }
+        val card = state.previewCard
+        if (preview) {
+            // المعاينة تبويب localhost في نفس المتصفح، لا صفحة فارغة.
+            val url = card?.url ?: "http://localhost:3000"
+            val existing = HermesBrowser.tabs.firstOrNull { it.url == url }
+            if (existing != null) HermesBrowser.activate(existing.id)
+            else HermesBrowser.openTab(url, "preview")
+        } else if (card != null && HermesBrowser.tabs.none { it.url == card.url }) {
+            HermesBrowser.openTab(card.url, "preview", activate = false)
         }
     }
     val fileLauncher = rememberLauncherForActivityResult(

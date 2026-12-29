@@ -202,7 +202,7 @@ if [ "$PART" = "3" ]; then
     adb shell input keyevent 111; sleep 1
     adb shell input tap 101 2258; sleep 1
     dump_ui send-check
-    if grep -qF "$plain" shots/send-check.xml; then
+    if grep -qF "text=\"$plain\" resource-id=\"\" class=\"android.widget.EditText\"" shots/send-check.xml; then
       echo "SEND RETRY coordinate: $plain"
       adb shell input tap 101 2258; sleep 1
     fi

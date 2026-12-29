@@ -459,7 +459,9 @@ fun HermesApp() {
                                                     push(HermesRoute.PROVIDERS)
                                                 }
                                             )
-                                            HermesRoute.PREVIEW, HermesRoute.BROWSER ->
+                                            HermesRoute.PREVIEW ->
+                                                BrowserScreen(state, ::goBack, preview = true)
+                                            HermesRoute.BROWSER ->
                                                 BrowserScreen(state, ::goBack)
                                             HermesRoute.TASKS ->
                                                 TasksScreen(state, ::askAndGo)
