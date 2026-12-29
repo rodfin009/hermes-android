@@ -67,7 +67,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Type","text/event-stream"); self.send_header("Cache-Control","no-cache"); self.end_headers()
         try:
             if "SLOWTOKEN" in last:
-                time.sleep(9)
+                time.sleep(25)
                 self.stream_text("وصل أول رمز بعد انتظار طويل. SLOW_DONE",delay=0.03)
             elif "EMPTYRESP" in last:
                 pass
@@ -80,7 +80,7 @@ class H(BaseHTTPRequestHandler):
                 self.chunk({},finish="length"); self.wfile.write(b"data: [DONE]\n\n"); return
             elif "STOPSTREAM" in last:
                 for i in range(1,121):
-                    self.chunk({"content":f"جزء {i} من رد طويل قابل للإيقاف. "},delay=0.12)
+                    self.chunk({"content":f"جزء {i} من رد طويل قابل للإيقاف. "},delay=0.35)
             elif "LONGSCROLL" in last:
                 self.stream_text(LONG,size=24,delay=0.035)
             elif "TOOLFAIL" in last:
