@@ -79,7 +79,12 @@ data class ChatMessage(
     val isError: Boolean = false,
     val stopped: Boolean = false,
     val at: Long = System.currentTimeMillis(),
-    val imageDataUris: List<String> = emptyList()
+    val imageDataUris: List<String> = emptyList(),
+    /** سبب عدم اكتمال الرد (انقطاع/حد رموز)؛ النص الجزئي يبقى ظاهراً ولا يبدو مكتملاً. */
+    val incompleteReason: String = "",
+    /** ما يراه المستخدم في فقاعته؛ يختلف عن نص الطلب عند وجود مرفقات ومسارات داخلية. */
+    val displayText: String = "",
+    val attachmentCount: Int = 0
 )
 
 data class CronTask(
@@ -469,13 +474,44 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     @Volatile private var emergencyHalted = false
 
-    fun stopChat() { chatJob?.cancel(); chatBusy = false }
+    private var queuedPrompt: String? = null
+    private var queuedAttachments: List<PendingAttachment> = emptyList()
+
+    fun stopChat() {
+        if (!chatBusy) return
+        // أنهِ الرد الظاهر فوراً قبل إلغاء المهمة: إرسال رسالة جديدة مباشرة
+        // بعد الإيقاف كان قد يترك الرد القديم «قيد البث» إلى الأبد لأن
+        // finally القديم يتجاهل نفسه عند تغيّر الجيل.
+        chatGeneration++
+        val i = messages.indexOfLast { !it.fromUser && !it.done }
+        if (i >= 0) {
+            val m = messages[i]
+            messages[i] = m.copy(
+                text = m.text.ifBlank { "أُوقف الرد." },
+                steps = m.steps.map { if (it.running) it.copy(running = false) else it },
+                done = true, stopped = true
+            )
+        }
+        chatJob?.cancel(); chatJob = null; chatBusy = false
+        drainQueuedPrompt()
+    }
+
+    private fun drainQueuedPrompt() {
+        val q = queuedPrompt ?: return
+        queuedPrompt = null
+        val atts = queuedAttachments; queuedAttachments = emptyList()
+        if (atts.isNotEmpty()) {
+            pendingAttachments.clear(); pendingAttachments.addAll(atts)
+        }
+        sendChatWithAttachments(q)
+    }
 
     fun newChat() {
         chatGeneration++
         chatJob?.cancel()
         chatJob = null
         chatBusy = false
+        queuedPrompt = null; queuedAttachments = emptyList()
         messages.clear()
         clearAttachments()
         dismissedPreviewPort = null
@@ -1403,9 +1439,17 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }.getOrNull()
 
     fun sendChatWithAttachments(text: String) {
-        if (chatBusy) return
         val trimmed = text.trim()
         if (trimmed.isEmpty() && pendingAttachments.isEmpty()) return
+        if (chatBusy) {
+            // لا تبتلع الرسالة بصمت أثناء الرد: ضعها في قائمة انتظار واحدة
+            // وأرسلها تلقائياً عند انتهاء الرد الحالي أو إيقافه.
+            queuedPrompt = trimmed
+            queuedAttachments = pendingAttachments.toList()
+            clearAttachments()
+            banner = "ستُرسل رسالتك بعد انتهاء الرد الحالي."
+            return
+        }
         if (pendingAttachments.isEmpty()) {
             sendChat(trimmed)
             return
@@ -1416,7 +1460,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             val copied = withContext(Dispatchers.IO) {
                 val paths = mutableListOf<String>()
                 val imageUris = mutableListOf<String>()
-                var failed = 0
+                val failedAtts = mutableListOf<PendingAttachment>()
                 snapshot.forEach { att ->
                     val dest = copyAttachmentToWorkspace(att)
                     if (dest != null) {
@@ -1425,35 +1469,49 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             buildImageDataUri(dest, att.mimeType)?.let { imageUris += it }
                         }
                     } else {
-                        failed++
+                        failedAtts += att
                     }
                 }
-                Triple(paths, imageUris, failed)
+                Triple(paths, imageUris, failedAtts)
             }
-            val (paths, imageUris, failed) = copied
+            val (paths, imageUris, failedAtts) = copied
             if (paths.isEmpty()) {
-                banner = "تعذّر تجهيز المرفقات للإرسال."
+                // أعد المرفقات إلى شريط المعاينة بدل فقدانها مع النص.
+                pendingAttachments.clear(); pendingAttachments.addAll(snapshot)
+                banner = "تعذّر تجهيز المرفقات للإرسال — بقيت مرفقاتك كما هي."
                 return@launch
             }
-            if (failed > 0) {
-                banner = "تعذّر نسخ $failed من المرفقات."
+            if (failedAtts.isNotEmpty()) {
+                pendingAttachments.clear(); pendingAttachments.addAll(failedAtts)
+                banner = "تعذّر نسخ ${failedAtts.size} من المرفقات — بقيت في المعاينة."
             }
             val attachmentsBlock = buildString {
                 append("المرفقات:\n")
                 paths.forEach { append("- ").append(it).append('\n') }
             }.trimEnd()
             val finalText = if (trimmed.isNotEmpty()) "$trimmed\n\n$attachmentsBlock" else attachmentsBlock
-            sendChat(finalText, appendUser = true, imageDataUris = imageUris)
+            sendChat(
+                finalText, appendUser = true, imageDataUris = imageUris,
+                displayText = trimmed.ifBlank { "مرفقات" },
+                attachmentCount = paths.size
+            )
         }
     }
 
     fun sendChat(
         text: String,
         appendUser: Boolean = true,
-        imageDataUris: List<String> = emptyList()
+        imageDataUris: List<String> = emptyList(),
+        displayText: String = "",
+        attachmentCount: Int = 0
     ) {
         if (text.isBlank() || chatBusy) return
-        if (appendUser) messages.add(ChatMessage(nextMessageId(), true, text, imageDataUris = imageDataUris))
+        if (appendUser) messages.add(
+            ChatMessage(
+                nextMessageId(), true, text, imageDataUris = imageDataUris,
+                displayText = displayText, attachmentCount = attachmentCount
+            )
+        )
         if (!installer.isInstalled) {
             messages.add(
                 ChatMessage(
@@ -1469,7 +1527,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val replyId = nextMessageId()
         messages.add(ChatMessage(replyId, false, "", emptyList(), 0L, done = false))
         val history = sessionDirectives() + messages.dropLast(1)
-            .filter { it.text.isNotBlank() && !it.isError }
+            .filter { it.text.isNotBlank() && !it.isError && it.incompleteReason.isBlank() }
             .map {
                 HermesApiClient.ChatTurn(
                     if (it.fromUser) "user" else "assistant",
@@ -1480,6 +1538,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         chatJob = scope.launch {
             val steps = mutableListOf<ChatActivityStep>()
             val sb = StringBuilder()
+            var finishReason = ""
             var firstActivityAt = 0L
             var thoughtMs = 0L
             fun updateReply(transform: (ChatMessage) -> ChatMessage) {
@@ -1508,18 +1567,35 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }
             }
             try {
-                val healthy = withContext(Dispatchers.IO) {
+                var healthy = withContext(Dispatchers.IO) {
                     runCatching { api.health() }.getOrDefault(false)
                 }
                 if (!healthy) {
+                    // أول رسالة بعد إقلاع التطبيق لا يجب أن تفشل وتطلب إعادة
+                    // محاولة يدوية: أقلع Gateway وانتظره هنا مع حالة ظاهرة.
                     startGateway()
-                    updateReply {
-                        it.copy(
-                            text = "أُقلع Gateway الآن… اضغط إعادة المحاولة بعد ثوانٍ.",
-                            done = true, isError = true
-                        )
+                    val waitStart = SystemClock.elapsedRealtime()
+                    while (!healthy && SystemClock.elapsedRealtime() - waitStart < 60_000L) {
+                        val waited = ((SystemClock.elapsedRealtime() - waitStart) / 1000L).toInt()
+                        updateReply {
+                            it.copy(text = "أُقلع Gateway الآن… ${waited}ث")
+                        }
+                        delay(1_000L)
+                        healthy = withContext(Dispatchers.IO) {
+                            runCatching { api.health() }.getOrDefault(false)
+                        }
                     }
-                    return@launch
+                    if (!healthy) {
+                        updateReply {
+                            it.copy(
+                                text = "لم يستجب Gateway خلال دقيقة. تحقق من حالة النظام ثم أعد المحاولة.",
+                                done = true, isError = true,
+                                incompleteReason = "لم يبدأ Gateway"
+                            )
+                        }
+                        return@launch
+                    }
+                    updateReply { it.copy(text = "") }
                 }
                 api.chat(
                     history, modelName,
@@ -1532,6 +1608,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                                 is ChatActivity.Status -> detectPreview(event.text)
                                 else -> Unit
                             }
+                            if (event is ChatActivity.Finished) finishReason = event.reason
                             steps.applyChatActivity(event)
                             // أحداث الأدوات تظهر فوراً، دلتا التفكير تُجمَّع.
                             if (event is ChatActivity.Reasoning || event is ChatActivity.ToolCallArguments) scheduleFlush() else flushReply()
@@ -1549,11 +1626,19 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         scheduleFlush()
                     }
                 }
-                if (sb.isEmpty()) {
-                    updateReply {
+                when {
+                    finishReason == "length" -> updateReply {
+                        it.copy(
+                            text = sb.toString().ifBlank { "توقف الرد عند حد الرموز قبل أن يبدأ." },
+                            isError = true,
+                            incompleteReason = "توقف الرد عند حد الرموز ولم يكتمل"
+                        )
+                    }
+                    sb.isEmpty() -> updateReply {
                         it.copy(
                             text = "رد فارغ من Hermes — تحقق من المزوّد والنموذج ثم أعد المحاولة.",
-                            isError = true
+                            isError = true,
+                            incompleteReason = "وصل رد فارغ"
                         )
                     }
                 }
@@ -1565,7 +1650,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         text = sb.toString().ifBlank {
                             "تعذر الاتصال بـHermes API: ${e.message}. تأكد أن Gateway يعمل وأن مزوّداً مفعّلاً."
                         },
-                        isError = sb.isEmpty()
+                        isError = true,
+                        incompleteReason = if (sb.isEmpty()) "تعذّر الاتصال"
+                            else "انقطع الرد قبل اكتماله: ${e.message ?: "خطأ غير معروف"}"
                     )
                 }
             } finally {
@@ -1577,18 +1664,25 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                     updateReply { it.copy(steps = steps.toList(), thinkingMs = thoughtMs, done = true) }
                     chatBusy = false
+                    drainQueuedPrompt()
                 }
             }
         }
     }
 
-    fun retryReply(errorMsgId: Long) {
+    fun retryReply(errorMsgId: Long) = regenerateReply(errorMsgId)
+
+    /** إعادة توليد آخر رد (مكتملاً كان أو مقطوعاً أو موقوفاً) من آخر رسالة مستخدم. */
+    fun regenerateReply(msgId: Long) {
         if (chatBusy) return
-        val idx = messages.indexOfLast { it.id == errorMsgId }
-        if (idx < 0 || !messages[idx].isError) return
-        val lastUser = messages.take(idx).lastOrNull { it.fromUser }?.text ?: return
+        val idx = messages.indexOfLast { it.id == msgId }
+        if (idx < 0 || messages[idx].fromUser || idx != messages.lastIndex) return
+        val lastUser = messages.take(idx).lastOrNull { it.fromUser } ?: return
         messages.removeAt(idx)
-        sendChat(lastUser, appendUser = false)
+        sendChat(
+            lastUser.text, appendUser = false,
+            imageDataUris = lastUser.imageDataUris
+        )
     }
 
     fun askAgent(prompt: String): Boolean {
@@ -1612,6 +1706,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
 
     fun updateModel(value: String) {
+        if (chatBusy && value != modelName) {
+            banner = "سيُستخدم النموذج الجديد من رسالتك التالية."
+        }
         modelName = value
         Prefs.setModel(appContext, value)
         activeReasoningSpec = ReasoningCatalog.specFor(value)
