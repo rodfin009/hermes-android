@@ -108,7 +108,7 @@ class H(BaseHTTPRequestHandler):
                              "as the answer.</thi", "nk>\nهذا هو الرد العربي فقط. THINKTAG_DONE"]:
                     self.chunk({"content": part}, delay=0.05)
             elif "SLOWTOKEN" in last:
-                time.sleep(150)
+                time.sleep(20)
                 self.stream_text("وصل أول رمز بعد انتظار طويل. SLOW_DONE",delay=0.03)
             elif "EMPTYRESP" in last:
                 pass

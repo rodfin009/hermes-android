@@ -210,7 +210,7 @@ if [ "$PART" = "3" ]; then
   # تأخير tap.py حتى نلتقط منتصف التفكير فعلاً.
   adb shell input tap 540 2258; sleep 2
   adb shell input text "NEMOTRONCHAT"
-  sleep 1; adb shell input tap 150 2258
+  sleep 1; tap "إرسال الرسالة" desc
   sleep 1; shot 49-nemotron-reasoning-mid
   sleep 4; shot 50-nemotron-done
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
@@ -231,7 +231,7 @@ if [ "$PART" = "3" ]; then
   sleep 3
   adb shell input tap 540 2258; sleep 2
   adb shell input text "QUEUEDCANCEL"
-  sleep 1; adb shell input tap 150 2258; sleep 2; shot 59-queued
+  sleep 1; tap "حجز الرسالة بعد الرد الحالي" desc || tap "إرسال الرسالة" desc; sleep 2; shot 59-queued
   tap "إلغاء الرسالة المحجوزة" desc || true; sleep 1; shot 60-queued-cancelled
   tap "إيقاف الرد" desc || true; sleep 2; shot 61-after-queue-cancel-stop
   send_prompt "FASTCHAT%splease%sexplain%sthe%sresult"
@@ -252,7 +252,7 @@ if [ "$PART" = "3" ]; then
   sleep 8; shot 36-live-after-longprompt
   send_prompt "SLOWTOKEN"
   sleep 4; shot 37-live-slow-first-token
-  sleep 160; shot 38-live-slow-done
+  sleep 25; shot 38-live-slow-done
   send_prompt "EMPTYRESP"; sleep 4; shot 39-live-empty-error
   send_prompt "ERRORMID"; sleep 5; shot 40-live-error-mid
   send_prompt "LENGTHCUT"; sleep 5; shot 41-live-length-cut
