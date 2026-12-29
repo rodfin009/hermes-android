@@ -1,0 +1,6 @@
+.github/workflows/screenshots.yml
+capture-screenshots.sh
+app-scaffold/app/src/main/java/com/hermes/android/ui/ModelPicker.kt
+versions/1.0.120-fast-capture/README.md
+versions/1.0.120-fast-capture/changed-files.txt
+STATE.md

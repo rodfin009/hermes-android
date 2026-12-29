@@ -84,9 +84,8 @@ dump_ui() {
 shot() {
   local name="$1"
   ensure_app
-  sleep 1
-  dump_ui "$name"
   adb exec-out screencap -p > "shots/$name.png" 2>/dev/null
+  dump_ui "$name"
   local size=0
   if [ -f "shots/$name.png" ]; then
     size=$(stat -c%s "shots/$name.png" 2>/dev/null || echo 0)
@@ -198,29 +197,23 @@ if [ "$PART" = "3" ]; then
     local text="$1"
     local plain="${text//%s/ }"
     local attempt
-    for attempt in 1 2 3; do
-      adb shell input tap 540 2258
-      sleep 2
-      if [ "$attempt" = "1" ]; then adb shell input text "$text"; sleep 1; fi
-      tap "إرسال الرسالة" desc || tap "حجز الرسالة بعد الرد الحالي" desc
-      sleep 2
-      dump_ui send-check
-      if ! grep -qF "$plain" shots/send-check.xml; then break; fi
-      echo "SEND RETRY $attempt: text still in composer: $plain"
-    done
-    adb shell input keyevent 111
+    adb shell input tap 540 2258; sleep 1
+    adb shell input text "$text"; sleep 1
+    adb shell input keyevent 111; sleep 1
+    adb shell input tap 101 2258; sleep 1
+    dump_ui send-check
+    if grep -qF "$plain" shots/send-check.xml; then
+      echo "SEND RETRY coordinate: $plain"
+      adb shell input tap 101 2258; sleep 1
+    fi
   }
   shot 30-live-empty
   # Nemotron واقعي: تفكير إنجليزي طويل سريع ثم رد عربي. إرسال مباشر بلا
   # تأخير tap.py حتى نلتقط منتصف التفكير فعلاً.
-  adb shell input tap 540 2258; sleep 2
-  adb shell input text "NEMOTRONCHAT"
-  sleep 2; tap "إرسال الرسالة" desc
-  sleep 1; dump_ui nemotron-send-check
-  if grep -qF "NEMOTRONCHAT" shots/nemotron-send-check.xml; then
-    echo "NEMOTRON SEND RETRY"
-    tap "إرسال الرسالة" desc; sleep 1
-  fi
+  adb shell input tap 540 2258; sleep 1
+  adb shell input text "NEMOTRONCHAT"; sleep 1
+  adb shell input keyevent 111; sleep 1
+  adb shell input tap 101 2258; sleep 1
   shot 49-nemotron-reasoning-mid
   sleep 4; shot 50-nemotron-done
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
@@ -240,9 +233,10 @@ if [ "$PART" = "3" ]; then
   tap "إيقاف الرد" desc || adb shell input tap 100 2258; sleep 2; shot 58-cancel-thinking-done
   send_prompt "STOPSTREAM"
   sleep 3
-  adb shell input tap 540 2258; sleep 2
-  adb shell input text "QUEUEDCANCEL"
-  sleep 1; tap "حجز الرسالة بعد الرد الحالي" desc || tap "إرسال الرسالة" desc; sleep 2; shot 59-queued
+  adb shell input tap 540 2258; sleep 1
+  adb shell input text "QUEUEDCANCEL"; sleep 1
+  adb shell input keyevent 111; sleep 1
+  adb shell input tap 101 2258; sleep 2; shot 59-queued
   tap "إلغاء الرسالة المحجوزة" desc || true; sleep 1; shot 60-queued-cancelled
   tap "إيقاف الرد" desc || true; sleep 2; shot 61-after-queue-cancel-stop
   send_prompt "FASTCHAT%splease%sexplain%sthe%sresult"

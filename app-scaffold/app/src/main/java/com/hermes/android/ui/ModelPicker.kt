@@ -139,7 +139,11 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
         else -> "لا نماذج محفوظة بعد — اكتب اسم النموذج بالأعلى أو حدّث القائمة."
     }
     ModalBottomSheet(
-        onDismissRequest = onDismiss, sheetState = sheetState,
+        onDismissRequest = {
+            // رجوع النظام من صفحة التفكير يعود للخيارات لا يغلق الورقة.
+            if (page == ChatOptionsPage.THINKING) page = ChatOptionsPage.MAIN
+            else onDismiss()
+        }, sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = {
@@ -433,7 +437,11 @@ fun ChatOptionsSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            // رجوع النظام من صفحة التفكير يعود للخيارات لا يغلق الورقة.
+            if (page == ChatOptionsPage.THINKING) page = ChatOptionsPage.MAIN
+            else onDismiss()
+        },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
