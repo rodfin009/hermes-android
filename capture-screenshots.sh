@@ -215,7 +215,7 @@ if [ "$PART" = "3" ]; then
   adb shell input keyevent 111; sleep 1
   adb shell input tap 101 2258; sleep 1
   shot 49-nemotron-reasoning-mid
-  sleep 12; shot 50-nemotron-done
+  sleep 30; shot 50-nemotron-done
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
   send_prompt "THINKTAG"
   sleep 4; shot 52-thinktag-done

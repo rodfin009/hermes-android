@@ -1,3 +1,4 @@
+- INTERNAL 1.0.124 2026-12-29 (NOT published): parts1+2 SUCCESS, Nemotron wait. Gate NOT met; published v1.0.89.
 - INTERNAL 1.0.123 2026-12-29 (NOT published): queued/length capture fixes. Gate NOT met; published v1.0.89.
 - INTERNAL 1.0.122 TIMING 2026-12-29 (NOT published): parts1+2 SUCCESS, part3 timing fails only. Gate NOT met; published v1.0.89.
 - INTERNAL 1.0.121 PREVIEW LOCALHOST 2026-12-29 (NOT published): preview opens localhost tab; queued send-verify composer-only; cancel-thinking + interleave + browser persistence proven. Gate NOT met; published v1.0.89.
