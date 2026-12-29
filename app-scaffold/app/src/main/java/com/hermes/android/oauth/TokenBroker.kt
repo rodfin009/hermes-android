@@ -185,20 +185,26 @@ object TokenBroker {
             c.setRequestProperty("Content-Type", "application/json")
             c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         }
-        val text = runCatching {
-            val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        // انقطاع المنبع (EOF/مهلة/لا شبكة) يجب أن يرجع 502 صريحاً للوكيل،
+        // لا أن يغلق مقبس الوسيط بلا رد فينهار العميل. responseCode نفسه
+        // قد يرمي IOException، لذا يُقرأ داخل runCatching مرة واحدة.
+        return runCatching {
+            val code = c.responseCode
+            val stream = if (code in 200..299) c.inputStream else c.errorStream
             val buf = ByteArray(2_000_000)
             var total = 0
-            stream.use { ins ->
+            stream?.use { ins ->
                 while (total < buf.size) {
                     val n = ins.read(buf, total, buf.size - total)
                     if (n <= 0) break
                     total += n
                 }
             }
-            String(buf, 0, total, Charsets.UTF_8)
-        }.getOrDefault("")
-        return c.responseCode to text
+            code to String(buf, 0, total, Charsets.UTF_8)
+        }.getOrElse { e ->
+            502 to JSONObject().put("error", "upstream_unreachable")
+                .put("detail", e.javaClass.simpleName).toString()
+        }
     }
 
     /** تجديد بالrefresh token من الخزنة؛ Google بلا refresh (تجديد صامت بالواجهة). */

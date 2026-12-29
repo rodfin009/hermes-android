@@ -10,11 +10,22 @@ sed -n '/cat > \/tmp\/tap.py/,/^PY$/p' capture-screenshots.sh > /tmp/make-tap.sh
 bash /tmp/make-tap.sh
 tap(){ python3 /tmp/tap.py "$1" "${2:-exact}"; }
 dump_ui(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "shots/$1.xml" 2>/dev/null; }
-shot(){ sleep 2; adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; dump_ui "$1"; echo "SHOT $1 $(stat -c%s shots/$1.png 2>/dev/null)"; [ -s "shots/$1.png" ] || fail "empty $1"; }
+# حوار ANR من Pixel Launcher في المحاكي حجب كل الرحلات في 1.0.131 (النقرات
+# ذهبت للحوار والصور كلها مغطاة). أغلقه قبل أي تفاعل/لقطة كما في capture-screenshots.
+dismiss_anr(){
+  for _ in 1 2 3; do
+    if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -q "isn't responding"; then
+      echo "DISMISSING ANR DIALOG (Close app)"
+      tap "Close app" exact || adb shell input tap 540 1233
+      sleep 3
+    else break; fi
+  done
+}
+shot(){ dismiss_anr; sleep 2; adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; dump_ui "$1"; echo "SHOT $1 $(stat -c%s shots/$1.png 2>/dev/null)"; [ -s "shots/$1.png" ] || fail "empty $1"; }
 back(){ adb shell input keyevent 4; sleep 2; }
-launch(){ adb shell am start -n $PKG/.MainActivity "$@" >/dev/null; sleep 8; }
-drawer_to(){ tap "القائمة الجانبية" desc || true; sleep 2; if ! tap "$1" exact; then adb shell input swipe 700 1800 700 700 400; sleep 1; tap "$1" exact || tap "$1" contains; fi; sleep 3; }
-send_prompt(){ adb shell input tap 540 2258; sleep 1; adb shell input text "$1"; sleep 1; adb shell input keyevent 111; sleep 1; adb shell input tap 101 2258; sleep 1; }
+launch(){ adb shell am start -n $PKG/.MainActivity "$@" >/dev/null; sleep 8; dismiss_anr; }
+drawer_to(){ dismiss_anr; tap "القائمة الجانبية" desc || true; sleep 2; if ! tap "$1" exact; then adb shell input swipe 700 1800 700 700 400; sleep 1; tap "$1" exact || tap "$1" contains; fi; sleep 3; }
+send_prompt(){ dismiss_anr; adb shell input tap 540 2258; sleep 1; adb shell input text "$1"; sleep 1; adb shell input keyevent 111; sleep 1; adb shell input tap 101 2258; sleep 1; }
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
 # J10 release/dry: version + debuggable flag recorded (debug build here; release workflow separate)
@@ -173,7 +184,9 @@ launch; shot j8-storage-wizard
 tap "بدء التثبيت" exact || true; sleep 8; shot j8-storage-full
 grep -q "مساحة غير كافية" shots/j8-storage-full.xml || fail "J8 storage-full honest error absent"
 adb shell rm -f /data/local/tmp/hermes-fill; adb shell df /data > shots/j8-storage-cleaned.txt; cat shots/j8-storage-cleaned.txt
-adb logcat -d > shots/logcat.txt || true
+timeout 60 adb logcat -d > shots/logcat.txt || true
+# اقتل خوادم الخلفية (mock/web) حتى لا تبقى الخطوة معلقة على أنبوب الإخراج
+kill $(cat shots/mock.pid) 2>/dev/null; kill $(cat shots/web.pid) 2>/dev/null; sleep 1
 ls -lh shots/
 if [ "$FAIL" -ne 0 ]; then echo "JOURNEYS FAILED: ${REASONS[*]}"; exit 1; fi
 echo "JOURNEYS PART4 DONE"

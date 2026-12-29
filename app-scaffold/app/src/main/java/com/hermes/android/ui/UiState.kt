@@ -1268,13 +1268,16 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 c.requestMethod = "POST"; c.doOutput = true
                 c.connectTimeout = 20000; c.readTimeout = 60000
                 c.setRequestProperty("X-Hermes-Broker-Token", TokenVault.brokerSecret(appContext))
-                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                val code = c.responseCode
-                val text = runCatching {
-                    (if (code in 200..299) c.inputStream else c.errorStream)
-                        .bufferedReader().readText()
-                }.getOrDefault("")
-                return "$code $text"
+                // إثبات تجريبي لا يجوز أن يُسقط التطبيق عند انقطاع الشبكة/الوسيط.
+                return runCatching {
+                    c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = c.responseCode
+                    val text = runCatching {
+                        (if (code in 200..299) c.inputStream else c.errorStream)
+                            ?.bufferedReader()?.readText().orEmpty()
+                    }.getOrDefault("")
+                    "$code $text"
+                }.getOrElse { e -> "0 broker_call_failed:${e.javaClass.simpleName}" }
             }
             fun log(tag: String, v: String) {
                 android.util.Log.i("HermesBrokerProof", "BROKER_PROOF $tag $v")
