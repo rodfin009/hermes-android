@@ -92,8 +92,8 @@ adb reverse tcp:8642 tcp:8642; sleep 2
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez seedDebugAttachmentCancel true >/dev/null; sleep 8
 shot j3-attachment-seeded
 adb shell input tap 101 2258; sleep 1
-tap "إيقاف الرد" desc || adb shell input tap 100 2258
-sleep 2; shot j3-attachment-cancelled
+adb shell input tap 100 2258
+shot j3-attachment-cancelled
 grep -q "أُلغي تجهيز المرفقات" shots/j3-attachment-cancelled.xml || fail "J3 attachment cancel absent"
 grep -q "journey-large" shots/j3-attachment-cancelled.xml || fail "J3 attachment preview not restored"
 adb shell am force-stop $PKG; launch; adb shell input keyevent 111; sleep 1
