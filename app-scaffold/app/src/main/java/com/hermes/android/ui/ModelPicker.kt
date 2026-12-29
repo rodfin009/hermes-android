@@ -1,6 +1,7 @@
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -415,6 +416,11 @@ fun ChatOptionsSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var page by remember { mutableStateOf(ChatOptionsPage.MAIN) }
+    // زر رجوع النظام: من صفحة التفكير إلى الخيارات، لا إغلاق الورقة ثم الخروج من التطبيق.
+    BackHandler {
+        if (page == ChatOptionsPage.THINKING) page = ChatOptionsPage.MAIN
+        else onDismiss()
+    }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val spec = state.activeReasoningSpec
     val rawLevel = state.reasoningLevel.ifBlank { spec.default }

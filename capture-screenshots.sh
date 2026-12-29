@@ -215,7 +215,7 @@ if [ "$PART" = "3" ]; then
   # تأخير tap.py حتى نلتقط منتصف التفكير فعلاً.
   adb shell input tap 540 2258; sleep 2
   adb shell input text "NEMOTRONCHAT"
-  sleep 1; tap "إرسال الرسالة" desc
+  sleep 2; tap "إرسال الرسالة" desc
   sleep 1; dump_ui nemotron-send-check
   if grep -qF "NEMOTRONCHAT" shots/nemotron-send-check.xml; then
     echo "NEMOTRON SEND RETRY"
@@ -231,12 +231,13 @@ if [ "$PART" = "3" ]; then
   sleep 6; shot 54-interleave-done
   tap "عرض التفكير والخطوات" desc || true; sleep 1
   tap "عرض التفكير والخطوات" desc || true; sleep 1
-  tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 55-interleave-open
+  tap "عرض التفكير والخطوات" desc || true; sleep 1
+  adb shell input swipe 540 1750 540 700 350; sleep 2; shot 55-interleave-open
   send_prompt "CREATEPROJECT"
   sleep 6; shot 56-project-created
   send_prompt "THINKLONG"
   sleep 3; shot 57-cancel-thinking-mid
-  tap "إيقاف الرد" desc || true; sleep 2; shot 58-cancel-thinking-done
+  tap "إيقاف الرد" desc || adb shell input tap 100 2258; sleep 2; shot 58-cancel-thinking-done
   send_prompt "STOPSTREAM"
   sleep 3
   adb shell input tap 540 2258; sleep 2
@@ -262,7 +263,7 @@ if [ "$PART" = "3" ]; then
   sleep 8; shot 36-live-after-longprompt
   send_prompt "SLOWTOKEN"
   sleep 4; shot 37-live-slow-first-token
-  sleep 25; shot 38-live-slow-done
+  sleep 50; shot 38-live-slow-done
   send_prompt "EMPTYRESP"; sleep 4; shot 39-live-empty-error
   send_prompt "ERRORMID"; sleep 5; shot 40-live-error-mid
   send_prompt "LENGTHCUT"; sleep 5; shot 41-live-length-cut
@@ -824,6 +825,8 @@ if ! tap "المتصفح" exact; then
 fi
 sleep 3
 tap "العنوان" contains || true; sleep 1
+adb shell input keycombination 113 29; sleep 1
+adb shell input keyevent 67; sleep 1
 adb shell input text "example.com"
 sleep 1; tap "فتح" exact || true
 sleep 6; shot 62-browser

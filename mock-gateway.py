@@ -77,7 +77,7 @@ class H(BaseHTTPRequestHandler):
                 self.chunk({"reasoning_content":"THIRD_THINK أتحقق من النتيجة. "},delay=0.05)
                 self.stream_text("FINAL_SPEAK انتهى. INTERLEAVE_DONE",size=8,delay=0.02)
             elif "THINKLONG" in last:
-                for i in range(60):
+                for i in range(240):
                     self.chunk({"reasoning_content":f"أفكر في الخطوة {i}. "},delay=0.25)
                 self.stream_text("THINKLONG_DONE",delay=0.02)
             elif "CREATEPROJECT" in last:
@@ -86,7 +86,7 @@ class H(BaseHTTPRequestHandler):
                 time.sleep(0.5)
                 self.send_sse({"type":"tool_result","tool":"write_file","id":"call-p","detail":"created index.html"})
                 self.stream_text("أنشأت المشروع في ~/workspace/demo-app وشغّلته على http://localhost:3000 للمعاينة. PROJECT_DONE",size=10,delay=0.015)
-            elif "NEMOTRONCHAT" in last:
+            elif "NEMOTRONCHA" in last:
                 # قياس حقيقي 2026-12-29: reasoning_content إنجليزي 144 قطعة/577 حرفاً
                 # في ~1.7ث، ثم content عربي 64 قطعة. نعيد نفس المعدل والحجم.
                 reasoning = ("The user asks in Arabic why the chat interface sometimes "
@@ -108,7 +108,7 @@ class H(BaseHTTPRequestHandler):
                              "as the answer.</thi", "nk>\nهذا هو الرد العربي فقط. THINKTAG_DONE"]:
                     self.chunk({"content": part}, delay=0.05)
             elif "SLOWTOKEN" in last:
-                time.sleep(20)
+                time.sleep(45)
                 self.stream_text("وصل أول رمز بعد انتظار طويل. SLOW_DONE",delay=0.03)
             elif "EMPTYRESP" in last:
                 pass
