@@ -265,9 +265,14 @@ fun AppDrawerContent(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drawerShape = if (rtl) RoundedCornerShape(topEnd = HermesRadius.drawer, bottomEnd = HermesRadius.drawer)
     else RoundedCornerShape(topStart = HermesRadius.drawer, bottomStart = HermesRadius.drawer)
-    // تحليل JSON الجلسات مرة عند تركيب الدرج لا مع كل recomposition.
-    val recentSessions = remember(context) { ChatSessions.recent(context) }
-    val currentSessionId = remember(context) { ChatSessions.currentId(context) }
+    // تُعاد قراءة الجلسات عند تغيّر المحادثة؛ تثبيتها عند أول تركيب
+    // كان يبقي الدرج فارغاً/قديماً طوال عمر العملية.
+    val recentSessions = remember(context, state.messages.size, state.chatBusy) {
+        ChatSessions.recent(context)
+    }
+    val currentSessionId = remember(context, state.messages.size) {
+        ChatSessions.currentId(context)
+    }
     ModalDrawerSheet(
         modifier = Modifier.fillMaxWidth(HermesLayout.DRAWER_WIDTH_FRACTION),
         drawerShape = drawerShape,
