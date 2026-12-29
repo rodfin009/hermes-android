@@ -629,7 +629,7 @@ fun ConfirmDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel) } }
     )
 }
-/** قرص نجاح أخضر واحد بلغة لونية واحدة (semantic success) — أدوات مكتملة وروابط متصلة. */
+/** قرص نجاح أخضر واحد بلغة لونية واحدة (semantic success) — أدوات مكتملة وروابط مربوط. */
 @Composable
 fun SuccessCheck(contentDescription: String, modifier: Modifier = Modifier) {
     val success = MaterialTheme.semanticColors.success

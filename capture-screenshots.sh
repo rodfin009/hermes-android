@@ -462,7 +462,7 @@ if [ "$PART" = "1" ]; then
   assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
   assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
   assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بقي ظاهراً"
-  assert_xml_grep 01-chat.xml "مفتاح API مطلوب"
+  assert_xml_grep 01-chat.xml "أدخل مفتاح API"
   verify_shots "${PART1_SHOTS[@]}"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
@@ -589,11 +589,11 @@ fi
 sleep 2
 shot 19-links
 LINKS_OK=1
-for needle in "ابحث عن خدمة" "متصلة" "GitHub" "Gmail" "demo-user" "عرض" "التوصيل" "متاحة للربط"; do
+for needle in "ابحث عن خدمة" "مربوط" "GitHub" "Gmail" "demo-user" "عرض" "ربط" "متاحة للربط"; do
   grep -q "$needle" shots/19-links.xml || { fail "MISSING LINKS TEXT in 19: $needle"; LINKS_OK=0; }
 done
 grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
-# صفحة خدمة متصلة: الحسابات والأذونات وإلغاء الربط
+# صفحة خدمة مربوطة: الحسابات والأذونات والفصل
 tap "GitHub" exact || tap "GitHub" contains
 sleep 2
 shot 19b-link-detail
@@ -603,7 +603,7 @@ done
 adb shell input swipe 540 1800 540 600 400; sleep 1
 adb shell input swipe 540 1800 540 600 400; sleep 2
 shot 19d-link-detail-bottom
-for needle in "إعدادات GitHub" "المستودعات المسموحة" "نطاقات التفويض" "أداة الوكيل" "إلغاء الربط"; do
+for needle in "إعدادات GitHub" "المستودعات المسموحة" "نطاقات التفويض" "أداة الوكيل" "فصل"; do
   grep -q "$needle" shots/19d-link-detail-bottom.xml || { fail "MISSING LINK DETAIL BOTTOM TEXT in 19d: $needle"; LINKS_OK=0; }
 done
 adb shell input swipe 540 600 540 1800 400; sleep 1
@@ -633,7 +633,7 @@ if ! tap "الروابط" exact; then
   tap "الروابط" exact || tap "الروابط" contains
 fi
 sleep 2
-tap "التوصيل" exact || tap "التوصيل" contains
+tap "ربط" exact || tap "ربط" contains
 sleep 6
 shot 19e-github-device
 if ! grep -q "افتح المتصفح وأدخل هذا الرمز" shots/19e-github-device.xml; then
@@ -662,7 +662,7 @@ sleep 1
 adb shell input text "GitLab"
 sleep 2
 adb shell input keyevent 111; sleep 1
-tap "التوصيل" exact || tap "التوصيل" contains
+tap "ربط" exact || tap "ربط" contains
 sleep 10
 dismiss_anr
 # شاشة ترحيب Chrome الأولى تعترض صفحة التفويض في المحاكي
@@ -704,7 +704,7 @@ adb shell input text "Gmail"
 sleep 2
 adb shell input keyevent 111; sleep 1
 shot 19g0-gmail-connect-row
-tap "التوصيل" exact || tap "التوصيل" contains
+tap "ربط" exact || tap "ربط" contains
 sleep 10
 dismiss_anr
 adb shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" > shots/19g-google-authorization.focus.txt || true
@@ -727,7 +727,7 @@ if [ "$LINKS_OK" != "1" ]; then
   ls -lh shots/
 fi
 
-# إثبات وسيط الرموز حياً (حسابات مزروعة موسومة، وسيط حقيقي)
+# إثبات وسيط الأذونات حياً (حسابات مزروعة موسومة، وسيط حقيقي)
 adb logcat -c || true
 broker_phase() {
   adb shell am force-stop $PKG
@@ -840,7 +840,7 @@ assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
 assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
 assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
 assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بقي ظاهراً"
-assert_xml_grep 01-chat.xml "مفتاح API مطلوب"
+assert_xml_grep 01-chat.xml "أدخل مفتاح API"
 echo "SEEDED MODEL SHEET + LIGHT CHAT VERIFIED"
 fi
 

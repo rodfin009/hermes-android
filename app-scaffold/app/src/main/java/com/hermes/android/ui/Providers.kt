@@ -418,7 +418,7 @@ private fun ProviderEditor(
     fun discover() {
         val base = baseUrl.trim()
         if (base.isEmpty()) {
-            error = "أدخل Base URL أولاً لاكتشاف النماذج، أو اكتب النموذج يدوياً."
+            error = "أدخل عنوان الخادم أولاً لاكتشاف النماذج، أو اكتب النموذج يدوياً."
             return
         }
         busy = true
@@ -456,11 +456,11 @@ private fun ProviderEditor(
                 return
             }
             provider.isCustom && cleanBase.isEmpty() -> {
-                error = "المزوّد Custom يحتاج Base URL، مثال: https://example.com/v1"
+                error = "المزوّد Custom يحتاج عنوان خادم، مثال: https://example.com/v1"
                 return
             }
             provider.keyRequired && apiKey.isBlank() && !hasSavedKey -> {
-                error = "أدخل مفتاح API الخاص بـ${provider.displayName}؛ سيُحفظ في \u2066~/.hermes/.env\u2069 بصلاحية 600."
+                error = "أدخل مفتاح API لـ${provider.displayName}. يُحفظ محلياً ولا يظهر مجدداً."
                 return
             }
         }
@@ -539,7 +539,7 @@ private fun ProviderEditor(
                 }
                 EditorField(
                     label = "مفتاح API",
-                    hint = "يُحفظ في \u2066~/.hermes/.env\u2069 بصلاحيات 600",
+                    hint = "يُحفظ محلياً",
                     value = apiKey,
                     onValueChange = { apiKey = it },
                     isPassword = true,
@@ -552,18 +552,18 @@ private fun ProviderEditor(
                 InfoNote(provider.noteAr ?: "هذا المزوّد لا يحتاج مفتاح API هنا.")
             }
             if (hasSavedKey) {
-                InfoNote("يوجد مفتاح محفوظ لهذا المزوّد — اترك الحقل فارغاً للإبقاء عليه، ويكفي للاكتشاف تلقائياً.")
+                InfoNote("مفتاح محفوظ. اترك الحقل فارغاً للإبقاء عليه.")
             }
             if (provider.isCustom || provider.defaultBaseUrl == null) {
                 EditorField(
-                    label = "Base URL",
+                    label = "عنوان الخادم (Base URL)",
                     hint = provider.defaultBaseUrl ?: "https://example.com/v1",
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
                     keyboardType = KeyboardType.Uri
                 )
             } else {
-                InfoNote("Base URL: ${provider.defaultBaseUrl}")
+                InfoNote("عنوان الخادم: ${provider.defaultBaseUrl}")
             }
             EditorField(
                 label = "النموذج",
@@ -625,7 +625,7 @@ private fun ProviderEditor(
             InfoNote(
                 if (provider.auth == ProviderAuth.CLOUD)
                     "المصادقة السحابية تُدار من إعدادات مزوّد الخدمة (AWS/GCP). أدخل اسم النموذج ثم اضغط حفظ."
-                else "المفتاح يُحفظ بأمان. تبديل النموذج لاحقاً فوري من زر النموذج أعلى المحادثة."
+                else "يُحفظ المفتاح محلياً. تبديل النموذج من أعلى المحادثة."
             )
         }
         Row(
@@ -643,7 +643,7 @@ private fun ProviderEditor(
     if (confirmExit) {
         ConfirmDialog(
             title = "تجاهل التغييرات؟",
-            text = "لديك تعديلات غير محفوظة على إعداد ${provider.displayName}. الخروج الآن يفقدها.",
+            text = "تعديلات غير محفوظة. الخروج الآن يفقدها.",
             confirmLabel = "تجاهل وخروج",
             dismissLabel = "متابعة التحرير",
             onConfirm = {

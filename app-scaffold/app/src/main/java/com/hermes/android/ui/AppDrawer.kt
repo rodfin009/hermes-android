@@ -573,7 +573,7 @@ private fun WorkspaceCard(state: HermesUiState) {
                     verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 ) {
-                    Text("ينشئ النموذج ملفاته داخل ~/workspace/<الاسم> ويذكر المجلد في رده. " +
+                    Text("تُحفظ ملفات كل مشروع في مجلده داخل مساحة العمل. " +
                         "الحالي: ${state.workspacePath} · ${state.workspaceRepoStatus}")
                     if (state.workspaceProjects.isNotEmpty()) {
                         Text("مشاريع موجودة", style = MaterialTheme.typography.labelLarge,
@@ -606,7 +606,7 @@ private fun WorkspaceCard(state: HermesUiState) {
                                     Text(project.name, Modifier.weight(1f),
                                         style = MaterialTheme.typography.labelLarge)
                                     Text(
-                                        project.branch?.let { "Git · $it" } ?: "بلا Git",
+                                        project.branch?.let { "Git · $it" } ?: "بلا مستودع",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -622,11 +622,11 @@ private fun WorkspaceCard(state: HermesUiState) {
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = initGit, onCheckedChange = { initGit = it })
-                        Text("تهيئة مستودع Git فيه")
+                        Text("إنشاء مستودع Git")
                     }
                     OutlinedTextField(
                         value = gitName, onValueChange = { gitName = it },
-                        label = { Text("اسم Git (لأول commit)") }, singleLine = true,
+                        label = { Text("اسم Git") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(

@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * وسيط الرموز خارج الضيف (127.0.0.1:8767). أداة الربط الوحيدة للوكيل
+ * وسيط الأذونات خارج الضيف (127.0.0.1:8767). أداة الربط الوحيدة للوكيل
  * تطلب هنا؛ الوسيط يفرض Allow/Ask/Deny للقراءة/الكتابة/الخلفية فعلياً،
  * يحقن ترويسة التفويض من الخزنة، يجدد بالrefresh عند الانتهاء/401،
  * ولا يعيد الرمز أبداً. الخلفية = التطبيق غير ظاهر أو لا دور محادثة نشط.
@@ -121,7 +121,7 @@ object TokenBroker {
             ?: TokenVault.activeAccount(ctx, serviceId)
         if (account == null) {
             reply(409, JSONObject().put("error", "not_connected")
-                .put("hint", "اطلب من رياض توصيل $serviceId من صفحة الروابط")); return
+                .put("hint", "الخدمة غير مربوطة. اربطها من «الروابط».")); return
         }
         val kind = if (method == "GET" || method == "HEAD") "read" else "write"
         val perms = TokenVault.permissions(ctx, serviceId)
@@ -135,7 +135,7 @@ object TokenBroker {
         if (decision == "DENY") {
             reply(403, JSONObject().put("error", "permission_denied").put("kind", kind)
                 .put("background", background)
-                .put("hint", "رياض رفض هذا النوع من الإجراءات في صفحة الروابط")); return
+                .put("hint", "رفضتَ هذا الإجراء في «الروابط»")); return
         }
         if (needsAsk) {
             val handler = approvalHandler
@@ -144,12 +144,12 @@ object TokenBroker {
             ) ?: false
             if (!approved) {
                 reply(403, JSONObject().put("error", "permission_not_approved").put("kind", kind)
-                    .put("hint", "لم يوافق رياض على هذا الإجراء")); return
+                    .put("hint", "لم توافق على هذا الإجراء")); return
             }
         }
         if (kind == "write" && !account.writeGranted) {
             reply(403, JSONObject().put("error", "needs_step_up")
-                .put("hint", "الكتابة تحتاج موافقة نطاق إضافية من صفحة الروابط (تصعيد)")); return
+                .put("hint", "الكتابة تحتاج موافقة إضافية من «الروابط»")); return
         }
         var acct: VaultAccount = account
         if (acct.expiresAtMs in 1..System.currentTimeMillis()) {

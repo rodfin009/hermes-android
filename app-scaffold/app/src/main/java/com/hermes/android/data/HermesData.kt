@@ -64,10 +64,10 @@ class HermesData(private val context: Context) {
         val disabled = File(skill.dir, "SKILL.md.disabled")
         val marker = File(skill.dir, ".disabled")
         if (enabled) {
-            if (!active.exists() && disabled.exists()) check(disabled.renameTo(active)) { "تعذر تفعيل المهارة" }
+            if (!active.exists() && disabled.exists()) check(disabled.renameTo(active)) { "تعذّر تفعيل المهارة" }
             marker.delete()
         } else {
-            if (active.exists()) check(active.renameTo(disabled)) { "تعذر تعطيل المهارة" }
+            if (active.exists()) check(active.renameTo(disabled)) { "تعذّر تعطيل المهارة" }
             marker.writeText("disabled by Hermes Android\n")
         }
     }

@@ -275,7 +275,7 @@ fun SettingsScreen(
                     enabled = false
                 ) { }
                 Text(
-                    state.storageText.ifEmpty { "حجم Ubuntu وHermes يظهر بعد التثبيت." },
+                    state.storageText.ifEmpty { "يظهر الحجم بعد التثبيت." },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -284,7 +284,7 @@ fun SettingsScreen(
                     Modifier.fillMaxWidth()
                 ) { state.backup() }
                 Text(
-                    "النسخة داخل /root/projects.",
+                    "تُحفظ النسخ في مساحة العمل.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -333,7 +333,7 @@ fun SettingsScreen(
                 Modifier.fillMaxWidth()
             ) { state.emergencyStop() }
             Text(
-                "يوقف المحادثة والبوابة والطرفية والخدمة.",
+                "يوقف المحادثة وGateway والطرفية والخدمة.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -423,7 +423,7 @@ private fun OnboardingCard() {
                 ) {
                     OnboardingStep("1", "التثبيت تلقائي — تابع «حالة النظام».")
                     OnboardingStep("2", "اختر المزوّد والنموذج من زر النموذج أعلى الشاشة.")
-                    OnboardingStep("3", "اسأل من «المحادثة»؛ الوكيل يعمل بأدواته.")
+                    OnboardingStep("3", "اطلب من «المحادثة» مباشرة.")
                     Text(
                         "لعمل موثوق بالخلفية: الإشعارات واستثناء البطارية.",
                         style = MaterialTheme.typography.bodySmall,

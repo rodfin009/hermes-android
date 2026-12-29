@@ -43,6 +43,12 @@ jobs:
           test -n "$KS_B64" || { echo "signing keystore secret empty"; exit 1; }
           echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/hermes-release.jks"
           test -s "$RUNNER_TEMP/hermes-release.jks"
+      - name: Copy consistency guard
+        run: |
+          if grep -rnE 'التوصيل|إلغاء الربط|تعذر|توكن البوت|تصعيد|وسيط الرموز|أهلاً بك|الخاص بك|الخاص بحسابك|مرحباً، أنا Hermes' app-scaffold/app/src/main/java app-scaffold/app/src/main/res --include='*.kt' --include='*.xml'; then
+            echo "copy guard: forbidden wording found (see consultants/strict-evaluation/copy-review.md)"; exit 1
+          fi
+          echo "copy guard OK"
       - name: Build APK (x86_64, current version)
         working-directory: app-scaffold
         env:

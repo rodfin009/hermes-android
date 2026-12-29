@@ -233,7 +233,7 @@ object DebugVerification {
             usr = "تفضيل تجريبي: العربية، إجابات مختصرة.")
     }
 
-    /** روابط مزروعة: متصل/غير متصل/خطأ/غير متاح — للتحقق البصري فقط. */
+    /** روابط مزروعة: مربوط/غير مربوط/خطأ/غير متاح — للتحقق البصري فقط. */
     fun seedLinks(state: HermesUiState) {
         state.applySeededLinks(
             mapOf(

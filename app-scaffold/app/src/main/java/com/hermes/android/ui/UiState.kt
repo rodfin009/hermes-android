@@ -158,17 +158,17 @@ object HermesGatewayCatalog {
             displayName = "Telegram",
             tag = "بعيد",
             fields = listOf(
-                GatewayFieldSpec("TELEGRAM_BOT_TOKEN", "توكن البوت", "123456:ABC-DEF…", secret = true, required = true),
+                GatewayFieldSpec("TELEGRAM_BOT_TOKEN", "رمز البوت", "123456:ABC-DEF…", secret = true, required = true),
                 GatewayFieldSpec("TELEGRAM_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "12345678,87654321", secret = false, required = false)
             ),
-            noteAr = "احصل على التوكن من @BotFather ثم أعد تشغيل Gateway لتفعيل الربط."
+            noteAr = "احصل على الرمز من @BotFather ثم أعد تشغيل Gateway لتفعيل الربط."
         ),
         GatewayPlatformSpec(
             id = "discord",
             displayName = "Discord",
             tag = "بعيد",
             fields = listOf(
-                GatewayFieldSpec("DISCORD_BOT_TOKEN", "توكن البوت", "MTE…", secret = true, required = true),
+                GatewayFieldSpec("DISCORD_BOT_TOKEN", "رمز البوت", "MTE…", secret = true, required = true),
                 GatewayFieldSpec("DISCORD_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "معرّفات مفصولة بفاصلة", secret = false, required = false)
             )
         ),
@@ -177,8 +177,8 @@ object HermesGatewayCatalog {
             displayName = "Slack",
             tag = "بعيد",
             fields = listOf(
-                GatewayFieldSpec("SLACK_BOT_TOKEN", "توكن البوت (xoxb)", "xoxb-…", secret = true, required = true),
-                GatewayFieldSpec("SLACK_APP_TOKEN", "توكن التطبيق (xapp)", "xapp-…", secret = true, required = true),
+                GatewayFieldSpec("SLACK_BOT_TOKEN", "رمز البوت (xoxb)", "xoxb-…", secret = true, required = true),
+                GatewayFieldSpec("SLACK_APP_TOKEN", "رمز التطبيق (xapp)", "xapp-…", secret = true, required = true),
                 GatewayFieldSpec("SLACK_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "U01…,U02…", secret = false, required = false)
             )
         ),
@@ -187,11 +187,11 @@ object HermesGatewayCatalog {
             displayName = "WhatsApp",
             tag = "بعيد",
             fields = listOf(
-                GatewayFieldSpec("WHATSAPP_CLOUD_TOKEN", "توكن Cloud API (اختياري)", "EAA…", secret = true, required = false),
+                GatewayFieldSpec("WHATSAPP_CLOUD_TOKEN", "رمز Cloud API (اختياري)", "EAA…", secret = true, required = false),
                 GatewayFieldSpec("WHATSAPP_PHONE_NUMBER_ID", "معرّف رقم الهاتف (اختياري)", "109876543210", secret = false, required = false),
                 GatewayFieldSpec("WHATSAPP_ALLOWED_USERS", "الأرقام المسموحة (اختياري)", "+9665…", secret = false, required = false)
             ),
-            noteAr = "اترك التوكن فارغاً إذا كنت تستخدم ربط WhatsApp المحلي عبر الجسر."
+            noteAr = "اترك الرمز فارغاً إذا كنت تستخدم ربط WhatsApp المحلي عبر الجسر."
         ),
         GatewayPlatformSpec(
             id = "email",
@@ -298,54 +298,54 @@ object HermesLinksCatalog {
             id = "github", displayName = "GitHub",
             descriptionAr = "المستودعات والقضايا وطلبات السحب",
             envKey = "GITHUB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("read:org", "public_repo", "كتابة: repo بتصعيد"),
+            scopes = listOf("read:org", "public_repo", "كتابة: repo بموافقة إضافية"),
             mcp = LinkMcpTemplate(
                 serverName = "github", command = "/usr/local/bin/github-mcp-server",
                 args = listOf("stdio"),
                 env = mapOf("GITHUB_PERSONAL_ACCESS_TOKEN" to "\${GITHUB_PERSONAL_ACCESS_TOKEN}"),
                 installKind = "github_release"
             ),
-            noteAr = "تُثبَّت أداة الربط تلقائياً داخل التطبيق عند توصيل الحساب.",
+            noteAr = "تُجهَّز الأداة تلقائياً عند الربط.",
             settingsAr = listOf("المستودعات المسموحة", "إنشاء قضايا وطلبات سحب", "مراجعة الكود")
         ),
         LinkServiceSpec(
             id = "gmail", displayName = "Gmail",
             descriptionAr = "قراءة البريد والبحث فيه وإرساله",
             envKey = "GOOGLE_GMAIL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("gmail.readonly", "كتابة: gmail.send بتصعيد"),
-            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
+            scopes = listOf("gmail.readonly", "كتابة: gmail.send بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("التصنيفات المسموحة", "إرسال البريد", "المسودات")
         ),
         LinkServiceSpec(
             id = "calendar", displayName = "Google Calendar",
             descriptionAr = "الأحداث والمواعيد والتذكيرات",
             envKey = "GOOGLE_CALENDAR_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("calendar.readonly", "كتابة: calendar.events بتصعيد"),
-            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
+            scopes = listOf("calendar.readonly", "كتابة: calendar.events بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("التقاويم المسموحة", "إنشاء أحداث", "دعوة الحضور")
         ),
         LinkServiceSpec(
             id = "drive", displayName = "Google Drive",
             descriptionAr = "الملفات والمستندات",
             envKey = "GOOGLE_DRIVE_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("drive.metadata.readonly", "كتابة: drive.file بتصعيد"),
-            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
+            scopes = listOf("drive.metadata.readonly", "كتابة: drive.file بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("المجلدات المسموحة", "رفع الملفات", "المشاركة")
         ),
         LinkServiceSpec(
             id = "docs", displayName = "Google Docs",
             descriptionAr = "قراءة المستندات وتحريرها",
             envKey = "GOOGLE_DOCS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("documents.readonly", "كتابة: documents بتصعيد"),
-            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
+            scopes = listOf("documents.readonly", "كتابة: documents بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("المستندات المسموحة", "التحرير", "التعليقات")
         ),
         LinkServiceSpec(
             id = "sheets", displayName = "Google Sheets",
             descriptionAr = "جداول البيانات وقيم الخلايا",
             envKey = "GOOGLE_SHEETS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("spreadsheets.readonly", "كتابة: spreadsheets بتصعيد"),
-            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
+            scopes = listOf("spreadsheets.readonly", "كتابة: spreadsheets بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("الجداول المسموحة", "تعديل القيم", "إنشاء جداول")
         ),
         LinkServiceSpec(
@@ -353,30 +353,30 @@ object HermesLinksCatalog {
             descriptionAr = "جهات الاتصال وأرقامها وبريدها",
             envKey = "GOOGLE_CONTACTS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("contacts.readonly"),
-            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("البحث في الجهات", "إضافة جهات")
         ),
         LinkServiceSpec(
             id = "tasks", displayName = "Google Tasks",
             descriptionAr = "قوائم المهام ومواعيدها",
             envKey = "GOOGLE_TASKS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("tasks.readonly", "كتابة: tasks بتصعيد"),
-            noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
+            scopes = listOf("tasks.readonly", "كتابة: tasks بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("القوائم المسموحة", "إكمال المهام", "المواعيد")
         ),
         LinkServiceSpec(
             id = "outlook", displayName = "Outlook",
             descriptionAr = "بريد Microsoft وتقويمه",
             envKey = "OUTLOOK_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("Mail.Read", "Calendars.Read", "كتابة بتصعيد"),
-            noteAr = "ربط عبر المتصفح بحساب Microsoft، بلا رمز شخصي.",
+            scopes = listOf("Mail.Read", "Calendars.Read", "كتابة بموافقة إضافية"),
+            noteAr = "ربط عبر المتصفح بحساب Microsoft.",
             settingsAr = listOf("مجلدات البريد", "إرسال البريد", "أحداث التقويم")
         ),
         LinkServiceSpec(
             id = "metaai", displayName = "Meta AI",
             descriptionAr = "محادثات Meta AI",
             envKey = "META_AI_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            noteAr = "Meta لا توفّر ربطاً عاماً عبر المتصفح للتطبيقات الخارجية بعد — غير متاح حالياً بصدق، ولا يوجد رمز شخصي بديل.",
+            noteAr = "غير متاح: Meta لا توفّر ربطاً عاماً للتطبيقات.",
             available = false,
             settingsAr = listOf("المحادثات")
         ),
@@ -384,14 +384,14 @@ object HermesLinksCatalog {
             id = "gitlab", displayName = "GitLab",
             descriptionAr = "المشاريع والقضايا وطلبات الدمج",
             envKey = "GITLAB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("read_api", "read_repository", "كتابة: api بتصعيد"),
+            scopes = listOf("read_api", "read_repository", "كتابة: api بموافقة إضافية"),
             mcp = LinkMcpTemplate(
                 serverName = "gitlab", command = "npx",
                 args = listOf("-y", "@zereight/mcp-gitlab"),
                 env = mapOf("GITLAB_PERSONAL_ACCESS_TOKEN" to "\${GITLAB_PERSONAL_ACCESS_TOKEN}"),
                 installKind = "npx", npmPackage = "@zereight/mcp-gitlab"
             ),
-            noteAr = "تُجهَّز الأداة تلقائياً عند الربط وتُفحَص جاهزيتها قبل التفعيل.",
+            noteAr = "تُجهَّز الأداة عند الربط وتُفحص قبل التفعيل.",
             settingsAr = listOf("المشاريع المسموحة", "طلبات الدمج")
         ),
         LinkServiceSpec(
@@ -413,7 +413,7 @@ object HermesLinksCatalog {
             id = "slack", displayName = "Slack",
             descriptionAr = "القنوات ورسائل مساحة العمل",
             envKey = "LINK_SLACK_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("channels:read", "كتابة: chat:write بتصعيد"),
+            scopes = listOf("channels:read", "كتابة: chat:write بموافقة إضافية"),
             noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات».",
             settingsAr = listOf("القنوات المسموحة", "إرسال الرسائل")
         ),
@@ -421,7 +421,7 @@ object HermesLinksCatalog {
             id = "linear", displayName = "Linear",
             descriptionAr = "القضايا والمشاريع ودورات العمل",
             envKey = "LINEAR_API_KEY", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("read", "كتابة: write بتصعيد"),
+            scopes = listOf("read", "كتابة: write بموافقة إضافية"),
             noteAr = "ربط عبر المتصفح فقط، بلا مفتاح شخصي.",
             settingsAr = listOf("الفرق المسموحة", "إنشاء قضايا")
         )
@@ -953,7 +953,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         if (dirty > 0) " · $dirty تغيير غير محفوظ" else " · نظيف"
                 }
                 lines.size >= 4 -> "بلا مستودع Git · ${lines[3]} عنصر"
-                else -> "تعذّر فحص المجلد (Ubuntu غير جاهز؟)"
+                else -> "تعذّر فحص المجلد. تحقق من اكتمال التثبيت."
             }
         }
     }
@@ -992,7 +992,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }.getOrNull()
             }
             banner = if (result != null && result.exitCode == 0)
-                "مساحة العمل الآن $path"
+                "مساحة العمل: $path"
             else "حُفظ المسار $path لكن إنشاء المجلد لم يكتمل (Ubuntu غير جاهز؟)"
             refreshWorkspace()
         }
@@ -1136,7 +1136,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
-    /** طلب موافقة Ask معلّق من وسيط الرموز يعرضه الحوار. */
+    /** طلب موافقة Ask معلّق من وسيط الأذونات يعرضه الحوار. */
     var pendingLinkApproval by mutableStateOf<TokenBroker.ApprovalRequest?>(null)
         private set
     private var approvalCallback: ((Boolean) -> Unit)? = null
@@ -1228,7 +1228,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         linkPermissions[spec.id] = next
         TokenVault.setPermissions(appContext, spec.id, VaultPermissions(
             next.read.name, next.write.name, next.background.name))
-        banner = "حُفظ إذن ${spec.displayName} ويفرضه وسيط الرموز فعلياً."
+        banner = "حُفظ الإذن"
     }
 
     private val linksPermissionsScript get() = """
@@ -1368,14 +1368,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         get() = "الإصدار الحالي: ${updater.currentVersionName} (${updater.currentVersionCode})"
 
     init {
-        // وسيط الرموز خارج الضيف + حوار موافقة Ask + سر الوسيط للضيف.
+        // وسيط الأذونات خارج الضيف + حوار موافقة Ask + سر الوسيط للضيف.
         TokenBroker.start(appContext)
         TokenBroker.approvalHandler = { req ->
             TokenBroker.awaitApproval(req) { r, cb ->
                 scope.launch {
                     approvalCallback = cb
                     pendingLinkApproval = r
-                    banner = "الوكيل يطلب إذن ${r.kind} على ${r.serviceName} — وافق أو ارفض."
+                    banner = "يطلب الوكيل إذن ${r.kind} في ${r.serviceName}"
                 }
             }
         }
@@ -1550,8 +1550,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         RootfsInstaller.Progress.Done -> {
                             installProgress = 1f
                             installing = false
-                            banner = "اكتمل التثبيت وGateway يُقلع الآن. اختر نموذجاً للبدء."
-                            notifyInstallProgress("اكتمل التثبيت — Hermes جاهز", 100, done = true)
+                            banner = "اكتمل التثبيت. اختر نموذجاً للبدء."
+                            notifyInstallProgress("اكتمل التثبيت", 100, done = true)
                             startGateway()
                             refreshStatus(); loadHermesData()
                         }
@@ -1559,8 +1559,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             installing = false
                             ubuntuState = RunState.ERROR
                             installLog = progress.reason
-                            banner = "فشل التثبيت: ${progress.reason}"
-                            notifyInstallProgress("فشل التثبيت: ${progress.reason}", 0, done = true)
+                            banner = "تعذّر التثبيت: ${progress.reason}"
+                            notifyInstallProgress("تعذّر التثبيت: ${progress.reason}", 0, done = true)
                             CrashReporter.reportError(
                                 "install-failed",
                                 RuntimeException(
@@ -1935,7 +1935,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     while (!healthy && SystemClock.elapsedRealtime() - waitStart < 60_000L) {
                         val waited = ((SystemClock.elapsedRealtime() - waitStart) / 1000L).toInt()
                         updateReply {
-                            it.copy(text = "أُقلع Gateway الآن… ${waited}ث")
+                            it.copy(text = "Gateway: يقلع… ${waited} ث")
                         }
                         delay(1_000L)
                         healthy = withContext(Dispatchers.IO) {
@@ -1945,7 +1945,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     if (!healthy) {
                         updateReply {
                             it.copy(
-                                text = "لم يستجب Gateway خلال دقيقة. تحقق من حالة النظام ثم أعد المحاولة.",
+                                text = "لم يستجب Gateway خلال دقيقة. أعد المحاولة أو افتح «حالة النظام».",
                                 done = true, isError = true,
                                 incompleteReason = "لم يبدأ Gateway"
                             )
@@ -2014,7 +2014,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 updateReply {
                     it.copy(
                         text = sb.toString().ifBlank {
-                            "تعذر الاتصال بـHermes API: ${e.message}. تأكد أن Gateway يعمل وأن مزوّداً مفعّلاً."
+                            "تعذّر الاتصال بالوكيل. تحقق من Gateway والمزوّد ثم أعد المحاولة."
                         },
                         isError = true,
                         incompleteReason = if (sb.isEmpty()) "تعذّر الاتصال"
@@ -2098,7 +2098,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun startNextJs() {
         if (!installer.isInstalled) { banner = "التثبيت لم يكتمل بعد."; return }
         if (nextProcess?.isAlive == true) {
-            banner = "Next.js يعمل على :$previewPort"
+            banner = "المعاينة متاحة على المنفذ $previewPort"
             previewOpen = true
             return
         }
@@ -2114,7 +2114,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         TerminalManager.session(1).append("[next] $line")
                         detectPreview(line)
                         if (line.contains("Ready") || line.contains("serving")) {
-                            banner = "Next.js يعمل — بطاقة المعاينة ظهرت في المحادثة."
+                            banner = "المعاينة متاحة في المحادثة"
                             previewOpen = true
                             if (previewCard == null || previewCard?.port != "3000") {
                                 previewCard = PreviewCard("3000", "Next.js", "http://localhost:3000")
@@ -2123,7 +2123,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                 }
             } catch (e: Exception) {
-                scope.launch { banner = "فشل Next.js: ${e.message}" }
+                scope.launch { banner = "تعذّر تشغيل Next.js. أعد المحاولة." }
             } finally {
                 scope.launch { refreshStatus() }
             }
@@ -2152,8 +2152,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             } else ""
             banner = when {
                 !installer.isInstalled -> "غير مثبّت بعد."
-                healthy -> "API :8642 سليم. ${doctor.lines().lastOrNull { it.isNotBlank() } ?: ""}"
-                else -> "API لا يرد. ${doctor.lines().lastOrNull { it.isNotBlank() } ?: "شغّل Gateway."}"
+                healthy -> "Gateway: يعمل"
+                else -> "Gateway: لا يستجيب"
             }
             refreshStatus()
         }
@@ -2161,7 +2161,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun backup() {
         if (!installer.isInstalled) { banner = "لا شيء لنسخه قبل التثبيت."; return }
-        banner = "جارٍ إنشاء نسخة احتياطية من ~/.hermes…"
+        banner = "جارٍ إنشاء النسخة الاحتياطية…"
         scope.launch(Dispatchers.IO) {
             try {
                 val stamp = java.text.SimpleDateFormat(
@@ -2172,11 +2172,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     "tar -czf /root/projects/$name -C /root .hermes && ls -lh /root/projects/$name"
                 )
                 scope.launch {
-                    banner = if (result.exitCode == 0) "تم النسخ الاحتياطي: projects/$name"
-                    else "فشل النسخ: ${result.output.take(200)}"
+                    banner = if (result.exitCode == 0) "حُفظت النسخة الاحتياطية"
+                    else "تعذّر النسخ الاحتياطي. أعد المحاولة."
                 }
             } catch (e: Exception) {
-                scope.launch { banner = "فشل النسخ: ${e.message}" }
+                scope.launch { banner = "تعذّر النسخ الاحتياطي. أعد المحاولة." }
             }
         }
     }
@@ -2242,13 +2242,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             CronTask(i + 1, job.name, job.schedule, job.enabled, job.lastRun, job.id)
                         })
                     }
-                    storageText = if (sizeMb > 0) "حجم Ubuntu وHermes: $sizeMb MB" else ""
+                    storageText = if (sizeMb > 0) "الحجم: $sizeMb ميغابايت" else ""
                     memoryBaselineText = memoryText
                     memoryBaselineUser = userText
                     memoryError = null
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) { banner = "تعذر تحميل بيانات Hermes: ${e.message}" }
+                withContext(Dispatchers.Main) { banner = "تعذّر تحميل بيانات Hermes: ${e.message}" }
             }
         }
     }
@@ -2269,14 +2269,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     memorySaving = false
                     memorySaved = (memoryText == mem && userText == usr)
                     memoryError = null
-                    banner = "حُفظت الذاكرة في ~/.hermes/memories"
+                    banner = "حُفظت الذاكرة"
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     memorySaving = false
                     memorySaved = false
                     memoryError = e.message ?: "تعذّر حفظ الذاكرة"
-                    banner = "فشل حفظ الذاكرة: ${e.message}"
+                    banner = "تعذّر حفظ الذاكرة. أعد المحاولة."
                 }
             }
         }
@@ -2329,7 +2329,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     )
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
-                        banner = "فشل تعديل المهارة: ${e.message}"
+                        banner = "تعذّر تعديل المهارة. أعد المحاولة."
                         loadHermesData()
                     }
                 }
@@ -2613,11 +2613,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     banner = if (enableAfterSave) {
                         "حُفظت بيانات ${spec.displayName} وفُعّلت — أعد تشغيل Gateway لتطبيق الربط."
                     } else {
-                        "حُفظت بيانات ${spec.displayName} بأمان في ~/.hermes/.env."
+                        "حُفظت بيانات ${spec.displayName}"
                     }
                     loadGatewaysAndEnv()
                 } else {
-                    gatewayError = cfgRes.exceptionOrNull()?.message ?: "تعذر حفظ إعدادات ${spec.displayName}"
+                    gatewayError = cfgRes.exceptionOrNull()?.message ?: "تعذّر حفظ إعدادات ${spec.displayName}"
                 }
             }
         }
@@ -2651,7 +2651,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     banner = "مُسحت بيانات ${spec.displayName} وعُطّلت المنصة."
                     loadGatewaysAndEnv()
                 } else {
-                    gatewayError = envRes.exceptionOrNull()?.message ?: "تعذر مسح البيانات"
+                    gatewayError = envRes.exceptionOrNull()?.message ?: "تعذّر مسح البيانات"
                 }
             }
         }
@@ -2691,7 +2691,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                 } else {
                     if (idx >= 0) gateways[idx] = gateways[idx].copy(enabled = !enabled)
-                    gatewayError = res.exceptionOrNull()?.message ?: "تعذر تحديث حالة المنصة"
+                    gatewayError = res.exceptionOrNull()?.message ?: "تعذّر تحديث حالة المنصة"
                 }
             }
         }
@@ -2778,10 +2778,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             withContext(Dispatchers.Main) {
                 mcpBusy = false
                 if (res.isSuccess) {
-                    banner = "حُفظ خادم MCP «$cleanName» في config.yaml."
+                    banner = "حُفظ خادم MCP «$cleanName»"
                     loadMcpServers()
                 } else {
-                    mcpError = res.exceptionOrNull()?.message ?: "تعذر حفظ خادم MCP"
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذّر حفظ خادم MCP"
                 }
             }
         }
@@ -2803,7 +2803,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             withContext(Dispatchers.Main) {
                 if (res.isFailure) {
                     if (idx >= 0) mcpServers[idx] = mcpServers[idx].copy(enabled = !enabled)
-                    mcpError = res.exceptionOrNull()?.message ?: "تعذر تحديث حالة الخادم"
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذّر تحديث حالة الخادم"
                 }
             }
         }
@@ -2826,7 +2826,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     banner = "حُذف خادم MCP «$name»."
                     loadMcpServers()
                 } else {
-                    mcpError = res.exceptionOrNull()?.message ?: "تعذر حذف خادم MCP"
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذّر حذف خادم MCP"
                 }
             }
         }
@@ -3078,10 +3078,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val low = raw.lowercase()
         return when {
             raw.isBlank() -> "تعذّر تنفيذ الأمر داخل بيئة التطبيق."
-            "no such file" in low || "not found" in low -> "البيئة أو الملف المطلوب غير جاهز بعد. تأكد من اكتمال التثبيت ثم أعد المحاولة."
+            "no such file" in low || "not found" in low -> "تعذّر إكمال العملية. تحقق من اكتمال التثبيت ثم أعد المحاولة."
             "permission denied" in low -> "تعذّر الوصول إلى ملف الإعدادات بسبب الصلاحيات."
             "pyyaml" in low -> "حزمة PyYAML غير متاحة داخل بيئة Python."
-            "proot" in low -> "تعذّر تشغيل العملية داخل بيئة Linux. أعد تشغيل التطبيق أو تحقق من حالة النظام."
+            "proot" in low -> "تعذّر إكمال العملية. تحقق من اكتمال التثبيت ثم أعد المحاولة."
             "timeout" in low || "timed out" in low -> "انتهت مهلة العملية، تحقق من الاتصال ثم أعد المحاولة."
             else -> "تعذّر إكمال العملية. تحقق من حالة النظام ثم أعد المحاولة."
         }
@@ -3105,9 +3105,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         val countMatch = Regex("""found\s+(\d+)\s+tool""").find(low)
         val msg = if (countMatch != null) {
-            "اجتاز الفحص — ${countMatch.groupValues[1]} أداة متاحة. أعد تشغيل Gateway لتحديث الجلسات النشطة."
+            "الفحص سليم: ${countMatch.groupValues[1]} أداة. أعد تشغيل Gateway لتحديث الجلسات."
         } else {
-            "اجتاز الفحص واتصل بنجاح. أعد تشغيل Gateway لتحديث الجلسات النشطة."
+            "الفحص سليم. أعد تشغيل Gateway لتحديث الجلسات."
         }
         return true to msg
     }
@@ -3142,9 +3142,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             } else {
                 setLinkState(spec) {
                     it.copy(status = LinkStatus.CONNECTED, account = active.label,
-                        detail = if (active.writeGranted) "قراءة وكتابة" else "قراءة فقط — الكتابة بتصعيد",
+                        detail = if (active.writeGranted) "قراءة وكتابة" else "قراءة فقط — الكتابة بموافقة إضافية",
                         mcpEnabled = true, mcpInstallStatus = McpInstallStatus.READY,
-                        mcpInstallDetail = "أداة الربط عبر وسيط الرموز")
+                        mcpInstallDetail = "أداة الربط عبر وسيط الأذونات")
                 }
             }
         }
@@ -3187,7 +3187,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         setLinkState(spec) {
             it.copy(mcpEnabled = it.status == LinkStatus.CONNECTED,
                 mcpInstallStatus = McpInstallStatus.READY,
-                mcpInstallDetail = "أداة الربط عبر وسيط الرموز")
+                mcpInstallDetail = "أداة الربط عبر وسيط الأذونات")
         }
     }
 
@@ -3237,12 +3237,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     setLinkState(spec) {
                         it.copy(status = LinkStatus.CONNECTED, account = label,
                             detail = if (writeGranted) "قراءة وكتابة"
-                                else "قراءة فقط — الكتابة بتصعيد",
+                                else "قراءة فقط — الكتابة بموافقة إضافية",
                             mcpEnabled = true,
                             mcpInstallStatus = McpInstallStatus.READY,
-                            mcpInstallDetail = "أداة الربط عبر وسيط الرموز")
+                            mcpInstallDetail = "أداة الربط عبر وسيط الأذونات")
                     }
-                    banner = "رُبط ${spec.displayName} (${label}) — الرمز بخزنة الجهاز."
+                    banner = "رُبط ${spec.displayName} (${label})"
                 }
             }
         }
@@ -3334,7 +3334,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         if (oauth.clientId.isBlank()) {
             oauthServiceId = spec.id
             oauthState = OAuthUiState.Error(
-                "يلزم تسجيل تطبيق OAuth لهذه الخدمة مرة واحدة أولاً، ثم يُربط الحساب من المتصفح بلا رمز شخصي."
+                "الربط غير مهيأ بعد لهذه الخدمة."
             )
             return
         }
@@ -3458,9 +3458,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 linksBusyId = null
                 loadLinksStatus(force = true)
                 banner = if (revoked)
-                    "فُصل ${target.label} من ${spec.displayName} وأُلغي رمزه لدى المزوّد."
+                    "فُصل ${target.label} وأُلغي وصوله."
                 else
-                    "فُصل ${target.label} من ${spec.displayName} وحُذف رمزه من الخزنة؛ إلغاؤه لدى المزوّد لم يتأكد."
+                    "فُصل ${target.label}. لم يتأكد إلغاء الوصول لدى الخدمة."
             }
         }
     }
@@ -3480,7 +3480,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             val result = try { runner.runShellCapture(cmd) } catch (e: Exception) { null }
             scope.launch {
                 banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() }
-                    ?: "نُفذ أمر Cron: $action"
+                    ?: "نُفّذ الإجراء"
                 loadHermesData()
             }
         }
@@ -3494,7 +3494,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             } catch (e: Exception) { null }
             scope.launch {
                 banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() }
-                    ?: "أُرسل طلب إنشاء المهمة إلى Hermes Cron"
+                    ?: "أُنشئت المهمة المجدولة"
                 loadHermesData()
             }
         }
@@ -3573,9 +3573,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     updateStatus = if (info != null) {
                         "يوجد تحديث: ${info.versionName} (${info.versionCode})" +
                             if (info.notes.isNotBlank()) "\n${info.notes}" else ""
-                    } else "التطبيق محدّث. $appVersionText"
+                    } else "أحدث إصدار مثبت. $appVersionText"
                     if (info != null) {
-                        banner = "يوجد تحديث للتطبيق: ${info.versionName} — يُنزَّل الآن تلقائياً."
+                        banner = "تحديث متاح: ${info.versionName}. جارٍ التنزيل…"
                     }
                 }
                 if (silent && info != null) {
@@ -3587,7 +3587,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    if (!silent) updateStatus = "فشل فحص التحديث: ${e.message}"
+                    if (!silent) updateStatus = "تعذّر فحص التحديث. أعد المحاولة."
                 }
             } finally {
                 if (!autoDownload) {
@@ -3622,7 +3622,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    updateStatus = "فشل تنزيل التحديث: ${e.message}"
+                    updateStatus = "تعذّر تنزيل التحديث. أعد المحاولة."
                 }
             } finally {
                 withContext(Dispatchers.Main) { updateBusy = false }
@@ -3636,7 +3636,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         updateStatus = "جارٍ تحديث السكربتات من GitHub…"
         scope.launch(Dispatchers.IO) {
             val report = try { updater.updateScripts() }
-            catch (e: Exception) { "فشل تحديث السكربتات: ${e.message}" }
+            catch (e: Exception) { "تعذّر تحديث السكربتات. أعد المحاولة." }
             withContext(Dispatchers.Main) {
                 updateStatus = report
                 updateBusy = false

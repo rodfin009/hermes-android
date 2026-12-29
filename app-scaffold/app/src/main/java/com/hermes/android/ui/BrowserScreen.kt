@@ -312,7 +312,7 @@ object HermesBrowser {
                 (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager)
                     .enqueue(req)
                 lastActionAr = "بدأ تنزيل $name"
-            }.onFailure { lastActionAr = "فشل بدء التنزيل: ${it.message ?: "خطأ غير معروف"}" }
+            }.onFailure { lastActionAr = "تعذّر بدء التنزيل. أعد المحاولة." }
         }
         webViews[tab.id] = wv
         if (tab.url.startsWith("http://") || tab.url.startsWith("https://") || tab.url == "about:blank") wv.loadUrl(tab.url)
@@ -673,13 +673,13 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                 else MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.semantics {
                     contentDescription =
-                        if (HermesBrowser.userControl) "إعادة التحكم للنموذج"
+                        if (HermesBrowser.userControl) "إعادة التحكم إلى الوكيل"
                         else "تولّي التحكم بالمتصفح"
                     role = Role.Button
                 }
             ) {
                 Text(
-                    if (HermesBrowser.userControl) "أعد للنموذج"
+                    if (HermesBrowser.userControl) "إعادة التحكم إلى الوكيل"
                     else "تولَّ التحكم",
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     style = MaterialTheme.typography.labelMedium,
@@ -814,7 +814,7 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "يسمح النموذج باستخدام $host؟",
+                        "يطلب الوكيل فتح $host؟",
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -822,7 +822,7 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                         Text("سماح")
                     }
                     TextButton(onClick = { HermesBrowser.setPermission(host, "deny") }) {
-                        Text("منع")
+                        Text("رفض")
                     }
                 }
             }
@@ -836,13 +836,13 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                 ) {
                     Text(
                         "إذن الموقع: " + when (HermesBrowser.permissionFor(host)) {
-                            "allow" -> "سماح"; "deny" -> "منع"; else -> "سؤال"
+                            "allow" -> "سماح"; "deny" -> "رفض"; else -> "اسأل"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
-                    listOf("allow" to "سماح", "ask" to "سؤال", "deny" to "منع")
+                    listOf("allow" to "سماح", "ask" to "اسأل", "deny" to "رفض")
                         .forEach { (value, label) ->
                             val selected = HermesBrowser.permissionFor(host) == value
                             Surface(
@@ -883,7 +883,7 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
             if (HermesBrowser.multiProfileSupported)
                 "الجلسات محفوظة لكل ملف حساب ولا تُمسح مع الكاش."
             else
-                "هذا WebView لا يدعم ملفات منفصلة؛ الجلسة الافتراضية محفوظة، وحساب ثانٍ قد يشاركها.",
+                "جلسة واحدة محفوظة؛ حساب ثانٍ قد يشاركها.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)

@@ -157,7 +157,7 @@ fun inferToolFailure(preview: String): Boolean {
     return listOf(
         "traceback (most recent call last)", "exception:", "error:", "failed:",
         "command not found", "permission denied", "no such file or directory",
-        "خطأ:", "فشل:", "تعذّر", "تعذر"
+        "خطأ:", "فشل:", "تعذّر", "تعذّر"
     ).any { t.startsWith(it) || t.contains("\n$it") }
 }
 
@@ -723,7 +723,7 @@ private fun WelcomeEmpty(
                 Spacer(Modifier.height(16.dp))
                 Appear(60) {
                     Text(
-                        "مرحباً، أنا Hermes",
+                        "بمَ أبدأ؟",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
@@ -774,7 +774,7 @@ private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit)
         color = warning.copy(alpha = 0.12f),
         border = BorderStroke(1.dp, warning.copy(alpha = 0.4f)),
         modifier = Modifier.semantics {
-            contentDescription = "مفتاح API مطلوب للمزوّد $providerName"
+            contentDescription = "أدخل مفتاح API لـ$providerName للمتابعة"
         }
     ) {
         Row(
@@ -784,7 +784,7 @@ private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit)
         ) {
             HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(16.dp), tint = warning)
             Text(
-                "مفتاح API مطلوب",
+                "أدخل مفتاح API",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1039,7 +1039,7 @@ private fun ChatInputBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "محجوزة: $queuedText",
+                    "في الانتظار: $queuedText",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1348,7 +1348,7 @@ private fun WaitingForReply(msg: ChatMessage) {
         TypingDots()
         if (elapsed >= 3) {
             Text(
-                "بانتظار أول رد… ${elapsed}ث",
+                "بانتظار الرد… ${elapsed}ث",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1462,7 +1462,7 @@ private fun ThinkingPanel(
         running && runningStep != null ->
             if (runningStep.kind == ChatActivityStep.Kind.TOOL) "يشغّل ${hermesToolSpec(runningStep.title).titleAr}…"
             else "يشغّل ${runningStep.title}…"
-        running -> "يعمل…"
+        running -> "جارٍ التنفيذ…"
         else -> buildString {
             if (hasReasoning) {
                 append("فكّر")

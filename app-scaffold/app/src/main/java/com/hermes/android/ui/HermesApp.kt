@@ -698,7 +698,7 @@ private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) 
         title = {
             Text(
                 when (step) {
-                    0 -> "أهلاً بك — تثبيت Ubuntu وHermes"
+                    0 -> "تثبيت Hermes"
                     1 -> "اختر المزوّد والنموذج"
                     2 -> "مساحة عملك"
                     else -> "الأذونات"
@@ -738,13 +738,13 @@ private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) 
                             if (state.modelName.isBlank()) " · لم يُختر نموذج بعد"
                             else " · النموذج: ${state.modelName}")
                         if (state.providerMissingKey) {
-                            Text("ينقص مفتاح API لهذا المزوّد.",
+                            Text("مفتاح API غير مُدخل",
                                 color = MaterialTheme.colorScheme.error)
                         }
                         Button(onClick = onOpenProviders) { Text("فتح المزوّدين والنماذج") }
                     }
                     2 -> {
-                        Text("ينشئ النموذج مشاريعه داخل ${state.workspacePath}. " +
+                        Text("تُحفظ المشاريع في مساحة العمل: ${state.workspacePath}. " +
                             "سمِّ مشروعك الأول أو اتركه فارغاً.")
                         OutlinedTextField(
                             value = projectName,
@@ -757,7 +757,7 @@ private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) 
                     else -> {
                         Text("الإشعارات: ${if (state.notificationsGranted) "مسموحة" else "غير مسموحة"} · " +
                             "استثناء البطارية: ${if (state.batteryExempt) "مفعّل" else "غير مفعّل"}. " +
-                            "يمكن ضبطهما لاحقاً من الإعدادات حتى يعمل الوكيل بالخلفية.")
+                            "يمكن ضبطهما لاحقاً من الإعدادات.")
                     }
                 }
             }

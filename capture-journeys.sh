@@ -38,7 +38,7 @@ adb shell pm revoke $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell pm revoke $PKG android.permission.CAMERA 2>/dev/null
 adb shell svc wifi disable; adb shell svc data disable; sleep 2
 launch; shot j0-fresh-wizard-offline
-grep -q "أهلاً بك" shots/j0-fresh-wizard-offline.xml || fail "J0 wizard absent"
+grep -q "تثبيت Hermes" shots/j0-fresh-wizard-offline.xml || fail "J0 wizard absent"
 grep -q "بدء التثبيت" shots/j0-fresh-wizard-offline.xml || fail "J0 explicit install start absent (auto-install?)"
 tap "التالي" exact; sleep 2; shot j0-provider-step
 tap "التالي" exact; sleep 2; shot j0-workspace-step
@@ -178,7 +178,7 @@ adb shell dumpsys package $PKG > shots/j10-release-package.txt
 grep -E "versionCode|versionName|flags=" shots/j10-release-package.txt | head > shots/j10-release-summary.txt; cat shots/j10-release-summary.txt
 if grep -q DEBUGGABLE shots/j10-release-package.txt; then fail "J10 release debuggable"; fi
 launch; shot j10-release-launch
-if grep -q "أهلاً بك" shots/j10-release-launch.xml; then fail "J10 data not preserved (wizard returned)"; fi
+if grep -q "تثبيت Hermes" shots/j10-release-launch.xml; then fail "J10 data not preserved (wizard returned)"; fi
 # J0/J8 filled-disk literal: leave <6GB, explicit install must fail honestly, then cleanup
 adb shell pm clear $PKG >/dev/null; sleep 1
 AVAIL_KB=$(adb shell df /data | awk 'NR==2{print $4}' | tr -d '\r')

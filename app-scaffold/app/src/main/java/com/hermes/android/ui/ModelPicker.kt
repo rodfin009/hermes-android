@@ -133,7 +133,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     val needsKey = provider.keyRequired && !hasKey
     val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.88f
     val emptyMessage = when {
-        provider.keyRequired && !hasKey -> "أضف مفتاح API لهذا المزوّد لتُجلب نماذجه تلقائياً."
+        provider.keyRequired && !hasKey -> "أدخل مفتاح API لجلب النماذج."
         fetchError != null -> fetchError ?: ""
         provider.defaultBaseUrl == null -> "اكتب اسم النموذج في البحث بالأعلى ثم اضغط «استخدام»."
         else -> "لا نماذج محفوظة بعد — اكتب اسم النموذج بالأعلى أو حدّث القائمة."

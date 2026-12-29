@@ -88,7 +88,7 @@ private fun openExternal(ctx: Context, url: String) {
 private fun arabicWebError(desc: String?): String {
     val d = desc.orEmpty()
     return when {
-        d.contains("CONNECTION_REFUSED", true) -> "لا يوجد خادم يعمل على هذا العنوان داخل Ubuntu بعد."
+        d.contains("CONNECTION_REFUSED", true) -> "لا خادم على هذا العنوان بعد"
         d.contains("TIMED_OUT", true) -> "انتهت مهلة الاتصال بالخادم."
         d.contains("NAME_NOT_RESOLVED", true) -> "تعذّر العثور على هذا العنوان."
         d.contains("INTERNET_DISCONNECTED", true) -> "لا يوجد اتصال بالشبكة."
@@ -314,7 +314,7 @@ fun PreviewInlineCard(
                         StatusDot(if (serverAlive) RunState.RUNNING else RunState.STOPPED)
                         Spacer(Modifier.width(HermesSpacing.xs))
                         Text(
-                            if (serverAlive) "الخادم يعمل داخل Ubuntu" else "الخادم متوقف حالياً",
+                            if (serverAlive) "الخادم يستجيب" else "الخادم متوقف حالياً",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -735,7 +735,7 @@ fun PreviewScreen(state: HermesUiState, onBack: () -> Unit, onAskAgent: (String)
                                 "اطلب من الوكيل إصلاحه",
                                 Modifier.fillMaxWidth()
                             ) {
-                                onAskAgent("المعاينة على $url لا تعمل. افحص الخادم وأصلحه ثم أعد تشغيله.")
+                                onAskAgent("لا يستجيب $url. أصلح الخادم وأعد تشغيله.")
                             }
                         }
                     }

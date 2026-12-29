@@ -69,9 +69,9 @@ import com.hermes.android.oauth.OAuthUiState
 
 /**
  * صفحة الروابط مثل Muse: قائمة نظيفة ببحث، كل خدمة صف واحد بأيقونتها الأصلية
- * واسمها و«التوصيل» بالجهة المقابلة تتحول «عرض» عند التوصيل. «عرض» تفتح صفحة
+ * واسمها و«ربط» بالجهة المقابلة تتحول «عرض» عند ربط. «عرض» تفتح صفحة
  * الخدمة: الحسابات وإضافة حساب، أذونات قراءة/كتابة/خلفية سماح/اسأل/رفض مطبقة
- * فعلياً، إعدادات بحسب موضوع الخدمة، وإلغاء الربط.
+ * فعلياً، إعدادات بحسب موضوع الخدمة، وفصل.
  */
 @Composable
 fun LinksScreen(state: HermesUiState) {
@@ -125,12 +125,12 @@ fun LinksScreen(state: HermesUiState) {
     }
     pendingDisconnect?.let { spec ->
         ConfirmDialog(
-            title = "إلغاء ربط ${spec.displayName}؟",
+            title = "فصل ${spec.displayName}؟",
             text = (if (spec.mcp != null)
                 "سيُحذف رمز الوصول من الجهاز وتُعطَّل الأدوات المرتبطة بهذه الخدمة. "
             else "سيُحذف رمز الوصول المحفوظ من الجهاز. ") +
                 "لإبطال الوصول نهائياً احذف التطبيق من حساب المزوّد أيضاً.",
-            confirmLabel = "إلغاء الربط",
+            confirmLabel = "فصل",
             onConfirm = {
                 state.disconnectLink(spec)
                 pendingDisconnect = null
@@ -179,7 +179,7 @@ private fun LinksListScreen(
         item {
             if (query.isEmpty()) {
                 Text(
-                    "اربط حساباتك أو اختر خدمة لإدارة أذوناتها.",
+                    "اختر خدمة لربطها أو إدارة أذوناتها.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.onSurfaceVariant
                 )
@@ -241,7 +241,7 @@ private fun LinksListScreen(
             }
         }
         listOf(
-            "متصلة" to connected,
+            "مربوط" to connected,
             "متاحة للربط" to available,
             "غير متاحة حالياً" to unavailable
         ).forEach { (title, specs) ->
@@ -365,7 +365,7 @@ private fun LinkRow(
                 BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.55f)), onView)
             isError -> PillAction("إعادة", c.error.copy(alpha = 0.14f), c.error,
                 BorderStroke(1.dp, c.error.copy(alpha = 0.35f)), onConnect)
-            else -> PillAction("التوصيل", c.primary, c.onPrimary, null, onConnect)
+            else -> PillAction("ربط", c.primary, c.onPrimary, null, onConnect)
         }
     }
 }
@@ -559,7 +559,7 @@ private fun LinkDetailScreen(
                 ) {
                     HermesIcon(HermesIcons.Add, null, Modifier.size(18.dp), tint = c.primary)
                     Text(
-                        if (connected) "إضافة حساب جديد" else "التوصيل عبر المتصفح",
+                        if (connected) "إضافة حساب جديد" else "ربط عبر المتصفح",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold, color = c.primary
                     )
@@ -592,7 +592,7 @@ private fun LinkDetailScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                "الأذونات مفروضة فعلياً: الرموز بخزنة الجهاز (Keystore) خارج بيئة الوكيل، وكل طلب يمر بوسيط يفرض قراءة/كتابة/خلفية سماح/اسأل/رفض. الربط الافتراضي قراءة فقط؛ الكتابة تحتاج تصعيد موافقة.",
+                "رموز الوصول في خزنة الجهاز، وكل طلب يمر بوسيط الأذونات. الربط قراءة فقط؛ الكتابة بموافقة إضافية.",
                 Modifier.padding(HermesSpacing.md),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
             )
@@ -603,7 +603,7 @@ private fun LinkDetailScreen(
                 onClick = onStepUp, enabled = !busy,
                 modifier = Modifier.fillMaxWidth().height(44.dp),
                 shape = RoundedCornerShape(HermesRadius.md)
-            ) { Text("تصعيد: منح نطاق الكتابة", fontWeight = FontWeight.SemiBold) }
+            ) { Text("موافقة إضافية: منح نطاق الكتابة", fontWeight = FontWeight.SemiBold) }
         }
 
         // إعدادات بحسب موضوع الخدمة + النطاقات + حالة الأداة
@@ -694,7 +694,7 @@ private fun LinkDetailScreen(
                 shape = RoundedCornerShape(HermesRadius.md),
                 border = BorderStroke(1.dp, c.error.copy(alpha = 0.35f))
             ) {
-                Text("إلغاء الربط", color = c.error, fontWeight = FontWeight.SemiBold)
+                Text("فصل", color = c.error, fontWeight = FontWeight.SemiBold)
             }
         }
         Spacer(Modifier.height(HermesSpacing.lg))
@@ -715,7 +715,7 @@ private fun mcpStatusText(link: LinkConnectionState): String = when {
     link.mcpInstallStatus == McpInstallStatus.CHECKING -> "جارٍ فحص الأداة…"
     link.mcpInstallStatus == McpInstallStatus.FAILED -> "تعذّر تجهيز الأداة"
     link.status == LinkStatus.CONNECTED && link.mcpEnabled &&
-        link.mcpInstallStatus == McpInstallStatus.READY -> "الأدوات جاهزة ومفعّلة"
+        link.mcpInstallStatus == McpInstallStatus.READY -> "الأدوات مفعّلة"
     link.status == LinkStatus.CONNECTED && link.mcpEnabled -> "بانتظار فحص الأداة"
     link.status == LinkStatus.CONNECTED -> "الأدوات غير مفعّلة"
     else -> "تُجهَّز عند الربط"
@@ -725,11 +725,11 @@ private fun mcpStatusText(link: LinkConnectionState): String = when {
 private fun StatusDot(status: LinkStatus, available: Boolean) {
     val c = MaterialTheme.colorScheme
     val (label, color) = when {
-        status == LinkStatus.CONNECTED -> "متصل" to MaterialTheme.semanticColors.success
+        status == LinkStatus.CONNECTED -> "مربوط" to MaterialTheme.semanticColors.success
         status == LinkStatus.CHECKING -> "جارٍ التحقق" to MaterialTheme.semanticColors.warning
         status == LinkStatus.ERROR && available -> "خطأ في الربط" to c.error
         !available -> "غير متاح بعد" to c.onSurfaceVariant
-        else -> "غير متصل" to c.onSurfaceVariant
+        else -> "غير مربوط" to c.onSurfaceVariant
     }
     Surface(
         shape = RoundedCornerShape(999.dp),
@@ -927,7 +927,7 @@ private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss:
                         style = MaterialTheme.typography.bodySmall
                     )
                     is OAuthUiState.Success -> Text(
-                        "تم الربط بنجاح.", style = MaterialTheme.typography.bodyMedium
+                        "رُبط الحساب", style = MaterialTheme.typography.bodyMedium
                     )
                 }
             }

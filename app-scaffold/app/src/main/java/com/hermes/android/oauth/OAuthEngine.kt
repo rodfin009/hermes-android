@@ -143,7 +143,7 @@ object OAuthEngine {
 
     fun startDeviceFlow(service: OAuthService, write: Boolean = false, emit: (OAuthUiState) -> Unit) {
         deviceWrite = write
-        if (service.clientId.isBlank()) { emit(OAuthUiState.Error("لم يُسجَّل OAuth لهذه الخدمة بعد — يلزم تسجيل تطبيق OAuth مرة واحدة.")); return }
+        if (service.clientId.isBlank()) { emit(OAuthUiState.Error("الربط غير مهيأ بعد لهذه الخدمة.")); return }
         try {
             val json = httpForm(service.deviceCodeUrl,
                 "client_id=${enc(service.clientId)}&scope=${enc((service.scopes + if (write) service.writeScopes else emptyList()).joinToString(" "))}")
@@ -270,7 +270,7 @@ object OAuthEngine {
  * ربط Google الحقيقي عبر Play services AuthorizationClient بالعميل الأندرويدي
  * المسجل (حزمة + SHA-1): بلا متصفح، بلا سر عميل، بلا رمز شخصي. يُرجع رمز
  * وصول قصير العمر فقط (لا refresh token)؛ عند انتهائه يُجدَّد صامتاً ما دامت
- * الموافقة قائمة، وإلا يضغط المستخدم «التوصيل» من جديد.
+ * الموافقة قائمة، وإلا يضغط المستخدم «ربط» من جديد.
  */
 object GoogleAuthorization {
 
@@ -343,7 +343,7 @@ object GoogleAuthorization {
             CommonStatusCodes.NETWORK_ERROR ->
                 "تعذّر الاتصال بـGoogle. تحقق من الإنترنت ثم أعد المحاولة."
             CommonStatusCodes.DEVELOPER_ERROR ->
-                "رفضت Google طلب الربط (رمز ${code}): توقيع التطبيق أو تسجيله لا يطابق عميل Google المسجل."
+                "رفضت Google الربط (${code}). إعداد التطبيق لا يطابق التسجيل."
             CommonStatusCodes.API_NOT_CONNECTED, CommonStatusCodes.SERVICE_DISABLED,
             CommonStatusCodes.SERVICE_VERSION_UPDATE_REQUIRED ->
                 "خدمات Google Play غير متاحة أو تحتاج تحديثاً على هذا الجهاز (رمز ${code})."

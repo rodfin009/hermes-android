@@ -57,7 +57,7 @@ class RootfsInstaller(private val context: Context) {
             // rootfs مستخرج بمعمارية خاطئة (مثلاً ARM64 على محاكي x86_64 من
             // محاولة سابقة) لا يمكن تشغيله؛ امسحه وأعد التنزيل بالصحيحة.
             if (isRootfsExtracted && !rootfsArchMatches(spec)) {
-                onProgress(Progress.Log("rootfs بمعمارية غير مناسبة لهذا الجهاز؛ إعادة التنزيل…"))
+                onProgress(Progress.Log("ملف التثبيت غير مناسب لهذا الجهاز؛ إعادة التنزيل…"))
                 rootfsDir.deleteRecursively()
                 rootfsDir.mkdirs()
             }
@@ -65,7 +65,7 @@ class RootfsInstaller(private val context: Context) {
             if (!isRootfsExtracted) {
                 val free = context.filesDir.usableSpace
                 check(free > 6L * 1024 * 1024 * 1024) {
-                    "مساحة غير كافية: يلزم نحو 6GB حرة، المتاح ${free / (1024 * 1024)}MB"
+                    "مساحة غير كافية: يلزم نحو 6 غيغابايت حرة، المتاح ${free / (1024 * 1024)}MB"
                 }
                 val tarball = File(context.cacheDir, "ubuntu-base-${spec.arch}.tar.gz")
                 download(tarball, spec) { pct -> onProgress(Progress.Downloading(pct)) }
@@ -73,7 +73,7 @@ class RootfsInstaller(private val context: Context) {
                 val actual = sha256(tarball)
                 if (actual != spec.sha256) {
                     tarball.delete() // لا تحتفظ بملف فاسد يعيد الفشل للأبد
-                    error("بصمة rootfs غير مطابقة؛ حُذف الملف الفاسد، أعد المحاولة")
+                    error("ملف التثبيت تالف؛ حُذف، أعد المحاولة")
                 }
                 onProgress(Progress.Extracting)
                 val staging = File(context.filesDir, "ubuntu-rootfs.staging")
@@ -87,7 +87,7 @@ class RootfsInstaller(private val context: Context) {
                     File(staging, ".rootfs-manifest").writeText(
                         "arch=${spec.arch}\nsha256=${spec.sha256}\nfiles=$count\n")
                     rootfsDir.deleteRecursively()
-                    check(staging.renameTo(rootfsDir)) { "تعذر تثبيت rootfs المستخرج" }
+                    check(staging.renameTo(rootfsDir)) { "تعذّر تثبيت rootfs المستخرج" }
                 } catch (e: Exception) {
                     staging.deleteRecursively()
                     throw e
@@ -106,7 +106,7 @@ class RootfsInstaller(private val context: Context) {
             val setupCode = runner.runStreaming(runner.execScript("setup-ubuntu.sh")) {
                 onProgress(Progress.Log(it))
             }
-            check(setupCode == 0) { "setup-ubuntu.sh فشل بكود $setupCode" }
+            check(setupCode == 0) { "تعذّر إعداد Ubuntu (رمز $setupCode)" }
 
             onProgress(Progress.InstallingHermes)
             val hermesCode = runner.runStreaming(runner.execScript("install-hermes.sh")) {
@@ -136,7 +136,7 @@ class RootfsInstaller(private val context: Context) {
             HttpURLConnection.HTTP_OK -> existing = 0L // الخادم تجاهل Range
             HttpURLConnection.HTTP_PARTIAL -> Unit
             416 -> { dest.delete(); error("ملف تنزيل قديم غير صالح حُذف؛ أعد المحاولة") }
-            else -> error("تنزيل rootfs فشل: HTTP ${conn.responseCode}")
+            else -> error("تعذّر تنزيل ملف التثبيت (${conn.responseCode}). أعد المحاولة.")
         }
         val total = existing + conn.contentLengthLong.coerceAtLeast(0)
         conn.inputStream.buffered(64 * 1024).use { input ->

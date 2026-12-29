@@ -75,7 +75,7 @@ class UpdateManager(private val context: Context) {
                         if (n < 0) break
                         output.write(buf, 0, n)
                         done += n
-                        if (done > 300L * 1024 * 1024) throw IllegalStateException("APK أكبر من الحد المسموح")
+                        if (done > 300L * 1024 * 1024) throw IllegalStateException("ملف التحديث غير صالح؛ رُفض التثبيت.")
                         onProgress(if (total > 0) done.toFloat() / total else -1f)
                     }
                 }
@@ -85,7 +85,7 @@ class UpdateManager(private val context: Context) {
         }
         if (out.length() == 0L) throw IllegalStateException("APK فارغ بعد التنزيل")
         if (out.length() != info.sizeBytes) {
-            out.delete(); throw IllegalStateException("حجم APK لا يطابق manifest")
+            out.delete(); throw IllegalStateException("ملف التحديث غير صالح؛ رُفض التثبيت.")
         }
         if (true) {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -95,7 +95,7 @@ class UpdateManager(private val context: Context) {
             }
             val hex = digest.digest().joinToString("") { "%02x".format(it) }
             if (!hex.equals(info.sha256, ignoreCase = true)) {
-                out.delete(); throw IllegalStateException("بصمة APK لا تطابق manifest — رُفض التثبيت")
+                out.delete(); throw IllegalStateException("ملف التحديث غير صالح؛ رُفض التثبيت.")
             }
         }
         return out
