@@ -196,7 +196,7 @@ object HermesBrowser {
         saveTabs()
     }
 
-    fun setUserControl(v: Boolean) {
+    fun updateUserControl(v: Boolean) {
         userControl = v
         lastActionAr = if (v) "أنت تتحكم بالمتصفح الآن" else "النموذج يتحكم بالمتصفح"
     }
@@ -634,7 +634,7 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit) {
             )
             Spacer(Modifier.weight(1f))
             Surface(
-                onClick = { HermesBrowser.setUserControl(!HermesBrowser.userControl) },
+                onClick = { HermesBrowser.updateUserControl(!HermesBrowser.userControl) },
                 shape = CircleShape,
                 color = if (HermesBrowser.userControl)
                     MaterialTheme.colorScheme.primaryContainer

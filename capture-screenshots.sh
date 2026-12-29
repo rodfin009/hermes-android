@@ -197,12 +197,18 @@ if [ "$PART" = "3" ]; then
   echo
   send_prompt() {
     local text="$1"
-    adb shell input tap 540 2258
-    sleep 2
-    adb shell input text "$text"
-    sleep 1
-    tap "إرسال الرسالة" desc || tap "حجز الرسالة بعد الرد الحالي" desc
-    sleep 1
+    local plain="${text//%s/ }"
+    local attempt
+    for attempt in 1 2 3; do
+      adb shell input tap 540 2258
+      sleep 2
+      if [ "$attempt" = "1" ]; then adb shell input text "$text"; sleep 1; fi
+      tap "إرسال الرسالة" desc || tap "حجز الرسالة بعد الرد الحالي" desc
+      sleep 2
+      dump_ui send-check
+      if ! grep -qF "$plain" shots/send-check.xml; then break; fi
+      echo "SEND RETRY $attempt: text still in composer: $plain"
+    done
     adb shell input keyevent 111
   }
   shot 30-live-empty
@@ -211,7 +217,12 @@ if [ "$PART" = "3" ]; then
   adb shell input tap 540 2258; sleep 2
   adb shell input text "NEMOTRONCHAT"
   sleep 1; tap "إرسال الرسالة" desc
-  sleep 1; shot 49-nemotron-reasoning-mid
+  sleep 1; dump_ui nemotron-send-check
+  if grep -qF "NEMOTRONCHAT" shots/nemotron-send-check.xml; then
+    echo "NEMOTRON SEND RETRY"
+    tap "إرسال الرسالة" desc; sleep 1
+  fi
+  shot 49-nemotron-reasoning-mid
   sleep 4; shot 50-nemotron-done
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
   send_prompt "THINKTAG"
