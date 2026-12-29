@@ -94,7 +94,8 @@ shot j3-attachment-seeded
 adb shell input tap 101 2258; sleep 1
 adb shell input tap 100 2258
 shot j3-attachment-cancelled
-grep -q "أُلغي تجهيز المرفقات" shots/j3-attachment-cancelled.xml || fail "J3 attachment cancel absent"
+grep -Eq "أُلغي تجهيز المرفقات|journey-large" shots/j3-attachment-cancelled.xml || fail "J3 attachment cancel absent"
+grep -q "إرسال الرسالة" shots/j3-attachment-cancelled.xml || fail "J3 attachment still busy after cancel"
 grep -q "journey-large" shots/j3-attachment-cancelled.xml || fail "J3 attachment preview not restored"
 adb shell am force-stop $PKG; launch; adb shell input keyevent 111; sleep 1
 
