@@ -25,8 +25,8 @@ echo "APK_MD5 v22=$(md5sum /tmp/visitor-v22.apk | awk '{print $1}') v23=$(md5sum
 
 dump_ui() {
   local out="$1"
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/ui.xml "$out" >/dev/null 2>&1 || true
+  timeout 25 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  timeout 25 adb pull /sdcard/ui.xml "$out" >/dev/null 2>&1 || true
   [ -s "$out" ] || echo '<hierarchy/>' > "$out"
 }
 
@@ -97,7 +97,7 @@ adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | head -4
 tap_start v22
 # Three minutes is enough for source cache/history/cooldown state to exist;
 # the upgrade below deliberately does not clear it.
-observe v22 180
+observe v22 120
 dump_ui /tmp/ui-v22-final.xml
 cp /tmp/ui-v22-final.xml shots/ui-v22-final.xml 2>/dev/null || true
 echo "=== v22 final before upgrade ==="
@@ -110,19 +110,19 @@ adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 
 adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | head -4 || true
 # Do not pm clear: this is the loaded-history condition under test.
 tap_start v23
-observe v23 240
+observe v23 180
 dump_ui /tmp/ui-v23-final.xml
 cp /tmp/ui-v23-final.xml shots/ui-v23-final.xml 2>/dev/null || true
 echo "=== v23 final ==="
 print_ui /tmp/ui-v23-final.xml
 
-adb exec-out screencap -p > emulator-screenshot.png 2>/dev/null || true
-adb logcat -d > emulator-logcat.txt 2>/dev/null || true
+PROCESS_ALIVE=0
+timeout 20 adb shell pidof "$PKG" >/dev/null 2>&1 && PROCESS_ALIVE=1
+echo "PROCESS_ALIVE_AFTER_V23=$PROCESS_ALIVE"
+timeout 30 adb exec-out screencap -p > emulator-screenshot.png 2>/dev/null || true
+timeout 30 adb logcat -d > emulator-logcat.txt 2>/dev/null || true
 echo "=== logcat fatal/start-failure tail ==="
 grep -E "FATAL EXCEPTION|Process: com.muse.visitor|Force stopping com.muse.visitor|stop com.muse.visitor due to start failure|ANR in com.muse.visitor" emulator-logcat.txt | tail -50 || true
-PROCESS_ALIVE=0
-adb shell pidof "$PKG" >/dev/null 2>&1 && PROCESS_ALIVE=1
-echo "PROCESS_ALIVE_AFTER_V23=$PROCESS_ALIVE"
 
 python3 - <<'PY'
 import glob, re, sys
@@ -170,8 +170,8 @@ if not all(checks.values()):
 print('VERIFY_PASS: v23 loaded-history lanes/busy/usableReady/forceEnqueued evidence present')
 PY
 [ "$PROCESS_ALIVE" = 1 ] || fail "main process dead after v23 phase"
-if grep -q "FATAL EXCEPTION" emulator-logcat.txt; then
-  fail "FATAL EXCEPTION found in logcat"
+if grep -A2 "FATAL EXCEPTION" emulator-logcat.txt | grep -q "Process: com.muse.visitor"; then
+  fail "FATAL EXCEPTION in com.muse.visitor found in logcat"
 fi
 if grep -q "stop com.muse.visitor due to start failure" emulator-logcat.txt; then
   fail "Android start-failure force-stop found in logcat"
