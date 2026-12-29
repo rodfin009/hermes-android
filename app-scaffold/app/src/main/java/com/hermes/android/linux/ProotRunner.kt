@@ -28,7 +28,33 @@ class ProotRunner(private val context: Context) {
         File(context.cacheDir, "tmp").mkdirs()
         prootTmp.mkdirs()
         rootfsDir.mkdirs()
+        File(rootfsDir, "root/workspace").mkdirs()
+        File(rootfsDir, "root/projects").mkdirs()
+        migrateLegacyWorkspace()
         dirsReady = true
+    }
+
+    /**
+     * مساحة عمل واحدة: ~/workspace مربوطة على filesDir/projects نفسه
+     * (نفس مجلد /root/projects القديم). قبل أول ربط ننقل محتوى
+     * rootfs/root/workspace القديم حتى لا يختفي خلف الربط.
+     */
+    private fun migrateLegacyWorkspace() {
+        val marker = File(context.filesDir, ".workspace-migrated")
+        if (marker.exists()) return
+        runCatching {
+            val legacy = File(rootfsDir, "root/workspace")
+            val dest = File(context.filesDir, "projects")
+            legacy.listFiles()?.forEach { child ->
+                var target = File(dest, child.name)
+                var n = 1
+                while (target.exists()) {
+                    target = File(dest, "${child.name}-old${n++}")
+                }
+                child.copyRecursively(target, overwrite = false)
+            }
+            marker.writeText("1")
+        }
     }
 
     private companion object {
@@ -41,6 +67,7 @@ class ProotRunner(private val context: Context) {
         "-b", "/proc",
         "-b", "/sys",
         "-b", "${File(context.filesDir, "projects").absolutePath}:/root/projects",
+        "-b", "${File(context.filesDir, "projects").absolutePath}:/root/workspace",
         "-b", "${File(context.cacheDir, "tmp").absolutePath}:/tmp"
     )
 
@@ -115,4 +142,21 @@ class ProotRunner(private val context: Context) {
 
     fun runShellCapture(script: String): Result =
         runCapture(listOf("/bin/bash", "-c", script))
+
+    /** مثل runShellCapture لكن الحمولة عبر stdin لا سطر الأوامر (لا تظهر في ps). */
+    fun runShellCaptureStdin(script: String, stdin: String): Result {
+        val process = execShell(script)
+        val writer = Thread {
+            try {
+                process.outputStream.use { it.write(stdin.toByteArray(Charsets.UTF_8)) }
+            } catch (_: Exception) {
+            }
+        }
+        writer.isDaemon = true
+        writer.start()
+        val sb = StringBuilder()
+        val code = runStreaming(process) { sb.appendLine(it) }
+        writer.join(2000)
+        return Result(code, sb.toString())
+    }
 }

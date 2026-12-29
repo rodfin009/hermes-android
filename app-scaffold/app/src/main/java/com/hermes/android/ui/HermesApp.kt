@@ -36,7 +36,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -390,6 +395,15 @@ fun HermesApp() {
             val contentDirection = if (state.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalHermesAccent provides accent) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    if (state.onboardingNeeded) {
+                        OnboardingWizard(
+                            state = state,
+                            onOpenProviders = {
+                                providerAutoEdit = true
+                                push(HermesRoute.PROVIDERS)
+                            }
+                        )
+                    }
                     ModalNavigationDrawer(
                         drawerState = drawerState,
                         drawerContent = {
@@ -623,3 +637,88 @@ private fun HermesHeader(
         )
     }
 }
+
+/** معالج أول تشغيل: تثبيت ثم مزوّد ثم مساحة عمل ثم أذونات. كل خطوة قابلة للتخطي. */
+@Composable
+private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) {
+    val step = state.onboardingStep.coerceIn(0, 3)
+    var projectName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { /* لا إغلاق بالخارج: التخطي صريح */ },
+        title = {
+            Text(
+                when (step) {
+                    0 -> "أهلاً بك — تثبيت Ubuntu وHermes"
+                    1 -> "اختر المزوّد والنموذج"
+                    2 -> "مساحة عملك"
+                    else -> "الأذونات"
+                }
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                Text("الخطوة ${step + 1} من 4",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                when (step) {
+                    0 -> {
+                        Text("يُثبّت Ubuntu كاملاً وHermes Agent داخل التطبيق (نحو 6GB، " +
+                            "ويُفضّل Wi-Fi). يعمل بالخلفية ويمكنك المتابعة أثناء التثبيت.")
+                        if (state.installing || state.ubuntuState == RunState.STARTING) {
+                            LinearProgressIndicator(
+                                progress = { state.installProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(state.installLog.ifBlank { "جارٍ التثبيت…" },
+                                style = MaterialTheme.typography.bodySmall)
+                        } else if (state.ubuntuState == RunState.RUNNING) {
+                            Text("اكتمل التثبيت. Gateway: ${state.gatewayState.label}")
+                        } else {
+                            Text("لم يبدأ التثبيت بعد أو توقف.")
+                            Button(onClick = { state.startInstall() }) { Text("بدء التثبيت") }
+                        }
+                    }
+                    1 -> {
+                        Text("المزوّد الحالي: ${state.provider}" +
+                            if (state.modelName.isBlank()) " · لم يُختر نموذج بعد"
+                            else " · النموذج: ${state.modelName}")
+                        if (state.providerMissingKey) {
+                            Text("ينقص مفتاح API لهذا المزوّد.",
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                        Button(onClick = onOpenProviders) { Text("فتح المزوّدين والنماذج") }
+                    }
+                    2 -> {
+                        Text("ينشئ النموذج مشاريعه داخل ${state.workspacePath}. " +
+                            "سمِّ مشروعك الأول أو اتركه فارغاً.")
+                        OutlinedTextField(
+                            value = projectName,
+                            onValueChange = { projectName = it },
+                            label = { Text("اسم المشروع (عربي مسموح)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    else -> {
+                        Text("الإشعارات: ${if (state.notificationsGranted) "مسموحة" else "غير مسموحة"} · " +
+                            "استثناء البطارية: ${if (state.batteryExempt) "مفعّل" else "غير مفعّل"}. " +
+                            "يمكن ضبطهما لاحقاً من الإعدادات حتى يعمل الوكيل بالخلفية.")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (step == 2 && projectName.isNotBlank()) {
+                    state.setWorkspaceProject(projectName, true)
+                }
+                if (step >= 3) state.finishOnboarding()
+                else state.setOnboardingStep(step + 1)
+            }) { Text(if (step >= 3) "إنهاء" else "التالي") }
+        },
+        dismissButton = {
+            TextButton(onClick = { state.finishOnboarding() }) { Text("تخطي الكل") }
+        }
+    )
+}
+

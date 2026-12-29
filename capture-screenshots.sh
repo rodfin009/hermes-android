@@ -115,14 +115,13 @@ dismiss_anr() {
 }
 
 ensure_app() {
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if adb shell dumpsys window windows 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
-      return 0
-    fi
-    echo "APP NOT FOCUSED, waiting/relaunching"
-    dismiss_anr
-    adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
-  done
+  # pidof رخيص؛ dumpsys window windows كان يكلف ~دقيقة لكل لقطة.
+  if adb shell pidof $PKG >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "APP NOT RUNNING, relaunching"
+  dismiss_anr
+  adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
 }
 
 assert_xml_grep() {
@@ -332,12 +331,12 @@ tap "التفكير" exact
 sleep 2
 shot 10b-thinking-page
 back
-sleep 1
-back
-sleep 1
-tap "خيارات المحادثة" desc
 sleep 2
-tap "معاينة" exact || tap "معاينة" contains
+if ! tap "معاينة" exact; then
+  back; sleep 1
+  tap "خيارات المحادثة" desc; sleep 2
+  tap "معاينة" exact || tap "معاينة" contains
+fi
 sleep 3
 shot 07-preview
 grep -q "localhost" shots/07-preview.xml || fail "07-preview did not open preview screen"

@@ -12,6 +12,10 @@ jobs:
   screenshots:
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    # مفتاح التوقيع الإنتاجي لا يُكشف إلا عبر بيئة محمية: على مالك المستودع
+    # تفعيل Required reviewers لبيئة screenshots-signing في إعدادات GitHub،
+    # وإلا يبقى الخطر قائماً ومسجلاً في STATE.md.
+    environment: screenshots-signing
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +39,10 @@ jobs:
       - name: Decode signing keystore
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-        run: echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/hermes-release.jks"
+        run: |
+          test -n "$KS_B64" || { echo "signing keystore secret empty"; exit 1; }
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/hermes-release.jks"
+          test -s "$RUNNER_TEMP/hermes-release.jks"
       - name: Build APK (x86_64, current version)
         working-directory: app-scaffold
         env:
@@ -44,8 +51,8 @@ jobs:
         run: >-
           gradle assembleDebug --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=217
-          -PhermesVersionName=1.0.117
+          -PhermesVersionCode=218
+          -PhermesVersionName=1.0.118
       - name: Capture screens on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

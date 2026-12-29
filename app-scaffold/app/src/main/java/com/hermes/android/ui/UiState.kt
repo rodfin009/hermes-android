@@ -477,6 +477,24 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var installProgress by mutableStateOf(0f)
     var installing by mutableStateOf(false)
     var installLog by mutableStateOf("")
+
+    /** معالج أول تشغيل: يُتخطى للمستخدم الحالي (مثبّت + نموذج مختار). */
+    var onboardingStep by mutableStateOf(Prefs.onboardingStep(appContext))
+        private set
+    val onboardingNeeded: Boolean
+        get() = !Prefs.onboardingDone(appContext) &&
+            !(installer.isInstalled && modelName.isNotBlank())
+
+    fun setOnboardingStep(step: Int) {
+        onboardingStep = step
+        Prefs.setOnboardingStep(appContext, step)
+    }
+
+    fun finishOnboarding() {
+        Prefs.setOnboardingDone(appContext, true)
+        Prefs.setOnboardingStep(appContext, 0)
+        onboardingStep = 0
+    }
     var banner by mutableStateOf<String?>(null)
     var chatBusy by mutableStateOf(false)
     private var chatJob: Job? = null
@@ -875,58 +893,108 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var workspaceRepoStatus by mutableStateOf("لم تُفحص بعد")
         private set
 
+    data class WorkspaceProject(val name: String, val branch: String?)
+
+    var workspaceProjects by mutableStateOf<List<WorkspaceProject>>(emptyList())
+        private set
+
+    /** قائمة المشاريع من المضيف مباشرة (بلا PRoot): مجلدات filesDir/projects. */
+    fun refreshWorkspaceList() {
+        scope.launch(Dispatchers.IO) {
+            val dirs = File(appContext.filesDir, "projects").listFiles()
+                ?.filter { it.isDirectory && it.name !in setOf("uploads", "backups") }
+                ?.sortedBy { it.name.lowercase() } ?: emptyList()
+            val list = dirs.map { dir ->
+                val head = File(dir, ".git/HEAD").takeIf { it.isFile }
+                    ?.readText()?.trim()?.removePrefix("ref: refs/heads/")
+                WorkspaceProject(dir.name, head?.takeIf { it.isNotBlank() })
+            }
+            withContext(Dispatchers.Main) { workspaceProjects = list }
+        }
+    }
+
     fun refreshWorkspace() {
+        refreshWorkspaceList()
         scope.launch {
-            val path = workspacePath.replaceFirst("~", "\$HOME")
+            val guest = workspacePath.replaceFirst("~", "/root")
             val out = withContext(Dispatchers.IO) {
                 runCatching {
                     runner.runShellCapture(
-                        "mkdir -p \"$path\" && cd \"$path\" && pwd && " +
+                        "cd ${shq(guest)} 2>/dev/null && pwd && " +
                             "(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo NO_GIT) && " +
-                            "ls -1 | wc -l"
+                            "(git status --porcelain 2>/dev/null | wc -l) && ls -1 | wc -l"
                     ).output
                 }.getOrDefault("")
             }
             val lines = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
             workspaceRepoStatus = when {
-                lines.size >= 3 && lines[1] != "NO_GIT" ->
-                    "مستودع Git · فرع ${lines[1]} · ${lines[2]} عنصر"
-                lines.size >= 3 -> "بلا مستودع Git · ${lines[2]} عنصر"
+                lines.size >= 4 && lines[1] != "NO_GIT" -> {
+                    val dirty = lines[2].toIntOrNull() ?: 0
+                    "مستودع Git · فرع ${lines[1]} · ${lines[3]} عنصر" +
+                        if (dirty > 0) " · $dirty تغيير غير محفوظ" else " · نظيف"
+                }
+                lines.size >= 4 -> "بلا مستودع Git · ${lines[3]} عنصر"
                 else -> "تعذّر فحص المجلد (Ubuntu غير جاهز؟)"
             }
         }
     }
 
-    /** تغيير مجلد العمل: اسم مشروع واحد تحت ~/workspace، وGit اختياري صريح. */
-    fun setWorkspaceProject(name: String, initGit: Boolean) {
-        val clean = name.trim().replace(Regex("[^A-Za-z0-9._-]"), "-")
+    /**
+     * تغيير مجلد العمل: اسم مشروع واحد تحت ~/workspace (عربي مسموح)،
+     * وGit اختياري صريح مع هوية محفوظة حتى يعمل أول commit فعلاً.
+     * يرجع false عند اسم غير صالح حتى يبقى الحوار مفتوحاً.
+     */
+    fun setWorkspaceProject(name: String, initGit: Boolean): Boolean {
+        val clean = name.trim().replace(Regex("[^\\p{L}\\p{N}._-]"), "-")
             .trim('-', '.')
         if (clean.isBlank()) {
             banner = "اكتب اسم مجلد صالحاً."
-            return
+            return false
         }
         val path = "~/workspace/$clean"
         workspacePath = path
         Prefs.setWorkspacePath(appContext, path)
         scope.launch {
-            withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val shellPath = path.replaceFirst("~", "\$HOME")
-                    runner.runShellCapture(
-                        "mkdir -p \"$shellPath\"" +
-                            if (initGit) " && cd \"$shellPath\" && git init -q" else ""
-                    )
-                }
+                    val guest = "/root/workspace/$clean"
+                    val gitName = Prefs.gitName(appContext)
+                    val gitEmail = Prefs.gitEmail(appContext)
+                    val identity = if (gitName.isNotBlank() && gitEmail.isNotBlank())
+                        " && git config user.name ${shq(gitName)}" +
+                            " && git config user.email ${shq(gitEmail)}" else ""
+                    val cmd = "mkdir -p ${shq(guest)}" +
+                        if (initGit)
+                            " && cd ${shq(guest)} && git init -q -b main 2>/dev/null || true" +
+                                " && cd ${shq(guest)} && git config --global --add safe.directory '*'" +
+                                identity
+                        else ""
+                    runner.runShellCapture(cmd)
+                }.getOrNull()
             }
-            banner = "مساحة العمل الآن $path"
+            banner = if (result != null && result.exitCode == 0)
+                "مساحة العمل الآن $path"
+            else "حُفظ المسار $path لكن إنشاء المجلد لم يكتمل (Ubuntu غير جاهز؟)"
             refreshWorkspace()
         }
+        return true
     }
+
+    fun saveGitIdentity(name: String, email: String) {
+        Prefs.setGitIdentity(appContext, name.trim(), email.trim())
+        banner = "حُفظت هوية Git."
+    }
+
+    fun gitIdentity(): Pair<String, String> =
+        Prefs.gitName(appContext) to Prefs.gitEmail(appContext)
 
     private fun sessionDirectives(): List<HermesApiClient.ChatTurn> {
         val parts = mutableListOf(
-            "Working directory for all file/project work: $workspacePath. " +
+            "Working directory for all file/project work: $workspacePath " +
+                "(canonical workspace; /root/projects is the same folder). " +
+                "Your shell cwd starts at /root, so cd to $workspacePath first. " +
                 "Create projects inside it, state the exact folder you used, " +
+                "commit with git when asked and report the commit hash, " +
                 "and when serving a preview state the localhost port. " +
                 "Use web search for discovery/information; use the browser " +
                 "tool only for login, clicking, typing or real interaction."
@@ -1155,7 +1223,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val linksPermissionsScript get() = """
         import base64, json, os, sys, tempfile
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['path'])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
@@ -1481,7 +1549,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
 
     private fun copyAttachmentToWorkspace(att: PendingAttachment): File? = runCatching {
-        val uploadsDir = File(appContext.filesDir, "ubuntu-rootfs/root/workspace/uploads")
+        val uploadsDir = File(appContext.filesDir, "projects/uploads")
         if (!uploadsDir.exists()) uploadsDir.mkdirs()
         val safeName = sanitizeFileName(att.name)
         val dot = safeName.lastIndexOf('.')
@@ -2103,8 +2171,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         // Never crash the app from a background data load: report as failure.
         return try {
             val b64 = encodePayload(payload)
-            val cmd = "${hermesPythonBin()} -c ${shq(script)} ${shq(b64)}"
-            val result = runner.runShellCapture(cmd)
+            val cmd = "${hermesPythonBin()} -c ${shq(script)}"
+            val result = runner.runShellCaptureStdin(cmd, b64)
             if (result.exitCode == 0) {
                 Result.success(result.output.trim())
             } else {
@@ -2120,7 +2188,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     // read as null by a fast IO thread and crash in shq().
     private val envReadScript get() = """
         import base64, json, os, sys
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
         wanted = set(p.get('keys', []))
         values = {}
@@ -2139,7 +2207,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val envUpsertScript get() = """
         import base64, json, os, sys, tempfile
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         updates = p.get('set', {})
@@ -2186,7 +2254,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         except Exception:
             print('PyYAML غير متاح داخل بيئة Python', file=sys.stderr)
             sys.exit(2)
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['cfg_path'])
         op = p['op']
         data = {}
@@ -2622,7 +2690,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val envHasKeysScript get() = """
         import base64, json, os, sys
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
         wanted = p.get('keys', [])
         present = {k: False for k in wanted}
@@ -2641,7 +2709,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val verifyLinkScript get() = """
         import base64, json, os, sys, urllib.request, urllib.error
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
         service = p['service']
         env_key = p['env_key']
@@ -2793,7 +2861,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val checkMcpRuntimeScript get() = """
         import base64, json, os, shutil, subprocess, sys
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         kind = p.get('kind', 'npx')
         if kind == 'github_release':
             ok = os.path.isfile('/usr/local/bin/github-mcp-server') and os.access('/usr/local/bin/github-mcp-server', os.X_OK)
@@ -3324,9 +3392,17 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         linksError = null
         scope.launch(Dispatchers.IO) {
             val oauth = HermesOAuthServices.byId(spec.id)
+            val storedToken = data.readEnvValues(listOf(spec.envKey))[spec.envKey].orEmpty()
+            var revokedAtProvider = false
+            // Google: إلغاء الرمز يلغي منح العميل كله (الخدمات السبع معاً)،
+            // فلا نفعله عند فصل خدمة واحدة؛ clearToken + حذف محلي فقط بصراحة.
+            if (oauth != null && storedToken.isNotBlank() &&
+                oauth.flowType != OAuthFlowType.GOOGLE_AUTHORIZATION) {
+                revokedAtProvider = OAuthEngine.revoke(oauth, storedToken)
+            }
             if (oauth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION) {
                 GoogleAuthorization.clearToken(
-                    appContext, data.readEnvValues(listOf(spec.envKey))[spec.envKey].orEmpty()
+                    appContext, storedToken
                 )
                 googleSilentTried.remove(spec.id)
             }
@@ -3359,7 +3435,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                                 mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
                             )
                         }
-                        banner = "فُصل ${spec.displayName} وحُذف رمزه والأداة المرتبطة به."
+                        banner = if (revokedAtProvider)
+                            "فُصل ${spec.displayName} وأُلغي رمزه لدى المزوّد وحُذفت الأداة المرتبطة به."
+                        else
+                            "فُصل ${spec.displayName} وحُذف رمزه محلياً؛ إلغاؤه لدى المزوّد لم يتأكد."
                     } else {
                         setLinkState(spec) {
                             LinkConnectionState(

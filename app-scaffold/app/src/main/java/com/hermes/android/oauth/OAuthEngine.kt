@@ -233,9 +233,21 @@ object OAuthEngine {
         } catch (_: Exception) { emit(OAuthUiState.Error("انتهت مهلة الربط عبر المتصفح.")) }
     }
 
-    fun revoke(service: OAuthService, token: String) {
-        if (service.revocationUrl.isBlank() || token.isBlank()) return
-        runCatching { httpForm(service.revocationUrl, "token=${enc(token)}&client_id=${enc(service.clientId)}") }
+    /**
+     * إلغاء لدى المزوّد نفسه عند الفصل. يرجع true عند قبول المزوّد.
+     * GitHub بلا نقطة إلغاء بلا سر عميل: يرجع false بصراحة ويُحذف محلياً فقط.
+     */
+    fun revoke(service: OAuthService, token: String): Boolean {
+        if (service.revocationUrl.isBlank() || token.isBlank()) return false
+        return runCatching {
+            val body = when (service.id) {
+                "gitlab", "linear" ->
+                    "client_id=" + enc(service.clientId) + "&token=" + enc(token)
+                else -> "token=" + enc(token)
+            }
+            val json = httpForm(service.revocationUrl, body)
+            json.optBoolean("ok", true) && json.optString("error").isBlank()
+        }.getOrDefault(false)
     }
 }
 

@@ -85,16 +85,21 @@ for name in ("browser", "browser_cdp"):
     if name not in disabled:
         disabled.append(name)
 agent["disabled_toolsets"] = disabled
-with open(path, "w") as f:
-    yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+new_text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+old_text = ""
+if os.path.exists(path):
+    with open(path) as f:
+        old_text = f.read()
+if new_text != old_text:
+    with open(path, "w") as f:
+        f.write(new_text)
 PYEOF
 
 backoff=5
 while true; do
   echo "[$(date -Is)] starting: hermes gateway run"
   echo "BOOT_STAGE gateway_launch=$(date +%s%3N)"
-  echo "BOOT_STAGE python_probe_start=$(date +%s%3N)"
-  python3 -c "import sys; print('BOOT_STAGE python_ready=' + str(int(__import__('time').time()*1000)))" 2>/dev/null || true
+  echo "BOOT_STAGE hermes_exec=$(date +%s%3N)"
   if command -v setsid >/dev/null 2>&1; then
     setsid hermes gateway run &
   else
@@ -110,9 +115,9 @@ while true; do
     fails=0
     announced=0
     t=0
+    watch_started=$SECONDS
     while kill -0 "$child" 2>/dev/null; do
-      sleep 5
-      t=$((t + 5))
+      if [ "$announced" = 1 ]; then sleep 5; t=$((t + 5)); else sleep 0.25; fi
       if check_health; then
         if [ "$announced" != 1 ]; then
           echo "[$(date -Is)] API server healthy on 127.0.0.1:8642"
@@ -129,7 +134,7 @@ while true; do
           kill -KILL -- "-$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null
           break
         fi
-      elif [ "$t" -ge 120 ] && [ "$announced" = 0 ]; then
+      elif [ $((SECONDS - watch_started)) -ge 120 ] && [ "$announced" = 0 ]; then
         echo "[$(date -Is)] WARNING: /health not answering after 120s"
         announced=2
       fi

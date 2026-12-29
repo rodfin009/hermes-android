@@ -4,7 +4,8 @@
 # Official installer: curl -fsSL https://hermesagent.com/install.sh | bash
 # (downloaded to a file first so the app can log/hash it before running).
 # API server config per https://hermesagent.com/docs/user-guide/features/api-server
-# TODO(release): pin a Hermes version; updates stay optional (hermes update).
+# Pinned: Hermes v1.1.2 commit d8778557d325ba4ad5c7da02ec9717c7e7b72e66
+# (latest stable release 2026-12-28). Updates stay optional (hermes update).
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 export HOME="${HOME:-/root}"
@@ -25,7 +26,11 @@ else
   # The official installer can fail at its final "app products or command
   # publication" step inside PRoot even when Hermes itself installed fine.
   # Tolerate that: success is decided by `hermes --version` below.
-  bash "$tmp" || echo "official installer exited non-zero; verifying hermes binary..."
+  echo "installer sha256: $(sha256sum "$tmp" | cut -d' ' -f1)"
+  bash "$tmp" --commit d8778557d325ba4ad5c7da02ec9717c7e7b72e66 \
+    --non-interactive --skip-browser --skip-computer-use \
+    --no-gateway-service \
+    || echo "official installer exited non-zero; verifying hermes binary..."
   hash -r
 fi
 command -v hermes >/dev/null 2>&1 || { echo "hermes not on PATH after install" >&2; exit 1; }

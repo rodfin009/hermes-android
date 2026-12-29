@@ -527,10 +527,12 @@ private fun RecentSessionRow(session: ChatSessions.Recent, isCurrent: Boolean, o
 private fun WorkspaceCard(state: HermesUiState) {
     var dialogOpen by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    var initGit by remember { mutableStateOf(false) }
+    var initGit by remember { mutableStateOf(true) }
+    var gitName by remember { mutableStateOf(state.gitIdentity().first) }
+    var gitEmail by remember { mutableStateOf(state.gitIdentity().second) }
     LaunchedEffect(state.workspacePath) { state.refreshWorkspace() }
     Surface(
-        onClick = { dialogOpen = true },
+        onClick = { state.refreshWorkspace(); dialogOpen = true },
         shape = RoundedCornerShape(HermesRadius.md),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
@@ -563,22 +565,83 @@ private fun WorkspaceCard(state: HermesUiState) {
             onDismissRequest = { dialogOpen = false },
             title = { Text("مجلد المشروع") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
-                    Text("ينشئ النموذج ملفاته داخل ~/workspace/<الاسم> ويذكر المجلد في رده.")
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text("ينشئ النموذج ملفاته داخل ~/workspace/<الاسم> ويذكر المجلد في رده. " +
+                        "الحالي: ${state.workspacePath} · ${state.workspaceRepoStatus}")
+                    if (state.workspaceProjects.isNotEmpty()) {
+                        Text("مشاريع موجودة", style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        state.workspaceProjects.forEach { project ->
+                            val current = state.workspacePath == "~/workspace/${project.name}"
+                            Surface(
+                                onClick = {
+                                    if (state.setWorkspaceProject(project.name, false)) {
+                                        dialogOpen = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(HermesRadius.sm),
+                                color = if (current)
+                                    MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                                    .semantics { contentDescription = "مشروع ${project.name}" }
+                            ) {
+                                Row(
+                                    Modifier.padding(
+                                        horizontal = HermesSpacing.md,
+                                        vertical = HermesSpacing.sm
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    HermesIcon(HermesIcons.Folder, null,
+                                        modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(HermesSpacing.sm))
+                                    Text(project.name, Modifier.weight(1f),
+                                        style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        project.branch?.let { "Git · $it" } ?: "بلا Git",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                    }
                     OutlinedTextField(
                         value = name, onValueChange = { name = it },
-                        label = { Text("اسم المجلد") }, singleLine = true
+                        label = { Text("اسم مجلد جديد (عربي مسموح)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = initGit, onCheckedChange = { initGit = it })
                         Text("تهيئة مستودع Git فيه")
                     }
+                    OutlinedTextField(
+                        value = gitName, onValueChange = { gitName = it },
+                        label = { Text("اسم Git (لأول commit)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = gitEmail, onValueChange = { gitEmail = it },
+                        label = { Text("بريد Git") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    state.setWorkspaceProject(name, initGit)
-                    dialogOpen = false
+                    if (gitName.isNotBlank() || gitEmail.isNotBlank()) {
+                        state.saveGitIdentity(gitName, gitEmail)
+                    }
+                    if (name.isBlank()) {
+                        dialogOpen = false
+                    } else if (state.setWorkspaceProject(name, initGit)) {
+                        dialogOpen = false
+                    }
                 }) { Text("حفظ") }
             },
             dismissButton = {
