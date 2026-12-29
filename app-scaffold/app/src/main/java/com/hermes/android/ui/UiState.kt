@@ -485,7 +485,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         get() = !Prefs.onboardingDone(appContext) &&
             !(installer.isInstalled && modelName.isNotBlank())
 
-    fun setOnboardingStep(step: Int) {
+    fun updateOnboardingStep(step: Int) {
         onboardingStep = step
         Prefs.setOnboardingStep(appContext, step)
     }

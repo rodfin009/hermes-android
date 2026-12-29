@@ -713,7 +713,7 @@ private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) 
                     state.setWorkspaceProject(projectName, true)
                 }
                 if (step >= 3) state.finishOnboarding()
-                else state.setOnboardingStep(step + 1)
+                else state.updateOnboardingStep(step + 1)
             }) { Text(if (step >= 3) "إنهاء" else "التالي") }
         },
         dismissButton = {
