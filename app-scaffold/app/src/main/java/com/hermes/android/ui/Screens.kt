@@ -73,7 +73,7 @@ enum class Destination(val label: String, @DrawableRes val icon: Int) {
     MORE("حالة النظام", HermesIcons.More),
     PROVIDERS("المزوّدون والنماذج", HermesIcons.Providers),
     SKILLS("المهارات والذاكرة", HermesIcons.Skills),
-    GATEWAYS("بوابات", HermesIcons.Gateways),
+    GATEWAYS("Gateway", HermesIcons.Gateways),
     SETTINGS("إعدادات", HermesIcons.Settings)
 }
 
@@ -180,7 +180,7 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
         ScreenTitle("حالة النظام", "حالة النظام والخدمات")
         SectionCard("الحالة") {
             StatusLine("Ubuntu", state.ubuntuState)
-            StatusLine("مساعد Hermes", state.hermesState)
+            StatusLine("وكيل Hermes", state.hermesState)
             StatusLine("Gateway", state.gatewayState)
             StatusLine("خدمة الخلفية", state.serviceState)
             AnimatedVisibility(state.gatewayState == RunState.STARTING) { LoadingRow("جارٍ إقلاع Gateway…") }
@@ -225,7 +225,7 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
         }
         SectionCard("الخدمات الجارية") {
             val labels = listOf(
-                "مساعد Hermes" to "المحادثة والمهام في الخلفية",
+                "وكيل Hermes" to "المحادثة والمهام في الخلفية",
                 "خادم المعاينة" to "مشروع الويب على المنفذ ${state.previewPort}",
                 "الطرفية" to "جلسة أوامر داخل Ubuntu"
             )

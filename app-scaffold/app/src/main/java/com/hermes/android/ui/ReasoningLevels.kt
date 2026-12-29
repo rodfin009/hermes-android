@@ -155,7 +155,7 @@ object HermesReasoning {
                     runner.runShellCapture(
                         "mkdir -p /root/.hermes && printf %s ${q(level)} > /root/.hermes/reasoning_effort"
                     )
-                    throw IllegalStateException(res.output.take(200).ifBlank { "فشل hermes config set" })
+                    throw IllegalStateException("تعذّر حفظ مستوى التفكير (رمز ${res.exitCode})")
                 }
             }
         }

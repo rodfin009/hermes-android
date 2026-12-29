@@ -6,7 +6,6 @@ import com.hermes.android.bridge.AndroidBridge
 import com.hermes.android.data.Prefs
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +29,7 @@ object ProcessSupervisor {
     private var job: Job? = null
     @Volatile private var process: Process? = null
     @Volatile private var wantRunning = false
+    private val generation = java.util.concurrent.atomic.AtomicInteger(0)
 
     private val _state = MutableStateFlow(GatewayState.STOPPED)
     val state: StateFlow<GatewayState> = _state
@@ -46,12 +46,14 @@ object ProcessSupervisor {
         wantRunning = true
         Prefs.setGatewayWanted(app, true)
         if (job?.isActive == true) return
-        job = scope.launch { supervise(app) }
+        val gen = generation.incrementAndGet()
+        job = scope.launch { supervise(app, gen) }
     }
 
     @Synchronized
     fun stop(context: Context, clearWanted: Boolean = true) {
         wantRunning = false
+        generation.incrementAndGet()
         if (clearWanted) Prefs.setGatewayWanted(context.applicationContext, false)
         killProcess()
         job?.cancel()
@@ -69,13 +71,13 @@ object ProcessSupervisor {
         process = null
         try {
             p.destroy() // SIGTERM: السكربت يمررها للـgateway
-            if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly()
+            scope.launch { delay(5_000L); if (p.isAlive) p.destroyForcibly() }
         } catch (_: Exception) {
             try { p.destroyForcibly() } catch (_: Exception) { }
         }
     }
 
-    private suspend fun supervise(context: Context) {
+    private suspend fun supervise(context: Context, gen: Int) {
         val runner = ProotRunner(context)
         val installer = RootfsInstaller(context)
         val bridge = AndroidBridge(context)
@@ -90,7 +92,7 @@ object ProcessSupervisor {
             Log.e(TAG, "Failed to refresh scripts", e)
         }
         val backoffMs = java.util.concurrent.atomic.AtomicLong(2_000L)
-        while (wantRunning) {
+        while (wantRunning && gen == generation.get()) {
             var healthJob: Job? = null
             var drain: Job? = null
             try {
@@ -105,18 +107,19 @@ object ProcessSupervisor {
                 healthJob = scope.launch {
                     if (!awaitHealthy(p)) {
                         // لا STARTING أبدياً: مهلة صحة منتهية = خطأ ظاهر.
-                        if (wantRunning && process === p) {
+                        if (wantRunning && gen == generation.get() && process === p) {
+                            if (p.isAlive) p.destroy()
                             _state.value = GatewayState.ERROR
                             Log.e(TAG, "Gateway never became healthy; see supervisor log")
                         }
-                    } else {
+                    } else if (wantRunning && gen == generation.get() && process === p) {
                         backoffMs.set(2_000L)
                         val bootMs = System.currentTimeMillis() - bootStart
                         _lastBootMs.value = bootMs
                         Prefs.setLastGatewayBootMs(context, bootMs)
                         Log.i(TAG, "HERMES_BOOT_MS=$bootMs")
                         Log.i(TAG, "BOOT_STAGE health_ready=${System.currentTimeMillis()}")
-                        if (wantRunning && process === p && p.isAlive) {
+                        if (wantRunning && gen == generation.get() && process === p && p.isAlive) {
                             _state.value = GatewayState.RUNNING
                         }
                     }
@@ -133,22 +136,24 @@ object ProcessSupervisor {
                 healthJob?.cancel()
                 drain?.cancel()
                 Log.w(TAG, "Supervisor exited ($code)")
-                if (wantRunning) {
+                if (wantRunning && gen == generation.get()) {
                     _state.value = GatewayState.ERROR
                     bridge.notifyTask("Hermes Gateway", "توقف وأعيد تشغيله تلقائياً")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                healthJob?.cancel(); drain?.cancel(); throw e
             } catch (e: Exception) {
                 healthJob?.cancel()
                 drain?.cancel()
                 Log.e(TAG, "Failed to start supervisor", e)
-                _state.value = GatewayState.ERROR
+                if (gen == generation.get()) _state.value = GatewayState.ERROR
             }
-            if (!wantRunning) break
+            if (!wantRunning || gen != generation.get()) break
             val delayMs = backoffMs.get()
             delay(delayMs)
             backoffMs.set((delayMs * 2).coerceAtMost(60_000L))
         }
-        if (!wantRunning) _state.value = GatewayState.STOPPED
+        if (!wantRunning && gen == generation.get()) _state.value = GatewayState.STOPPED
     }
 
     /** ينتظر /health حتى 180 ثانية أو موت العملية؛ فحص متكيف 250ms→2s. */
@@ -174,7 +179,7 @@ object ProcessSupervisor {
             }
             if (ok) return true
             delay(interval)
-            interval = (interval * 2).coerceAtMost(2_000L)
+            interval = (interval * 2).coerceAtMost(500L)
         }
         return false
     }

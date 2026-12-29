@@ -661,21 +661,12 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             )
         }
 
-        PlainSection("بوابات المراسلة") {
+        PlainSection("منصات Gateway") {
             Text(
                 "أدخل بيانات المنصة ثم احفظ. تُخزَّن محلياً.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            // مسار تقني في سطر LTR مستقل حتى لا ينعكس داخل النص العربي.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    "~/.hermes/.env",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
 
             state.gateways.forEach { platform ->
                 val spec = HermesGatewayCatalog.byId(platform.id)

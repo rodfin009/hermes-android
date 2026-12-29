@@ -218,7 +218,8 @@ if [ "$PART" = "3" ]; then
   shot 49-nemotron-reasoning-mid
   sleep 30; shot 50-nemotron-done
   adb shell dumpsys gfxinfo $PKG framestats > shots/stream-framestats.txt 2>/dev/null || true
-  python3 measure-streaming.py < shots/stream-framestats.txt | tee shots/stream-frames.txt || true
+  test -f measure-streaming.py || fail "measure-streaming.py absent"
+  python3 measure-streaming.py < shots/stream-framestats.txt | tee shots/stream-frames.txt || fail "streaming measurement failed"
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
   send_prompt "THINKTAG"
   sleep 4; shot 52-thinktag-done
@@ -280,6 +281,7 @@ if [ "$PART" = "3" ]; then
   grep -q "انقطع الرد قبل اكتماله" shots/40-live-error-mid.xml || fail "mid-stream error not marked incomplete"
   grep -q "توقف الرد عند حد الرموز" shots/41-live-length-cut.xml || fail "length cut not marked incomplete"
   grep -q "أُوقف يدوياً" shots/44-live-stopped.xml || fail "stopped state absent"
+  grep -q "FAST_DONE" shots/45-live-after-stop.xml || fail "chat after stop absent"
   grep -q "PROMPT FASTCHAT" shots/mock-gateway.log || fail "mock gateway received no prompt"
   grep -q "يفك" shots/49-nemotron-reasoning-mid.xml || fail "nemotron reasoning state absent mid-stream"
   grep -q "NEMOTRON_DONE" shots/50-nemotron-done.xml || fail "nemotron arabic answer not rendered"
@@ -559,13 +561,13 @@ ensure_app
 adb shell input keyevent 111; sleep 2
 tap "القائمة الجانبية" desc || true
 sleep 2
-if ! tap "البوابات" exact; then
+if ! tap "Gateway" exact; then
   adb shell input swipe 700 1800 700 700 400; sleep 1
-  tap "البوابات" exact || tap "البوابات" contains
+  tap "Gateway" exact || tap "Gateway" contains
 fi
 sleep 2
 shot 18-gateways
-if ! grep -q "بوابات المراسلة" shots/18-gateways.xml; then
+if ! grep -q "منصات Gateway" shots/18-gateways.xml; then
   fail "gateways heading absent in 18-gateways.xml"
 fi
 if grep -qE "/(data|root|usr)/|rootfs|proot" shots/18-gateways.xml; then

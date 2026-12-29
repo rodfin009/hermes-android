@@ -273,7 +273,6 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                 provider = p
                                 models = UiPrefs.discovered(context, p.id)
                                 fetchError = null
-                                state.updateProvider(p.displayName)
                                 providerMode = false
                                 query = ""
                             },
@@ -301,7 +300,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     if (offerManual) {
                         item(key = "manual-entry") {
                             Surface(
-                                onClick = { state.updateModel(trimmedQuery); onDismiss() },
+                                onClick = { state.updateProvider(provider.displayName); state.updateModel(trimmedQuery); onDismiss() },
                                 shape = RoundedCornerShape(HermesRadius.md),
                                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
@@ -325,10 +324,10 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                         item(key = "loading") { LoadingRow("جلب نماذج ${provider.displayName}…") }
                     }
                     items(filteredModels, key = { it }) { name ->
-                        val selected = name == state.modelName
+                        val selected = provider.id == state.providerId() && name == state.modelName
                         val s = if (selected) state.reasoningSpec() else ReasoningCatalog.specFor(name)
                         Surface(
-                            onClick = { state.updateModel(name); onDismiss() },
+                            onClick = { state.updateProvider(provider.displayName); state.updateModel(name); onDismiss() },
                             shape = RoundedCornerShape(HermesRadius.md),
                             color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
                             border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)) else null,

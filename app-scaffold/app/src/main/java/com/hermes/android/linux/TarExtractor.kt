@@ -74,6 +74,8 @@ object TarExtractor {
             val clean = name.trimStart('.', '/')
             if (clean.isEmpty() || clean.contains("..")) { skipData(input, size); continue }
             val out = File(destDir, clean)
+            val destCanonical = destDir.canonicalFile.path + File.separator
+            if (!out.canonicalFile.path.startsWith(destCanonical)) { skipData(input, size); continue }
             onEntry(clean)
 
             when (type) {
@@ -91,7 +93,10 @@ object TarExtractor {
                 '1' -> { // hardlink
                     out.parentFile?.mkdirs()
                     deleteIfExists(out)
-                    val target = File(destDir, linkName.trimStart('.', '/'))
+                    val linkClean = linkName.trimStart('.', '/')
+                    if (linkClean.contains("..")) { skipData(input, size); continue }
+                    val target = File(destDir, linkClean)
+                    if (!target.canonicalFile.path.startsWith(destCanonical)) { skipData(input, size); continue }
                     try {
                         Os.link(target.absolutePath, out.absolutePath)
                     } catch (_: Exception) {
@@ -180,6 +185,7 @@ object TarExtractor {
     private fun padded(size: Long): Long = ((size + 511) / 512) * 512
 
     private fun readDataString(input: InputStream, size: Long): String {
+        if (size < 0 || size > 16L * 1024 * 1024) { skipData(input, size.coerceAtLeast(0)); return "" }
         val bytes = ByteArray(size.toInt())
         var read = 0
         while (read < bytes.size) {
@@ -196,7 +202,7 @@ object TarExtractor {
         val buf = ByteArray(64 * 1024)
         while (remaining > 0) {
             val n = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
-            if (n < 0) break
+            if (n < 0) throw java.io.EOFException("tar truncated at $remaining/$size bytes")
             out.write(buf, 0, n)
             remaining -= n
         }
@@ -212,7 +218,7 @@ object TarExtractor {
             val skipped = input.skip(remaining)
             if (skipped > 0) { remaining -= skipped; continue }
             val n = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
-            if (n < 0) break
+            if (n < 0) throw java.io.EOFException("tar truncated at $remaining/$count bytes")
             remaining -= n
         }
     }

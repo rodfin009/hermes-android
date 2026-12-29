@@ -65,7 +65,7 @@ class RootfsInstaller(private val context: Context) {
             if (!isRootfsExtracted) {
                 val free = context.filesDir.usableSpace
                 check(free > 6L * 1024 * 1024 * 1024) {
-                    "مساحة غير كافية: يلزم نحو 6 غيغابايت حرة، المتاح ${free / (1024 * 1024)}MB"
+                    "مساحة غير كافية: يلزم نحو 6 غيغابايت حرة، المتاح ${free / (1024 * 1024)} ميغابايت"
                 }
                 val tarball = File(context.cacheDir, "ubuntu-base-${spec.arch}.tar.gz")
                 download(tarball, spec) { pct -> onProgress(Progress.Downloading(pct)) }
@@ -76,6 +76,8 @@ class RootfsInstaller(private val context: Context) {
                     error("ملف التثبيت تالف؛ حُذف، أعد المحاولة")
                 }
                 onProgress(Progress.Extracting)
+                val backup = File(context.filesDir, "ubuntu-rootfs.backup")
+                if (!rootfsDir.exists() && backup.exists()) backup.renameTo(rootfsDir)
                 val staging = File(context.filesDir, "ubuntu-rootfs.staging")
                 staging.deleteRecursively(); staging.mkdirs()
                 var count = 0
@@ -83,11 +85,18 @@ class RootfsInstaller(private val context: Context) {
                     TarExtractor.extractGzip(tarball, staging) {
                         if (++count % 500 == 0) onProgress(Progress.Log("استخراج… $count ملف"))
                     }
-                    check(File(staging, "bin/bash").exists()) { "الاستخراج لم ينتج bin/bash" }
+                    check(File(staging, "bin/bash").exists()) { "تعذّر استخراج ملفات النظام." }
                     File(staging, ".rootfs-manifest").writeText(
                         "arch=${spec.arch}\nsha256=${spec.sha256}\nfiles=$count\n")
-                    rootfsDir.deleteRecursively()
-                    check(staging.renameTo(rootfsDir)) { "تعذّر تثبيت rootfs المستخرج" }
+                    backup.deleteRecursively()
+                    if (rootfsDir.exists()) check(rootfsDir.renameTo(backup)) { "تعذّر تجهيز تحديث ملفات النظام." }
+                    try {
+                        check(staging.renameTo(rootfsDir)) { "تعذّر تثبيت ملفات النظام المستخرجة." }
+                    } catch (e: Exception) {
+                        if (!rootfsDir.exists() && backup.exists()) backup.renameTo(rootfsDir)
+                        throw e
+                    }
+                    backup.deleteRecursively()
                 } catch (e: Exception) {
                     staging.deleteRecursively()
                     throw e
@@ -119,7 +128,7 @@ class RootfsInstaller(private val context: Context) {
             )
             onProgress(Progress.Done)
         } catch (e: Exception) {
-            onProgress(Progress.Failed(e.message ?: e.javaClass.simpleName))
+            onProgress(Progress.Failed(e.message?.takeIf { it.any { ch -> ch in '\u0600'..'\u06FF' } } ?: "تعذّر إتمام التثبيت. أعد المحاولة."))
         }
     }
 
@@ -184,8 +193,10 @@ class RootfsInstaller(private val context: Context) {
                 val out = File(binDir, name)
                 val current = if (out.exists()) out.readBytes() else null
                 if (current == null || !current.contentEquals(bundled)) {
-                    out.writeBytes(bundled)
-                    try { Os.chmod(out.absolutePath, 0x1ED) } catch (_: Exception) { }
+                    val tmp = File(binDir, "$name.tmp")
+                    tmp.writeBytes(bundled)
+                    try { Os.chmod(tmp.absolutePath, 0x1ED) } catch (_: Exception) { }
+                    if (!tmp.renameTo(out)) { tmp.delete(); error("تعذّر تحديث $name") }
                 }
             } catch (_: Exception) { }
         }
@@ -196,10 +207,12 @@ class RootfsInstaller(private val context: Context) {
         val names = context.assets.list("scripts") ?: emptyArray()
         for (name in names) {
             val out = File(binDir, name)
+            val tmp = File(binDir, "$name.tmp")
             context.assets.open("scripts/$name").use { input ->
-                out.outputStream().use { input.copyTo(it) }
+                tmp.outputStream().use { input.copyTo(it) }
             }
-            try { Os.chmod(out.absolutePath, 0x1ED) } catch (_: Exception) { } // 0755
+            try { Os.chmod(tmp.absolutePath, 0x1ED) } catch (_: Exception) { } // 0755
+            if (!tmp.renameTo(out)) { tmp.delete(); error("تعذّر تثبيت $name") }
         }
     }
 

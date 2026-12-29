@@ -33,7 +33,9 @@ object TokenBroker {
     @Volatile var approvalHandler: ((ApprovalRequest) -> Boolean)? = null
 
     private val started = AtomicBoolean(false)
-    private val pool = Executors.newCachedThreadPool()
+    private val pool = Executors.newFixedThreadPool(8)
+    private val approvalSemaphore = java.util.concurrent.Semaphore(1)
+    private val refreshLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     private val apiBase = mapOf(
         "github" to "https://api.github.com",
@@ -70,6 +72,7 @@ object TokenBroker {
     }
 
     private fun handle(ctx: Context, socket: java.net.Socket) {
+        socket.soTimeout = 10_000
         val reader = socket.getInputStream().bufferedReader()
         val requestLine = reader.readLine().orEmpty()
         var length = 0
@@ -103,7 +106,7 @@ object TokenBroker {
         if (!requestLine.startsWith("POST /api")) {
             reply(404, JSONObject().put("error", "not_found")); return
         }
-        if (secret.isBlank() || secret != TokenVault.brokerSecret(ctx)) {
+        if (secret.isBlank() || !java.security.MessageDigest.isEqual(secret.toByteArray(Charsets.UTF_8), TokenVault.brokerSecret(ctx).toByteArray(Charsets.UTF_8))) {
             reply(403, JSONObject().put("error", "bad_broker_token")); return
         }
         val req = runCatching { JSONObject(body) }.getOrElse {
@@ -113,7 +116,9 @@ object TokenBroker {
         val method = req.optString("method", "GET").uppercase()
         val path = req.optString("path")
         val base = apiBase[serviceId]
-        if (base == null || !path.startsWith("/") || path.contains("://") || path.contains("..")) {
+        val lowerPath = path.lowercase()
+        if (base == null || !path.startsWith("/") || path.contains("://") || path.contains("..") ||
+            lowerPath.contains("%2e") || path.contains("/./") || path.contains("\\") || path.contains("#")) {
             reply(400, JSONObject().put("error", "bad_service_or_path")); return
         }
         val account = req.optString("account").takeIf { it.isNotBlank() }
@@ -137,6 +142,18 @@ object TokenBroker {
                 .put("background", background)
                 .put("hint", "رفضتَ هذا الإجراء في «الروابط»")); return
         }
+        val svc = HermesOAuthServices.byId(serviceId)
+        if (svc != null && account.scopes.isNotEmpty()) {
+            val required = if (kind == "write") svc.writeScopes else svc.scopes
+            if (required.isNotEmpty() && !account.scopes.containsAll(required)) {
+                reply(403, JSONObject().put("error", if (kind == "write") "needs_step_up" else "scope_not_granted")
+                    .put("hint", "نطاقات الحساب الممنوحة لا تكفي لهذا الإجراء")); return
+            }
+        }
+        if (kind == "write" && !account.writeGranted) {
+            reply(403, JSONObject().put("error", "needs_step_up")
+                .put("hint", "الكتابة تحتاج موافقة إضافية من «الروابط»")); return
+        }
         if (needsAsk) {
             val handler = approvalHandler
             val approved = handler?.invoke(
@@ -147,12 +164,8 @@ object TokenBroker {
                     .put("hint", "لم توافق على هذا الإجراء")); return
             }
         }
-        if (kind == "write" && !account.writeGranted) {
-            reply(403, JSONObject().put("error", "needs_step_up")
-                .put("hint", "الكتابة تحتاج موافقة إضافية من «الروابط»")); return
-        }
         var acct: VaultAccount = account
-        if (acct.expiresAtMs in 1..System.currentTimeMillis()) {
+        if (acct.expiresAtMs in 1..(System.currentTimeMillis() + 60_000L)) {
             refresh(ctx, serviceId, acct)?.let { acct = it }
         }
         var (code, text) = upstream(base, method, path, req.optJSONObject("body"), acct.accessToken, serviceId)
@@ -176,6 +189,7 @@ object TokenBroker {
     ): Pair<Int, String> {
         val c = URL(base + path).openConnection() as HttpURLConnection
         c.requestMethod = method
+        c.instanceFollowRedirects = false
         c.connectTimeout = 15000; c.readTimeout = 30000
         c.setRequestProperty("Accept", "application/json")
         c.setRequestProperty("Authorization", "Bearer $token")
@@ -209,6 +223,13 @@ object TokenBroker {
 
     /** تجديد بالrefresh token من الخزنة؛ Google بلا refresh (تجديد صامت بالواجهة). */
     fun refresh(ctx: Context, serviceId: String, account: VaultAccount): VaultAccount? {
+        val lock = refreshLocks.computeIfAbsent("$serviceId/${account.id}") { Any() }
+        return synchronized(lock) { refreshLocked(ctx, serviceId, account) }
+    }
+    private fun refreshLocked(ctx: Context, serviceId: String, accountIn: VaultAccount): VaultAccount? {
+        val current = TokenVault.accounts(ctx, serviceId).firstOrNull { it.id == accountIn.id }
+        val account = if (current != null && current.accessToken != accountIn.accessToken &&
+            (current.expiresAtMs == 0L || current.expiresAtMs > System.currentTimeMillis() + 60_000L)) return current else accountIn
         if (account.refreshToken.isBlank()) return null
         val svc = HermesOAuthServices.byId(serviceId) ?: return null
         if (svc.tokenUrl.isBlank()) return null
@@ -227,10 +248,13 @@ object TokenBroker {
         request: ApprovalRequest,
         show: (ApprovalRequest, (Boolean) -> Unit) -> Unit
     ): Boolean {
+        approvalSemaphore.acquire()
+        try {
         val latch = CountDownLatch(1)
         val result = AtomicReference(false)
         show(request) { ok -> result.set(ok); latch.countDown() }
         latch.await(60, TimeUnit.SECONDS)
         return result.get()
+        } finally { approvalSemaphore.release() }
     }
 }

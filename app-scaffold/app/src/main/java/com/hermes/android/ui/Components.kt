@@ -71,7 +71,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -473,9 +475,6 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
     LaunchedEffect(message) {
         if (message != null) {
             lastMessage = message
-            // تنبيه عابر لا يبقى فوق المحادثة حتى يغلقه المستخدم يدوياً.
-            kotlinx.coroutines.delay(5_000L)
-            onDismiss()
         }
     }
     AnimatedVisibility(
@@ -516,7 +515,7 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                         val balanced = remember(shown, constraints.maxWidth, bannerStyle) {
                             balancedBannerText(shown, bannerStyle, measurer, constraints.maxWidth)
                         }
-                        Text(balanced, style = bannerStyle, color = content)
+                        Text(balanced, style = bannerStyle, color = content, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                     HermesIconButton(
                         HermesIcons.Close, "إغلاق التنبيه", onDismiss,

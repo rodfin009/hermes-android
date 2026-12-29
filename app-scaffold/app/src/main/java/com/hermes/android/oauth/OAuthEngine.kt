@@ -54,7 +54,7 @@ object HermesOAuthServices {
         OAuthService("github", "GitHub", OAuthFlowType.DEVICE, HermesOAuthClients.GITHUB_CLIENT_ID,
             tokenUrl = "https://github.com/login/oauth/access_token",
             deviceCodeUrl = "https://github.com/login/device/code",
-            scopes = listOf("read:org", "public_repo"), writeScopes = listOf("repo"), envKeyAccess = "GITHUB_PERSONAL_ACCESS_TOKEN"),
+            scopes = listOf("read:org"), writeScopes = listOf("repo"), envKeyAccess = "GITHUB_PERSONAL_ACCESS_TOKEN"),
         OAuthService("gitlab", "GitLab", OAuthFlowType.PKCE_CUSTOM_SCHEME, HermesOAuthClients.GITLAB_CLIENT_ID,
             authUrl = "https://gitlab.com/oauth/authorize", tokenUrl = "https://gitlab.com/oauth/token",
             redirectUri = "hermes://oauth/gitlab", scopes = listOf("read_api", "read_repository"), writeScopes = listOf("api"),
@@ -113,7 +113,7 @@ sealed class OAuthUiState {
     data class DeviceCode(val userCode: String, val verificationUri: String, val expiresInSec: Int) : OAuthUiState()
     data class OpenBrowser(val url: String) : OAuthUiState()
     object Waiting : OAuthUiState()
-    data class Success(val accessToken: String, val refreshToken: String = "", val expiresInSec: Int = 0, val writeGranted: Boolean = false) : OAuthUiState()
+    data class Success(val accessToken: String, val refreshToken: String = "", val expiresInSec: Int = 0, val writeGranted: Boolean = false, val scopes: List<String> = emptyList()) : OAuthUiState()
     data class Error(val message: String) : OAuthUiState()
 }
 
@@ -124,6 +124,13 @@ object OAuthEngine {
     private val pending = ConcurrentHashMap<String, PendingPkce>()
     private const val STATE_TTL_MS = 10 * 60 * 1000L
 
+    fun grantedScopes(json: JSONObject, service: OAuthService, write: Boolean): List<String> {
+        val raw = json.optString("scope").ifBlank { json.optString("granted_scopes") }
+            .ifBlank { json.optString("grantedScopes") }
+            .ifBlank { json.optJSONObject("authed_user")?.optString("scope").orEmpty() }
+        val parsed = raw.split(Regex("[\\s,]+")).filter { it.isNotBlank() }
+        return parsed.ifEmpty { service.scopes + if (write) service.writeScopes else emptyList() }
+    }
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
     private fun verifier(): String { val b = ByteArray(32); SecureRandom().nextBytes(b); return b64(b) }
@@ -164,7 +171,7 @@ object OAuthEngine {
                     "client_id=${enc(service.clientId)}&device_code=${enc(deviceCode)}" +
                         "&grant_type=${enc("urn:ietf:params:oauth:grant-type:device_code")}")
                 val token = json.optString("access_token")
-                if (token.isNotBlank()) { emit(OAuthUiState.Success(token, json.optString("refresh_token"), json.optInt("expires_in", 0), deviceWrite)); return }
+                if (token.isNotBlank()) { emit(OAuthUiState.Success(token, json.optString("refresh_token"), json.optInt("expires_in", 0), deviceWrite, grantedScopes(json, service, deviceWrite))); return }
                 when (json.optString("error")) {
                     "authorization_pending" -> Unit
                     "slow_down" -> interval += 5
@@ -213,7 +220,7 @@ object OAuthEngine {
                 .ifBlank { authedUser?.optString("refresh_token").orEmpty() }
             if (token.isBlank() || json.optBoolean("ok", true).not())
                 emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح."))
-            else emit(OAuthUiState.Success(token, refresh, json.optInt("expires_in", 0), stored.write))
+            else emit(OAuthUiState.Success(token, refresh, json.optInt("expires_in", 0), stored.write, grantedScopes(json, service, stored.write)))
         } catch (_: Exception) { emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح.")) }
     }
 
@@ -332,7 +339,7 @@ object GoogleAuthorization {
         if (token.isBlank()) {
             emit(OAuthUiState.Error("لم تُعد Google رمز وصول. أعد المحاولة."))
         } else {
-            emit(OAuthUiState.Success(token, "", 3600, write))
+            emit(OAuthUiState.Success(token, "", 3600, write, result.grantedScopes.map { it.scopeUri }))
         }
     }
 

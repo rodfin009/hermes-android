@@ -173,6 +173,7 @@ class HermesApiClient(private val context: Context) {
             val full = StringBuilder()
             val parser = ChunkParser()
             var done = false
+            var sawFinish = false
 
             suspend fun dispatch(eventName: String?, data: String) {
                 if (data == "[DONE]") {
@@ -180,6 +181,7 @@ class HermesApiClient(private val context: Context) {
                     return
                 }
                 val parsed = parser.parse(data, eventName)
+                if (parsed.activities.any { it is ChatActivity.Finished }) sawFinish = true
                 if (parsed.delta.isEmpty() && parsed.activities.isEmpty()) return
                 if (parsed.delta.isNotEmpty()) full.append(parsed.delta)
                 withContext(Dispatchers.Main) {
@@ -237,6 +239,7 @@ class HermesApiClient(private val context: Context) {
                     dispatch(null, bareJson.toString())
                 }
             }
+            if (!done && !sawFinish) throw java.io.IOException("انتهى البث قبل اكتمال الرد")
             full.toString()
         } catch (e: CancellationException) {
             throw e

@@ -191,7 +191,7 @@ fun SettingsScreen(
                 ) { go(HermesRoute.SKILLS) }
                 SettingsNavCard(
                     HermesIcons.Gateways,
-                    "بوابات المراسلة",
+                    "منصات Gateway",
                     "Telegram · Discord · أدوات إضافية"
                 ) { go(HermesRoute.GATEWAYS) }
                 SettingsNavCard(
@@ -351,7 +351,7 @@ fun SettingsScreen(
                     "${state.cronTasks.count { it.enabled }} / ${state.cronTasks.size}"
                 )
                 AboutRow(
-                    "البوابات",
+                    "Gateway",
                     "${state.gateways.count { it.enabled }} / ${state.gateways.size}"
                 )
             }

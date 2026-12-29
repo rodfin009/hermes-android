@@ -298,7 +298,7 @@ object HermesLinksCatalog {
             id = "github", displayName = "GitHub",
             descriptionAr = "المستودعات والقضايا وطلبات السحب",
             envKey = "GITHUB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("read:org", "public_repo", "كتابة: repo بموافقة إضافية"),
+            scopes = listOf("read:org", "كتابة: repo بموافقة إضافية"),
             mcp = LinkMcpTemplate(
                 serverName = "github", command = "/usr/local/bin/github-mcp-server",
                 args = listOf("stdio"),
@@ -414,7 +414,7 @@ object HermesLinksCatalog {
             descriptionAr = "القنوات ورسائل مساحة العمل",
             envKey = "LINK_SLACK_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("channels:read", "كتابة: chat:write بموافقة إضافية"),
-            noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات».",
+            noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم Gateway.",
             settingsAr = listOf("القنوات المسموحة", "إرسال الرسائل")
         ),
         LinkServiceSpec(
@@ -719,7 +719,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
                     reasoningNote = if (enabled) "فُعّل التفكير." else "أُوقف التفكير."
                 }.onFailure {
-                    reasoningError = it.message ?: "تعذّر حفظ حالة التفكير"
+                    reasoningError = "تعذّر حفظ حالة التفكير"
                 }
             }
         }
@@ -744,7 +744,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
                     reasoningNote = "حُفظ مستوى التفكير."
                 }.onFailure {
-                    reasoningError = it.message ?: "تعذّر حفظ مستوى التفكير"
+                    reasoningError = "تعذّر حفظ مستوى التفكير"
                 }
             }
         }
@@ -1288,7 +1288,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         "demo-user", "demo-user", "seeded-invalid-token",
                         refreshToken = "seeded-invalid-refresh",
                         expiresAtMs = System.currentTimeMillis() - 1000,
-                        scopes = listOf("read:org", "public_repo")), makeActive = true)
+                        scopes = listOf("read:org")), makeActive = true)
                     TokenVault.putAccount(appContext, "github", VaultAccount(
                         "demo-two", "demo-two", "seeded-invalid-token-2",
                         scopes = listOf("read:org")), makeActive = false)
@@ -1903,6 +1903,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             // تجميع تحديثات البث: إعادة تركيب الواجهة لكل رمز SSE هي سبب
             // بطء ظهور النص. نحدّث الشاشة نحو ٣٠ مرة/ثانية كحد أقصى، وأول
             // جزء يظهر فوراً، وآخر جزء يُدفع بمؤقّت أو عند الانتهاء.
+            var activityOpen = false
             var lastFlushAt = 0L
             var flushJob: Job? = null
             fun flushReply() {
@@ -1977,6 +1978,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                                 else -> Unit
                             }
                             if (event is ChatActivity.Finished) finishReason = event.reason
+                            activityOpen = true
                             steps.applyChatActivity(event)
                             segmentActivity(event)
                             // أحداث الأدوات تظهر فوراً، دلتا التفكير تُجمَّع.
@@ -1989,9 +1991,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         sb.append(delta)
                         detectPreview(delta)
                         // بدء نص الرد يعني انتهاء الأدوات: لا دوران بعد الاكتمال.
-                        steps.closeRunningTools()
-                        steps.closeRunningReasoning()
-                        closeSegmentReasoning()
+                        if (activityOpen) {
+                            steps.closeRunningTools()
+                            steps.closeRunningReasoning()
+                            closeSegmentReasoning()
+                            activityOpen = false
+                        }
                         segmentText(delta)
                         scheduleFlush()
                     }
@@ -2022,10 +2027,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         },
                         isError = true,
                         incompleteReason = if (sb.isEmpty()) "تعذّر الاتصال"
-                            else "انقطع الرد قبل اكتماله: ${e.message ?: "خطأ غير معروف"}"
+                            else "انقطع الرد قبل اكتماله"
                     )
                 }
             } finally {
+                materializeTextSegment()
                 flushJob?.cancel(); flushJob = null
                 if (generation == chatGeneration && sb.isNotEmpty()) {
                     updateReply { if (it.text.length < sb.length) it.copy(text = sb.toString()) else it }
@@ -2252,7 +2258,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     memoryError = null
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) { banner = "تعذّر تحميل بيانات Hermes: ${e.message}" }
+                withContext(Dispatchers.Main) { banner = "تعذّر تحميل بيانات Hermes. أعد المحاولة." }
             }
         }
     }
@@ -2279,7 +2285,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 withContext(Dispatchers.Main) {
                     memorySaving = false
                     memorySaved = false
-                    memoryError = e.message ?: "تعذّر حفظ الذاكرة"
+                    memoryError = "تعذّر حفظ الذاكرة"
                     banner = "تعذّر حفظ الذاكرة. أعد المحاولة."
                 }
             }
@@ -2314,7 +2320,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 Log.e("HermesMemoryVerify", "MEMORY_VERIFY_WRITE_FAIL ${e.message}")
                 withContext(Dispatchers.Main) {
                     memorySaving = false; memorySaved = false
-                    memoryError = e.message ?: "تعذّر حفظ الذاكرة"
+                    memoryError = "تعذّر حفظ الذاكرة"
                 }
             }
         }
@@ -2738,7 +2744,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     mcpServers.addAll(parsed)
                     mcpError = null
                 }.onFailure {
-                    mcpError = it.message
+                    mcpError = "تعذّر تحميل خوادم MCP"
                 }
             }
         }
@@ -3083,7 +3089,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         return when {
             raw.isBlank() -> "تعذّر تنفيذ الأمر داخل بيئة التطبيق."
             "no such file" in low || "not found" in low -> "تعذّر إكمال العملية. تحقق من اكتمال التثبيت ثم أعد المحاولة."
-            "permission denied" in low -> "تعذّر الوصول إلى ملف الإعدادات بسبب الصلاحيات."
+            "permission denied" in low -> "تعذّر الوصول إلى ملف الإعدادات؛ الإذن مرفوض."
             "pyyaml" in low -> "حزمة PyYAML غير متاحة داخل بيئة Python."
             "proot" in low -> "تعذّر إكمال العملية. تحقق من اكتمال التثبيت ثم أعد المحاولة."
             "timeout" in low || "timed out" in low -> "انتهت مهلة العملية، تحقق من الاتصال ثم أعد المحاولة."
@@ -3120,11 +3126,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val low = raw.lowercase()
         return when {
             "401" in low || "unauthorized" in low || "invalid_auth" in low -> "رمز الوصول غير صالح أو منتهي الصلاحية"
-            "403" in low || "forbidden" in low -> "الصلاحيات غير كافية للوصول إلى الحساب"
+            "403" in low || "forbidden" in low -> "نطاقات الحساب غير كافية للوصول"
             "404" in low -> "تعذّر الوصول إلى نقطة التحقق"
             "timeout" in low -> "انتهت مهلة الاتصال، تحقق من الإنترنت"
             "urlerror" in low || "gaierror" in low -> "تعذّر الاتصال بالخادم، تحقق من الشبكة"
-            else -> "تعذّر التحقق من الرمز وصلاحياته"
+            else -> "تعذّر التحقق من الرمز ونطاقاته"
         }
     }
 
@@ -3171,7 +3177,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 id = "migrated-" + spec.id, label = "حساب مرحّل",
                 accessToken = token,
                 refreshToken = oauth?.envKeyRefresh?.let { values[it].orEmpty() } ?: "",
-                writeGranted = true
+                writeGranted = false, scopes = emptyList()
             ))
             migrated = true
         }
@@ -3197,7 +3203,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun connectLink(
         spec: LinkServiceSpec, token: String, refreshToken: String = "",
-        expiresInSec: Int = 0, writeGranted: Boolean = false
+        expiresInSec: Int = 0, writeGranted: Boolean = false, scopes: List<String> = emptyList()
     ) {
         val cleaned = token.replace("\r", "").replace("\n", "").trim()
         if (!spec.available || cleaned.isEmpty()) return
@@ -3207,15 +3213,27 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         scope.launch(Dispatchers.IO) {
             // تحقق هوية الحساب مباشرة من التطبيق (الرمز لا يدخل الضيف).
             val account = fetchLinkAccount(spec, cleaned)
-            val label = account.ifBlank { "حساب ${spec.displayName}" }
+            if (account.isBlank()) {
+                withContext(Dispatchers.Main) {
+                    linksBusyId = null
+                    setLinkState(spec) { it.copy(status = LinkStatus.ERROR, account = "",
+                        detail = "تعذّر التحقق من الحساب؛ لم يُحفظ الرمز") }
+                    linksError = "تعذّر التحقق من حساب ${spec.displayName}."
+                }
+                return@launch
+            }
+            val label = account
             val existing = TokenVault.accounts(appContext, spec.id)
                 .firstOrNull { it.label == label }
+            val oauthSvc = HermesOAuthServices.byId(spec.id)
+            val effectiveWrite = writeGranted && (oauthSvc == null || oauthSvc.writeScopes.isEmpty() ||
+                scopes.containsAll(oauthSvc.writeScopes))
             TokenVault.putAccount(appContext, spec.id, VaultAccount(
                 id = existing?.id ?: ("acct-" + System.currentTimeMillis()),
                 label = label, accessToken = cleaned, refreshToken = refreshToken,
                 expiresAtMs = if (expiresInSec > 0)
                     System.currentTimeMillis() + expiresInSec * 1000L else 0L,
-                writeGranted = writeGranted || (existing?.writeGranted == true)
+                scopes = scopes, writeGranted = effectiveWrite
             ))
             // احذف أي نسخة قديمة من .env داخل الضيف.
             if (installer.isInstalled) {
@@ -3240,7 +3258,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         TokenVault.accounts(appContext, spec.id).map { it.label }
                     setLinkState(spec) {
                         it.copy(status = LinkStatus.CONNECTED, account = label,
-                            detail = if (writeGranted) "قراءة وكتابة"
+                            detail = if (effectiveWrite) "قراءة وكتابة"
                                 else "قراءة فقط — الكتابة بموافقة إضافية",
                             mcpEnabled = true,
                             mcpInstallStatus = McpInstallStatus.READY,
@@ -3303,7 +3321,24 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
 
     fun verifyLink(spec: LinkServiceSpec, installMcpOnSuccess: Boolean = false) {
-        loadLinksStatus(force = true)
+        val acct = TokenVault.activeAccount(appContext, spec.id)
+        if (acct == null) { loadLinksStatus(force = true); return }
+        linksBusyId = spec.id
+        scope.launch(Dispatchers.IO) {
+            val label = fetchLinkAccount(spec, acct.accessToken)
+            withContext(Dispatchers.Main) {
+                linksBusyId = null
+                if (label.isBlank()) {
+                    setLinkState(spec) { it.copy(status = LinkStatus.ERROR,
+                        detail = "تعذّر التحقق من الحساب لدى المزوّد") }
+                    linksError = "تعذّر التحقق من حساب ${spec.displayName}."
+                } else {
+                    setLinkState(spec) { it.copy(status = LinkStatus.CONNECTED, account = label) }
+                    banner = "تم التحقق من ${spec.displayName} (${label})"
+                }
+                loadLinksStatus(force = true)
+            }
+        }
     }
 
     var oauthState by mutableStateOf<OAuthUiState?>(null)
@@ -3399,6 +3434,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
 
     fun handleOAuthRedirect(uri: Uri) {
+        if (uri.scheme != "hermes" || uri.host != "oauth" || uri.pathSegments.size != 1) return
         val id = uri.pathSegments.firstOrNull() ?: return
         val spec = HermesLinksCatalog.byId(id) ?: return
         val oauth = HermesOAuthServices.byId(id) ?: return
@@ -3416,7 +3452,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     "تم تفويض Google — جارٍ التحقق من ${spec.displayName}…"
                 else "تم الربط عبر المتصفح — جارٍ التحقق من ${spec.displayName}…"
                 connectLink(spec, st.accessToken, st.refreshToken,
-                    st.expiresInSec, st.writeGranted)
+                    st.expiresInSec, st.writeGranted, st.scopes)
             }
         } else {
             scope.launch { oauthState = st }

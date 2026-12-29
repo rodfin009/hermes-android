@@ -1,6 +1,7 @@
 package com.hermes.android.ui
 
 import android.content.ClipboardManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -398,6 +399,8 @@ private fun ProviderEditor(
     fun requestBack() {
         if (dirty && !busy) confirmExit = true else onBack()
     }
+    BackHandler(!confirmExit) { requestBack() }
+    BackHandler(confirmExit) { confirmExit = false }
 
     LaunchedEffect(provider) {
         hasSavedKey = store.hasSavedKey(provider.envKey)

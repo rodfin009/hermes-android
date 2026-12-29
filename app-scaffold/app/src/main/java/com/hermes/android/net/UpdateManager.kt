@@ -144,15 +144,15 @@ class UpdateManager(private val context: Context) {
                 val tmp = File(binDir, "$name.tmp")
                 tmp.writeText(text)
                 if (!tmp.renameTo(target)) {
-                    target.writeText(text)
                     tmp.delete()
+                    throw IllegalStateException("تعذّر تحديث $name")
                 }
                 try { Os.chmod(target.absolutePath, 0x1ED) } catch (_: Exception) {
                     target.setExecutable(true, false)
                 }
                 results += "✓ $name"
             } catch (e: Exception) {
-                results += "✗ $name: ${e.message}"
+                results += "✗ $name: تعذّر التحديث"
             }
         }
         return "تحديث السكربتات:\n" + results.joinToString("\n")

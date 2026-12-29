@@ -24,6 +24,8 @@ class ProotRunner(private val context: Context) {
     /** ينشئ مجلدات الـbind قبل أي تشغيل حتى لا يفشل PRoot (مرة لكل عملية). */
     fun ensureDirs() {
         if (dirsReady) return
+        synchronized(dirsLock) {
+        if (dirsReady) return
         File(context.filesDir, "projects").mkdirs()
         File(context.cacheDir, "tmp").mkdirs()
         prootTmp.mkdirs()
@@ -32,6 +34,7 @@ class ProotRunner(private val context: Context) {
         File(rootfsDir, "root/projects").mkdirs()
         migrateLegacyWorkspace()
         dirsReady = true
+        }
     }
 
     /**
@@ -59,6 +62,7 @@ class ProotRunner(private val context: Context) {
 
     private companion object {
         @Volatile var dirsReady = false
+        val dirsLock = Any()
     }
 
     private fun bindArgs(): List<String> = listOf(

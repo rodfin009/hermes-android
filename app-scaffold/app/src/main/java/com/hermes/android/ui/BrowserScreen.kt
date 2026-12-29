@@ -17,6 +17,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -110,6 +111,10 @@ object HermesBrowser {
     var fileChooserLauncher: ((Array<String>) -> Unit)? = null
 
     fun activeTab(): BrowserTab? = tabs.firstOrNull { it.id == activeId }
+    fun goBackActive(): Boolean {
+        val wv = activeId?.let { webViews[it] } ?: return false
+        return if (wv.canGoBack()) { wv.goBack(); true } else false
+    }
 
     fun init(context: Context) {
         if (appContext != null) return
@@ -208,20 +213,19 @@ object HermesBrowser {
         "${u.scheme}://${u.host}:$port"
     }.getOrDefault(url)
 
-    fun permissionFor(host: String): String =
-        prefs().getString("perm_$host", null)
-            ?: prefs().getString("perm_https://$host:443", "ask") ?: "ask"
-
     fun permissionForUrl(url: String): String =
         prefs().getString("perm_${originOf(url)}", "ask") ?: "ask"
 
-    fun setPermission(host: String, value: String) {
-        prefs().edit()
-            .putString("perm_$host", value)
-            .putString("perm_https://$host:443", value)
-            .putString("perm_http://$host:80", value)
-            .apply()
-        if (pendingPermissionHost == host) pendingPermissionHost = null
+    fun setPermission(origin: String, value: String) {
+        prefs().edit().putString("perm_$origin", value).apply()
+        if (pendingPermissionHost == origin) pendingPermissionHost = null
+    }
+    fun isLoopbackHost(host: String): Boolean =
+        host.equals("localhost", true) || host == "::1" || host.matches(Regex("""127\.\d{1,3}\.\d{1,3}\.\d{1,3}"""))
+    fun isPreviewLoopback(tab: BrowserTab): Boolean {
+        val u = runCatching { URI(tab.url) }.getOrNull() ?: return false
+        val port = if (u.port > 0) u.port else if (u.scheme == "https") 443 else 80
+        return tab.profile == "preview" && isLoopbackHost(u.host ?: "") && port != 8642
     }
 
     fun webViewFor(context: Context, tab: BrowserTab): WebView {
@@ -299,12 +303,18 @@ object HermesBrowser {
                 return true
             }
         }
-        wv.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
-            if (!url.startsWith("https://") && !url.startsWith("http://")) return@setDownloadListener
+        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            val dlHost = hostOf(url)
+            if (!url.startsWith("https://") && !(url.startsWith("http://") && isLoopbackHost(dlHost))) return@setDownloadListener
             runCatching {
-                val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val rawName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val name = rawName.replace(Regex("[\\/:*?\"<>|]"), "_").trimStart('.').ifBlank { "download" }
                 val req = DownloadManager.Request(Uri.parse(url))
                     .setTitle(name)
+                    .apply {
+                        CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
+                        if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
+                    }
                     .setDestinationInExternalPublicDir(
                         Environment.DIRECTORY_DOWNLOADS, "Hermes/$name"
                     )
@@ -383,18 +393,17 @@ object HermesBrowser {
                     }
                     val profile = rawProfile.replace(Regex("[^A-Za-z0-9_-]"), "-")
                     val host = hostOf(url)
-                    val perm = if (profile == "preview" &&
-                        (host == "localhost" || host == "127.0.0.1") &&
-                        !url.contains(":8642")
-                    ) "allow" else permissionFor(host)
+                    val previewLoopback = profile == "preview" && isLoopbackHost(host) &&
+                        runCatching { URI(url).port }.getOrDefault(-1) != 8642
+                    val perm = if (previewLoopback) "allow" else permissionForUrl(url)
                     if (isPrivateHost(host) && perm != "allow") {
-                        pendingPermissionHost = host
+                        pendingPermissionHost = originOf(url)
                         return out.put("error", "needs_user_approval").put("host", host)
                             .put("hint", "private/LAN/localhost need explicit user approval")
                     }
                     if (perm == "deny") return out.put("error", "site_denied").put("host", host)
                     if (perm == "ask") {
-                        pendingPermissionHost = host
+                        pendingPermissionHost = originOf(url)
                         return out.put("error", "needs_user_approval").put("host", host)
                             .put("hint", "ask Riyad to allow this site in the browser screen")
                     }
@@ -439,11 +448,11 @@ object HermesBrowser {
                 "read", "click", "type", "scroll", "screenshot" -> {
                     val tab = activeTab() ?: return out.put("error", "no_active_tab")
                     val host = hostOf(tab.url)
-                    if (host.isNotBlank() && host != "localhost" && host != "127.0.0.1") {
-                        when (permissionFor(host)) {
+                    if (host.isNotBlank() && !isPreviewLoopback(tab)) {
+                        when (permissionForUrl(tab.url)) {
                             "deny" -> return out.put("error", "site_denied").put("host", host)
                             "ask" -> {
-                                pendingPermissionHost = host
+                                pendingPermissionHost = originOf(tab.url)
                                 return out.put("error", "needs_user_approval").put("host", host)
                             }
                         }
@@ -457,7 +466,7 @@ object HermesBrowser {
                         "click" -> {
                             val text = JSONObject.quote(cmd.optString("text"))
                             val selector = JSONObject.quote(cmd.optString("selector"))
-                            val js = """(function(){var sel=$selector,txt=$text.toLowerCase();var e=sel?document.querySelector(sel):[].slice.call(document.querySelectorAll('a,button,[role=button],input[type=submit],input[type=checkbox]')).find(function(x){return ((x.innerText||x.value||x.getAttribute('aria-label')||'').trim().toLowerCase()).indexOf(txt)>=0});if(!e)return JSON.stringify({error:'element_not_found'});var lbl=((e.innerText||e.value||e.getAttribute('aria-label')||'')+'').toLowerCase();if(e.type==='submit'||/pay|checkout|purchase|buy now|place order/.test(lbl))return JSON.stringify({error:'sensitive_click_forbidden',hint:'Riyad confirms payment/submit himself'});e.scrollIntoView({block:'center'});e.click();return JSON.stringify({clicked:(e.innerText||e.value||e.tagName).trim().slice(0,120)});})()"""
+                            val js = """(function(){var sel=$selector,txt=$text.toLowerCase();var e=sel?document.querySelector(sel):[].slice.call(document.querySelectorAll('a,button,[role=button],input[type=submit],input[type=checkbox]')).find(function(x){return ((x.innerText||x.value||x.getAttribute('aria-label')||'').trim().toLowerCase()).indexOf(txt)>=0});if(!e)return JSON.stringify({error:'element_not_found'});var lbl=((e.innerText||e.value||e.getAttribute('aria-label')||'')+'').toLowerCase();if(e.type==='submit'||/pay|checkout|purchase|buy now|place order|شراء|دفع|ادفع|إتمام الشراء|تأكيد الدفع|إتمام الطلب|تأكيد الطلب/.test(lbl))return JSON.stringify({error:'sensitive_click_forbidden',hint:'Riyad confirms payment/submit himself'});e.scrollIntoView({block:'center'});e.click();return JSON.stringify({clicked:(e.innerText||e.value||e.tagName).trim().slice(0,120)});})()"""
                             out.put("result", JSONObject(evalJs(tab, js)))
                             lastActionAr = "نقر عنصراً"
                         }
@@ -539,13 +548,12 @@ object HermesBrowser {
     private fun checkHostPermission(tab: BrowserTab): JSONObject? {
         val host = hostOf(tab.url)
         if (host.isBlank() || tab.url == "about:blank") return null
-        if (tab.profile == "preview" && (host == "localhost" || host == "127.0.0.1") &&
-            !tab.url.contains(":8642")) return null
-        return when (permissionFor(host)) {
+        if (isPreviewLoopback(tab)) return null
+        return when (permissionForUrl(tab.url)) {
             "allow" -> null
             "deny" -> JSONObject().put("error", "site_denied").put("host", host)
             else -> {
-                pendingPermissionHost = host
+                pendingPermissionHost = originOf(tab.url)
                 JSONObject().put("error", "needs_user_approval").put("host", host)
             }
         }
@@ -554,11 +562,15 @@ object HermesBrowser {
     private fun token(): String {
         val f = File(appContext!!.filesDir, "browser-token")
         if (!f.exists()) f.writeText(UUID.randomUUID().toString())
+        runCatching { android.system.Os.chmod(f.absolutePath, 0x180) }
         val token = f.readText().trim()
         // نسخة داخل Ubuntu ليقرأها خادم MCP؛ الملف لا يخرج من الجهاز.
         runCatching {
             val dir = File(appContext!!.filesDir, "ubuntu-rootfs/root/.hermes")
-            if (dir.exists()) File(dir, "browser-token").writeText(token)
+            if (dir.exists()) {
+                val guest = File(dir, "browser-token"); guest.writeText(token)
+                runCatching { android.system.Os.chmod(guest.absolutePath, 0x180) }
+            }
         }
         return token
     }
@@ -651,6 +663,7 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
         }
     }
     val tab = HermesBrowser.activeTab()
+    BackHandler { if (!HermesBrowser.goBackActive()) onBack() }
     var address by remember(tab?.id) { mutableStateOf(tab?.url ?: "") }
     LaunchedEffect(tab?.url) { if (tab != null) address = tab.url }
     var profileName by remember { mutableStateOf("حساب-2") }
@@ -837,7 +850,7 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "إذن الموقع: " + when (HermesBrowser.permissionFor(host)) {
+                        "إذن الموقع: " + when (HermesBrowser.permissionForUrl(t.url)) {
                             "allow" -> "سماح"; "deny" -> "رفض"; else -> "اسأل"
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -846,9 +859,9 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                     )
                     listOf("allow" to "سماح", "ask" to "اسأل", "deny" to "رفض")
                         .forEach { (value, label) ->
-                            val selected = HermesBrowser.permissionFor(host) == value
+                            val selected = HermesBrowser.permissionForUrl(t.url) == value
                             Surface(
-                                onClick = { HermesBrowser.setPermission(host, value) },
+                                onClick = { HermesBrowser.setPermission(HermesBrowser.originOf(t.url), value) },
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (selected) when (value) {
                                     "allow" -> MaterialTheme.semanticColors.success

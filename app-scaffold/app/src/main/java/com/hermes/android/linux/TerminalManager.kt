@@ -80,12 +80,12 @@ object TerminalManager {
         s.stdin = p.outputStream
         Thread {
             try {
-                val buf = ByteArray(4096)
-                val input = p.inputStream
+                val buf = CharArray(4096)
+                val input = java.io.InputStreamReader(p.inputStream, Charsets.UTF_8)
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
-                    s.append(stripAnsi(String(buf, 0, n, Charsets.UTF_8)))
+                    s.append(stripAnsi(String(buf, 0, n)))
                 }
             } catch (_: Exception) { }
             s.append("\n[انتهت الجلسة]")

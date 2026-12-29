@@ -108,7 +108,7 @@ fun HermesRoute.labelAr(): String = when (this) {
     HermesRoute.MORE -> "حالة النظام"
     HermesRoute.SETTINGS -> "الإعدادات"
     HermesRoute.PROVIDERS -> "المزوّدون والنماذج"
-    HermesRoute.GATEWAYS -> "البوابات"
+    HermesRoute.GATEWAYS -> "Gateway"
     HermesRoute.LINKS -> "الروابط"
     HermesRoute.TERMINAL -> "الطرفية"
 }
@@ -118,7 +118,7 @@ private const val ACCENT_KEY = "accent_color"
 private const val DIRECTION_KEY = "visual_direction"
 
 @Composable
-fun HermesApp() {
+fun HermesApp(pendingOAuthIntent: android.content.Intent? = null, consumeOAuthIntent: () -> Unit = {}) {
     val appContext = LocalContext.current.applicationContext
     val activity = LocalContext.current as? ComponentActivity
     val state = remember(activity) {
@@ -203,6 +203,10 @@ fun HermesApp() {
         ) ) {
             state.seedDebugSessionArchiveRestore()
         }
+    }
+    LaunchedEffect(pendingOAuthIntent) {
+        pendingOAuthIntent?.data?.takeIf { it.scheme == "hermes" && it.host == "oauth" }
+            ?.let { state.handleOAuthRedirect(it); consumeOAuthIntent() }
     }
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
     var backStack by rememberSaveable(
@@ -355,6 +359,7 @@ fun HermesApp() {
     }
 
     fun newChat() {
+        if (state.chatBusy) { state.banner = "أوقف الرد الحالي قبل بدء محادثة جديدة."; return }
         if (!state.debugSeeded) ChatSessions.archive(appContext, state.messages.toList())
         ChatSessions.rotate(appContext)
         state.newChat()
