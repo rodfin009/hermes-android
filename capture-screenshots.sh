@@ -215,7 +215,7 @@ if [ "$PART" = "3" ]; then
   adb shell input keyevent 111; sleep 1
   adb shell input tap 101 2258; sleep 1
   shot 49-nemotron-reasoning-mid
-  sleep 4; shot 50-nemotron-done
+  sleep 12; shot 50-nemotron-done
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
   send_prompt "THINKTAG"
   sleep 4; shot 52-thinktag-done
@@ -235,7 +235,7 @@ if [ "$PART" = "3" ]; then
   sleep 3
   adb shell input tap 540 2258; sleep 1
   adb shell input text "QUEUEDCANCEL"; sleep 1
-  adb shell input keyevent 111; sleep 1
+  adb shell input keyevent 111; sleep 2
   adb shell input tap 101 2258; sleep 2; shot 59-queued
   tap "إلغاء الرسالة المحجوزة" desc || true; sleep 1; shot 60-queued-cancelled
   tap "إيقاف الرد" desc || true; sleep 2; shot 61-after-queue-cancel-stop
@@ -260,7 +260,7 @@ if [ "$PART" = "3" ]; then
   sleep 50; shot 38-live-slow-done
   send_prompt "EMPTYRESP"; sleep 4; shot 39-live-empty-error
   send_prompt "ERRORMID"; sleep 5; shot 40-live-error-mid
-  send_prompt "LENGTHCUT"; sleep 5; shot 41-live-length-cut
+  send_prompt "LENGTHCUT"; sleep 12; shot 41-live-length-cut
   send_prompt "TOOLFAIL"; sleep 6; shot 42-live-tool-fail
   send_prompt "STOPSTREAM"; sleep 4; shot 43-live-stop-mid
   tap "إيقاف الرد" desc || true; sleep 2; shot 44-live-stopped
