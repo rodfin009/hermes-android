@@ -103,7 +103,9 @@ class ProotRunner(private val context: Context) {
                     "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                 "PROOT_LOADER" to loaderBin.absolutePath,
                 "PROOT_TMP_DIR" to prootTmp.absolutePath,
-                "TMPDIR" to "/tmp"
+                "TMPDIR" to "/tmp",
+                // Cron/Gateway use device timezone, never guest UTC default.
+                "TZ" to java.util.TimeZone.getDefault().id
             ) + env
         )
         pb.directory(context.filesDir)

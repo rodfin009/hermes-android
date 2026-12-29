@@ -49,10 +49,10 @@ jobs:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/hermes-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: >-
-          gradle assembleDebug --stacktrace
+          gradle assembleDebug assembleRelease --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=230
-          -PhermesVersionName=1.0.130
+          -PhermesVersionCode=231
+          -PhermesVersionName=1.0.131
       - name: Capture screens on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

@@ -39,7 +39,12 @@ adb shell svc wifi enable; adb shell svc data enable; sleep 3
 adb shell df /data > shots/j0-storage.txt; cat shots/j0-storage.txt
 
 # Seed installed state for remaining journeys (labelled)
-adb shell run-as $PKG mkdir -p files/ubuntu-rootfs shared_prefs files/projects/demo-app
+adb shell run-as $PKG mkdir -p files/ubuntu-rootfs/root/.hermes/skills/demo files/ubuntu-rootfs/root/.hermes/cron shared_prefs files/projects/demo-app
+printf '%s\n' '---' 'name: demo-skill' 'description: Journey skill' '---' 'Do demo.' > /tmp/SKILL.md
+printf '%s' '{"jobs":[{"id":"journey1","name":"مهمة رحلة","schedule":"كل يوم 09:00","enabled":true,"last_run":"لم يعمل بعد"}]}' > /tmp/jobs.json
+adb push /tmp/SKILL.md /data/local/tmp/SKILL.md >/dev/null; adb push /tmp/jobs.json /data/local/tmp/jobs.json >/dev/null
+adb shell run-as $PKG cp /data/local/tmp/SKILL.md files/ubuntu-rootfs/root/.hermes/skills/demo/SKILL.md
+adb shell run-as $PKG cp /data/local/tmp/jobs.json files/ubuntu-rootfs/root/.hermes/cron/jobs.json
 adb shell run-as $PKG touch files/ubuntu-rootfs/.hermes-installed
 cat > /tmp/prefs.xml <<'XML'
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name="provider">NVIDIA Build</string><string name="model">thinkingmachines/inkling-2-mini</string><string name="themeMode">DARK</string><boolean name="gatewayWanted" value="false" /><boolean name="rtl" value="true" /><boolean name="onboardingDone" value="true" /></map>
@@ -65,14 +70,47 @@ grep -q "401" shots/j8-http401.xml || fail "J8 401 not surfaced"
 send_prompt HTTP429; sleep 6; shot j8-http429
 grep -q "429" shots/j8-http429.xml || fail "J8 429 not surfaced"
 
+# J3 gateway-wait cancel: mock down, send, stop while waiting, no request sent
+kill $(cat shots/mock.pid) 2>/dev/null; sleep 2
+send_prompt GATEWAYWAIT; sleep 5; shot j3-gateway-waiting
+tap "إيقاف الرد" desc || adb shell input tap 100 2258; sleep 3; shot j3-gateway-wait-cancelled
+grep -q "أُوقف الرد" shots/j3-gateway-wait-cancelled.xml || fail "J3 gateway-wait cancel absent"
+python3 mock-gateway.py > shots/mock-journeys2.log 2>&1 & echo $! > shots/mock.pid
+adb reverse tcp:8642 tcp:8642; sleep 2
+# J3 attachment-copy cancel (debug seeded 256MB sparse, labelled)
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez seedDebugAttachmentCancel true >/dev/null; sleep 8
+shot j3-attachment-seeded
+send_prompt ATTACHCANCEL; sleep 1; tap "إيقاف الرد" desc || adb shell input tap 100 2258; sleep 3; shot j3-attachment-cancelled
+grep -q "أُلغي تجهيز المرفقات" shots/j3-attachment-cancelled.xml || fail "J3 attachment cancel absent"
+grep -q "journey-large" shots/j3-attachment-cancelled.xml || fail "J3 attachment preview not restored"
+adb shell am force-stop $PKG; launch; adb shell input keyevent 111; sleep 1
+
 # J7 process death mid-stream: start long, kill process, relaunch, session visible/stopped honest
-send_prompt STOPSTREAM; sleep 4; shot j7-mid-stream
+send_prompt STOPSTREAM; sleep 11; shot j7-mid-stream
 adb shell am force-stop $PKG; sleep 2; adb shell pidof $PKG || echo "process dead confirmed"
 launch; adb shell input keyevent 111; sleep 1; shot j7-after-process-death
+tap "القائمة الجانبية" desc || true; sleep 2; shot j7-drawer-session
+tap "STOPSTREAM" contains || fail "J7 session absent in drawer"; sleep 3; shot j7-restored-incomplete
+grep -Eq "انقطع الرد بإغلاق التطبيق|أُوقف" shots/j7-restored-incomplete.xml || fail "J7 restored incomplete marking absent"
 
 # J5 screens literal: tasks, skills, terminal, settings, providers(41 guard via model sheet), camera deny path
 drawer_to "المهام"; shot j5-tasks
+grep -q "الجدولة بتوقيت الجهاز" shots/j5-tasks.xml || fail "J5 cron timezone label absent"
+grep -q "مهمة رحلة" shots/j5-tasks.xml || fail "J5 seeded cron absent"
 drawer_to "المهارات"; shot j5-skills
+grep -q "demo-skill" shots/j5-skills.xml || fail "J5 seeded skill absent"
+python3 - <<'PYEOF'
+import re
+x=open('shots/j5-skills.xml').read(); m=re.search(r'class="android.widget.Switch"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
+print('switch',m.groups() if m else None)
+if m: open('/tmp/switch.txt','w').write(f"{(int(m[1])+int(m[3]))//2} {(int(m[2])+int(m[4]))//2}")
+PYEOF
+read SX SY < /tmp/switch.txt; adb shell input tap $SX $SY; sleep 3; shot j5-skill-disabled
+adb shell run-as $PKG ls files/ubuntu-rootfs/root/.hermes/skills/demo > shots/j5-skill-files.txt; cat shots/j5-skill-files.txt
+grep -q "SKILL.md.disabled" shots/j5-skill-files.txt || fail "J5 skill disable file absent"
+if grep -qx "SKILL.md" shots/j5-skill-files.txt; then fail "J5 SKILL.md still discoverable"; fi
+adb shell input tap $SX $SY; sleep 3; shot j5-skill-reenabled
+adb shell run-as $PKG ls files/ubuntu-rootfs/root/.hermes/skills/demo > shots/j5-skill-files2.txt; grep -qx "SKILL.md" shots/j5-skill-files2.txt || fail "J5 skill re-enable absent"
 drawer_to "الإعدادات"; shot j5-settings
 # terminal may be under settings/advanced
 if ! tap "الطرفية" exact; then adb shell input swipe 540 1800 540 700 400; sleep 1; tap "الطرفية" exact || tap "الطرفية" contains; fi
@@ -94,7 +132,47 @@ adb shell input keycombination 113 29; sleep 1; adb shell input keyevent 67; sle
 adb shell input text "example.com"; sleep 1; tap "فتح" exact || true; sleep 6
 shot j6-browser-example
 grep -q "example.com" shots/j6-browser-example.xml || fail "J6 browser example absent"
+mkdir -p /tmp/journey-web
+cat > /tmp/journey-web/index.html <<'HTML'
+<!doctype html><title>Journey Browser</title><h1>Journey Browser</h1>
+<p>Are you human? CAPTCHA journey visible; user takeover required.</p>
+<a href="/download.txt" download>Download journey</a>
+<form><label>Upload journey <input id=f type=file></label></form>
+<p id=chosen></p><script>f.onchange=()=>chosen.textContent='Chosen '+f.files[0].name</script>
+HTML
+echo journey-download-ok > /tmp/journey-web/download.txt
+echo journey-upload-ok > /tmp/journey-upload.txt
+adb push /tmp/journey-upload.txt /sdcard/Download/journey-upload.txt >/dev/null
+(cd /tmp/journey-web && python3 -m http.server 8899 >$OLDPWD/shots/journey-web.log 2>&1 & echo $! > $OLDPWD/shots/web.pid)
+adb reverse tcp:8899 tcp:8899; sleep 2
+tap "العنوان" contains || true; sleep 1; adb shell input keycombination 113 29; sleep 1; adb shell input keyevent 67; sleep 1
+adb shell input text "localhost:8899"; sleep 1; tap "فتح" exact || true; sleep 6; shot j6-browser-captcha
+grep -Eq "CAPTCHA|Journey Browser" shots/j6-browser-captcha.xml || echo "J6 captcha web content not in UI tree (screenshot evidence)"
+tap "Download journey" contains || true; sleep 5; shot j6-browser-download
+adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
+grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"
+tap "Upload journey" contains || tap "Choose file" contains || true; sleep 4; shot j6-browser-upload-picker
+tap "journey-upload.txt" contains || true; sleep 4; shot j6-browser-upload-chosen
 
+# J10 release-signed install-over dry (no publish): same key, data preserved, non-debuggable
+adb install -r app-scaffold/app/build/outputs/apk/release/app-release.apk > shots/j10-release-install.txt 2>&1; cat shots/j10-release-install.txt
+grep -q Success shots/j10-release-install.txt || fail "J10 release install-over failed"
+adb shell dumpsys package $PKG > shots/j10-release-package.txt
+grep -E "versionCode|versionName|flags=" shots/j10-release-package.txt | head > shots/j10-release-summary.txt; cat shots/j10-release-summary.txt
+if grep -q DEBUGGABLE shots/j10-release-package.txt; then fail "J10 release debuggable"; fi
+launch; shot j10-release-launch
+if grep -q "أهلاً بك" shots/j10-release-launch.xml; then fail "J10 data not preserved (wizard returned)"; fi
+# J0/J8 filled-disk literal: leave <6GB, explicit install must fail honestly, then cleanup
+adb shell pm clear $PKG >/dev/null; sleep 1
+AVAIL_KB=$(adb shell df /data | awk 'NR==2{print $4}' | tr -d '\r')
+echo "avail_kb=$AVAIL_KB" > shots/j8-storage-before.txt; cat shots/j8-storage-before.txt
+FILL_MB=$((AVAIL_KB/1024 - 5500)); echo "fill_mb=$FILL_MB" >> shots/j8-storage-before.txt
+if [ "$FILL_MB" -gt 100 ]; then adb shell "dd if=/dev/zero of=/data/local/tmp/hermes-fill bs=1048576 count=$FILL_MB" >> shots/j8-storage-before.txt 2>&1; fi
+adb shell df /data > shots/j8-storage-filled.txt; cat shots/j8-storage-filled.txt
+launch; shot j8-storage-wizard
+tap "بدء التثبيت" exact || true; sleep 8; shot j8-storage-full
+grep -q "مساحة غير كافية" shots/j8-storage-full.xml || fail "J8 storage-full honest error absent"
+adb shell rm -f /data/local/tmp/hermes-fill; adb shell df /data > shots/j8-storage-cleaned.txt; cat shots/j8-storage-cleaned.txt
 adb logcat -d > shots/logcat.txt || true
 ls -lh shots/
 if [ "$FAIL" -ne 0 ]; then echo "JOURNEYS FAILED: ${REASONS[*]}"; exit 1; fi

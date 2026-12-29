@@ -179,7 +179,7 @@ object ChatSessions {
                 JSONObject().put("id", s.id).put("title", s.title).put("at", s.at).put("count", s.count)
             )
         }
-        editor.putString(INDEX_KEY, arr.toString()).putString("session_$id", body.toString()).apply()
+        editor.putString(INDEX_KEY, arr.toString()).putString("session_$id", body.toString()).commit()
     }
 
     fun recent(c: Context): List<Recent> = readIndex(c)

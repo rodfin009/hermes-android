@@ -521,8 +521,17 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     private var queuedAttachments: List<PendingAttachment> = emptyList()
 
     @Volatile private var pendingTailFlush: (() -> Unit)? = null
+    private var attachmentJob: Job? = null
+    private var preparingAttachments: List<PendingAttachment> = emptyList()
 
     fun stopChat() {
+        if (attachmentJob?.isActive == true) {
+            attachmentJob?.cancel(); attachmentJob = null
+            pendingAttachments.clear(); pendingAttachments.addAll(preparingAttachments)
+            preparingAttachments = emptyList(); chatBusy = false
+            banner = "أُلغي تجهيز المرفقات وبقيت في المعاينة."
+            return
+        }
         if (!chatBusy) return
         // ادفع ذيل البث المجمّع قبل رفع الجيل حتى لا يضيع آخر جزء.
         pendingTailFlush?.invoke()
@@ -534,7 +543,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         if (i >= 0) {
             val m = messages[i]
             messages[i] = m.copy(
-                text = m.text.ifBlank { "أُوقف الرد." },
+                text = if (m.text.isBlank() || m.text.startsWith("أُقلع Gateway")) "أُوقف الرد." else m.text,
                 steps = m.steps.map { if (it.running) it.copy(running = false) else it },
                 segments = m.segments.map { seg ->
                     seg.copy(steps = seg.steps.map {
@@ -1320,6 +1329,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
     fun seedDebugAttachments() { DebugVerification.seedAttachments(this) }
+    fun seedDebugAttachmentCancel() {
+        markDebugSeeded()
+        val f = File(appContext.cacheDir, "journey-large.bin")
+        java.io.RandomAccessFile(f, "rw").use { it.setLength(256L * 1024 * 1024) }
+        pendingAttachments.clear()
+        pendingAttachments.add(PendingAttachment("seed-large", Uri.fromFile(f), "journey-large.bin", f.length(), "application/octet-stream", false))
+        banner = "حالة تجريبية: مرفق كبير لإثبات الإلغاء"
+    }
     fun seedDebugLongConversation() { DebugVerification.seedLongConversation(this) }
 
     internal fun applySeededLinks(states: Map<String, LinkConnectionState>) {
@@ -1720,12 +1737,17 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         val snapshot = pendingAttachments.toList()
         clearAttachments()
-        scope.launch {
+        preparingAttachments = snapshot
+        chatBusy = true
+        banner = "جارٍ تجهيز المرفقات… اضغط إيقاف للإلغاء."
+        attachmentJob = scope.launch {
+          try {
             val copied = withContext(Dispatchers.IO) {
                 val paths = mutableListOf<String>()
                 val imageUris = mutableListOf<String>()
                 val failedAtts = mutableListOf<PendingAttachment>()
                 snapshot.forEach { att ->
+                    kotlinx.coroutines.ensureActive()
                     val dest = copyAttachmentToWorkspace(att)
                     if (dest != null) {
                         paths += "~/workspace/uploads/${dest.name}"
@@ -1740,9 +1762,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             }
             val (paths, imageUris, failedAtts) = copied
             if (paths.isEmpty()) {
-                // أعد المرفقات إلى شريط المعاينة بدل فقدانها مع النص.
                 pendingAttachments.clear(); pendingAttachments.addAll(snapshot)
                 banner = "تعذّر تجهيز المرفقات للإرسال — بقيت مرفقاتك كما هي."
+                chatBusy = false; attachmentJob = null; preparingAttachments = emptyList()
                 return@launch
             }
             if (failedAtts.isNotEmpty()) {
@@ -1754,11 +1776,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 paths.forEach { append("- ").append(it).append('\n') }
             }.trimEnd()
             val finalText = if (trimmed.isNotEmpty()) "$trimmed\n\n$attachmentsBlock" else attachmentsBlock
+            chatBusy = false; attachmentJob = null; preparingAttachments = emptyList()
             sendChat(
                 finalText, appendUser = true, imageDataUris = imageUris,
                 displayText = trimmed.ifBlank { "مرفقات" },
                 attachmentCount = paths.size
             )
+          } catch (_: kotlinx.coroutines.CancellationException) {
+            // stopChat restored preview; never send after cancel.
+          }
         }
     }
 

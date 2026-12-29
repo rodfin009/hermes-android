@@ -149,6 +149,11 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .padding(top = HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
+            Text(
+                "الجدولة بتوقيت الجهاز: ${java.util.TimeZone.getDefault().id}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             PlainSection("المهام المجدولة") {
                 if (state.cronTasks.isEmpty()) {
                     EmptyState(

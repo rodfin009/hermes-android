@@ -43,7 +43,7 @@ class HermesData(private val context: Context) {
         if (!root.exists()) return emptyList()
         val out = mutableListOf<Skill>()
         root.walkTopDown().maxDepth(3)
-            .filter { it.isFile && it.name == "SKILL.md" }
+            .filter { it.isFile && (it.name == "SKILL.md" || it.name == "SKILL.md.disabled") }
             .forEach { skillMd ->
                 // أول 2KB تكفي للـfront-matter؛ قراءة الملف كاملاً لكل
                 // مهارة عند كل إقلاع كانت عملاً زائداً.
@@ -53,15 +53,23 @@ class HermesData(private val context: Context) {
                 val name = frontMatter(text, "name") ?: skillMd.parentFile?.name ?: "skill"
                 val desc = frontMatter(text, "description") ?: firstLine(text)
                 val dir = skillMd.parentFile ?: root
-                out.add(Skill(name, desc.take(160), dir, !File(dir, ".disabled").exists()))
+                out.add(Skill(name, desc.take(160), dir, skillMd.name == "SKILL.md" && !File(dir, ".disabled").exists()))
             }
         return out.sortedBy { it.name.lowercase() }
     }
 
-    /** التبديل بعلامة .disabled داخل مجلد المهارة (اتفاق التطبيق). */
+    /** تعطيل حقيقي: إخفاء SKILL.md عن اكتشاف Hermes، لا علامة جانبية فقط. */
     fun setSkillEnabled(skill: Skill, enabled: Boolean) {
+        val active = File(skill.dir, "SKILL.md")
+        val disabled = File(skill.dir, "SKILL.md.disabled")
         val marker = File(skill.dir, ".disabled")
-        if (enabled) marker.delete() else marker.writeText("disabled by Hermes Android\n")
+        if (enabled) {
+            if (!active.exists() && disabled.exists()) check(disabled.renameTo(active)) { "تعذر تفعيل المهارة" }
+            marker.delete()
+        } else {
+            if (active.exists()) check(active.renameTo(disabled)) { "تعذر تعطيل المهارة" }
+            marker.writeText("disabled by Hermes Android\n")
+        }
     }
 
     private fun frontMatter(text: String, key: String): String? {

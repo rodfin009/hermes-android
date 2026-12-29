@@ -178,6 +178,9 @@ fun HermesApp() {
         if (seedsAllowed && (intent?.getBooleanExtra("seedDebugAttachments", false) == true) ) {
             state.seedDebugAttachments()
         }
+        if (seedsAllowed && intent?.getBooleanExtra("seedDebugAttachmentCancel", false) == true) {
+            state.seedDebugAttachmentCancel()
+        }
         if (seedsAllowed && (intent?.getBooleanExtra("seedDebugLinks", false) == true ||
             intent?.getBooleanExtra("hermes_seed_links", false) == true
         ) ) {
@@ -366,7 +369,7 @@ fun HermesApp() {
     val sessionSize = state.messages.size
     val sessionLastDone = state.messages.lastOrNull()?.done
     // أرشف دورياً أثناء البث أيضاً حتى لا يضيع الرد الجزئي إن أُغلق التطبيق.
-    val sessionTextBucket = (state.messages.lastOrNull()?.text?.length ?: 0) / 500
+    val sessionTextBucket = (state.messages.lastOrNull()?.text?.length ?: 0) / 100
     LaunchedEffect(sessionSize, sessionLastDone, sessionTextBucket, state.debugSeeded) {
         if (sessionSize > 0 && !state.debugSeeded) {
             val snapshot = state.messages.toList()

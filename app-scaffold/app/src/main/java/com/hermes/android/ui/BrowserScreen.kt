@@ -312,7 +312,7 @@ object HermesBrowser {
                 (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager)
                     .enqueue(req)
                 lastActionAr = "بدأ تنزيل $name"
-            }
+            }.onFailure { lastActionAr = "فشل بدء التنزيل: ${it.message ?: "خطأ غير معروف"}" }
         }
         webViews[tab.id] = wv
         if (tab.url.startsWith("http://") || tab.url.startsWith("https://") || tab.url == "about:blank") wv.loadUrl(tab.url)
