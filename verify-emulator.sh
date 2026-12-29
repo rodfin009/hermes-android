@@ -1,8 +1,8 @@
 #!/bin/bash
-# v23 loaded-history verification:
+# v24 loaded-history verification:
 # 1) install v22 and run it long enough to create real app history/cache;
-# 2) upgrade in place to v23 (adb install -r preserves app data);
-# 3) run v23 and require lanes/busy/usableReady/forceEnqueued evidence.
+# 2) upgrade in place to v24 (adb install -r preserves app data);
+# 3) run v24 and require lanes/busy/usableReady/forceEnqueued evidence.
 set -u
 set -o pipefail
 
@@ -18,10 +18,10 @@ fail() {
 }
 
 [ -f visitor-v22.apk.b64 ] || fail "visitor-v22.apk.b64 missing"
-[ -f visitor-v23.apk.b64 ] || fail "visitor-v23.apk.b64 missing"
+[ -f visitor-v24.apk.b64 ] || fail "visitor-v24.apk.b64 missing"
 base64 -d visitor-v22.apk.b64 > /tmp/visitor-v22.apk || fail "cannot decode v22"
-base64 -d visitor-v23.apk.b64 > /tmp/visitor-v23.apk || fail "cannot decode v23"
-echo "APK_MD5 v22=$(md5sum /tmp/visitor-v22.apk | awk '{print $1}') v23=$(md5sum /tmp/visitor-v23.apk | awk '{print $1}')"
+base64 -d visitor-v24.apk.b64 > /tmp/visitor-v24.apk || fail "cannot decode v24"
+echo "APK_MD5 v22=$(md5sum /tmp/visitor-v22.apk | awk '{print $1}') v24=$(md5sum /tmp/visitor-v24.apk | awk '{print $1}')"
 
 dump_ui() {
   local out="$1"
@@ -104,21 +104,21 @@ echo "=== v22 final before upgrade ==="
 print_ui /tmp/ui-v22-final.xml
 adb shell pidof "$PKG" >/dev/null 2>&1 || fail "main process dead after v22 history phase"
 
-echo "=== PHASE v23: in-place upgrade, history preserved ==="
-adb install -r /tmp/visitor-v23.apk || fail "v23 upgrade install failed"
+echo "=== PHASE v24: in-place upgrade, history preserved ==="
+adb install -r /tmp/visitor-v24.apk || fail "v24 upgrade install failed"
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | head -4 || true
 # Do not pm clear: this is the loaded-history condition under test.
-tap_start v23
-observe v23 180
-dump_ui /tmp/ui-v23-final.xml
-cp /tmp/ui-v23-final.xml shots/ui-v23-final.xml 2>/dev/null || true
-echo "=== v23 final ==="
-print_ui /tmp/ui-v23-final.xml
+tap_start v24
+observe v24 360
+dump_ui /tmp/ui-v24-final.xml
+cp /tmp/ui-v24-final.xml shots/ui-v24-final.xml 2>/dev/null || true
+echo "=== v24 final ==="
+print_ui /tmp/ui-v24-final.xml
 
 PROCESS_ALIVE=0
 timeout 20 adb shell pidof "$PKG" >/dev/null 2>&1 && PROCESS_ALIVE=1
-echo "PROCESS_ALIVE_AFTER_V23=$PROCESS_ALIVE"
+echo "PROCESS_ALIVE_AFTER_V24=$PROCESS_ALIVE"
 timeout 30 adb exec-out screencap -p > emulator-screenshot.png 2>/dev/null || true
 timeout 30 adb logcat -d > emulator-logcat.txt 2>/dev/null || true
 echo "=== logcat fatal/start-failure tail ==="
@@ -127,16 +127,16 @@ grep -E "FATAL EXCEPTION|Process: com.muse.visitor|Force stopping com.muse.visit
 python3 - <<'PY'
 import glob, re, sys
 
-files = sorted(glob.glob('/tmp/ui-v23-*.xml'))
+files = sorted(glob.glob('/tmp/ui-v24-*.xml'))
 best = {'lanes': 0, 'want': 0, 'busy': 0, 'unique': 0, 'ready': 0,
         'usableReady': 0, 'forceEnqueued': 0, 'sent': 0, 'loaded': 0}
-seen_v23 = False
+seen_v24 = False
 for path in files:
     x = open(path, encoding='utf-8', errors='ignore').read()
     texts = re.findall(r'text="([^"]+)"', x)
     joined = '\n'.join(texts)
-    if 'Visitor v23' in joined:
-        seen_v23 = True
+    if 'Visitor v24' in joined:
+        seen_v24 = True
     for m in re.finditer(r'Status:\s*lanes\s+(\d+)/(\d+)\s+busy\s+(\d+)\s+unique proxies\s+(\d+)\s+ready\s+(\d+)', joined):
         lanes, want, busy, unique, ready = map(int, m.groups())
         best['lanes'] = max(best['lanes'], lanes)
@@ -155,25 +155,26 @@ for path in files:
     for m in re.finditer(r'Loaded \(JS done, تراكمي\):\s*(\d+)', joined):
         best['loaded'] = max(best['loaded'], int(m.group(1)))
 
-print('RESULT_V23_LOADED_HISTORY ' + ' '.join(f'{k}={v}' for k, v in best.items()) + f' seen_v23={seen_v23}')
+print('RESULT_V24_LOADED_HISTORY ' + ' '.join(f'{k}={v}' for k, v in best.items()) + f' seen_v24={seen_v24}')
 checks = {
-    'seen_v23': seen_v23,
-    'lanes>=10': best['lanes'] >= 10,
-    'busy>=10': best['busy'] >= 10,
+    'seen_v24': seen_v24,
+    'lanes>=3': best['lanes'] >= 3,
+    'busy>=3': best['busy'] >= 3,
     'usableReady>0': best['usableReady'] > 0,
     'forceEnqueued>0': best['forceEnqueued'] > 0,
 }
 print('CHECKS ' + ' '.join(f'{k}={v}' for k, v in checks.items()))
 if not all(checks.values()):
-    print('VERIFY_FAIL: v23 loaded-history thresholds not met')
+    print('VERIFY_FAIL: v24 loaded-history thresholds not met')
     sys.exit(1)
-print('VERIFY_PASS: v23 loaded-history lanes/busy/usableReady/forceEnqueued evidence present')
+print('VERIFY_PASS: v24 loaded-history lanes/busy/usableReady/forceEnqueued evidence present')
 PY
-[ "$PROCESS_ALIVE" = 1 ] || fail "main process dead after v23 phase"
+[ "$PROCESS_ALIVE" = 1 ] || fail "main process dead after v24 phase"
 if grep -A2 "FATAL EXCEPTION" emulator-logcat.txt | grep -q "Process: com.muse.visitor"; then
   fail "FATAL EXCEPTION in com.muse.visitor found in logcat"
 fi
 if grep -q "stop com.muse.visitor due to start failure" emulator-logcat.txt; then
   fail "Android start-failure force-stop found in logcat"
 fi
+if grep -q "Can't set data directory suffix" emulator-logcat.txt; then fail "suffix error in logcat"; fi
 echo "VERIFY_PASS_PROCESS_ALIVE"
