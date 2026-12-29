@@ -735,6 +735,10 @@ broker_phase() {
   sleep 10; dismiss_anr; ensure_app
 }
 broker_phase 1
+for _ in $(seq 1 18); do
+  adb logcat -d 2>/dev/null | grep -q "read-active-switched" && break
+  sleep 5
+done
 shot 19h-broker-read-allow
 broker_phase 2
 shot 19i-broker-write-ask
