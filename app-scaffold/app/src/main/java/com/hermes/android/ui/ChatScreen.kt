@@ -591,6 +591,15 @@ fun ChatPanel(
         }
         stale.forEach { expandedStates.remove(it) }
     }
+    // إرسال رسالة جديدة ينزل دائماً إلى الأسفل حتى لو كان المستخدم
+    // صاعداً لقراءة جزء سابق؛ وإلا يبقى الرد الجديد خارج الشاشة.
+    val lastUserMessageId = messages.lastOrNull { it.fromUser }?.id
+    LaunchedEffect(lastUserMessageId) {
+        if (lastUserMessageId != null) {
+            stickToBottom = true
+            listState.scrollToTrueBottom()
+        }
+    }
     val lastMsg = messages.lastOrNull()
     val lastTextLength = lastMsg?.text?.length ?: 0
     val lastStepsSize = lastMsg?.steps?.size ?: 0
@@ -1054,7 +1063,12 @@ private fun ChatInputBar(
                             .onPreviewKeyEvent { e ->
                                 if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
                             },
-                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp),
+                        textStyle = TextStyle(
+                            color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp,
+                            textAlign = if (input.firstOrNull { it.isLetter() }?.let {
+                                    it in 'a'..'z' || it in 'A'..'Z'
+                                } == true) TextAlign.Left else TextAlign.Right
+                        ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
@@ -1634,6 +1648,17 @@ private fun TypingDots() {
 private sealed interface MdSegment {
     data class Text(val markdown: String) : MdSegment
     data class Code(val language: String, val code: String) : MdSegment
+    data class Table(val rows: List<List<String>>) : MdSegment
+}
+
+private fun parseTableRow(line: String): List<String> =
+    line.trim().trim('|').split('|').map { it.trim() }
+
+private fun isTableSeparator(line: String): Boolean {
+    val cells = parseTableRow(line)
+    return cells.isNotEmpty() && cells.all { cell ->
+        cell.isNotEmpty() && cell.all { it == '-' || it == ':' || it == ' ' }
+    }
 }
 
 private fun splitFencedCode(source: String): List<MdSegment> {
@@ -1647,7 +1672,14 @@ private fun splitFencedCode(source: String): List<MdSegment> {
     val lines = source.lines(); var i = 0
     while (i < lines.size) {
         val trimmed = lines[i].trim()
-        if (trimmed.startsWith("```")) {
+        if (trimmed.startsWith("|") && i + 1 < lines.size && isTableSeparator(lines[i + 1])) {
+            flushText()
+            val rows = mutableListOf(parseTableRow(lines[i])); i += 2
+            while (i < lines.size && lines[i].trim().startsWith("|")) {
+                rows += parseTableRow(lines[i]); i++
+            }
+            segments += MdSegment.Table(rows)
+        } else if (trimmed.startsWith("```")) {
             flushText()
             val language = trimmed.removePrefix("```").trim()
             val code = StringBuilder(); i++
@@ -1657,6 +1689,45 @@ private fun splitFencedCode(source: String): List<MdSegment> {
         } else { text.appendLine(lines[i]); i++ }
     }
     flushText(); return segments
+}
+
+/** عزل اتجاه الكود داخل سطر عربي حتى لا تنعكس الأقواس حوله. */
+private fun isolateInlineCode(markdown: String): String =
+    Regex("`([^`\n]+)`").replace(markdown) { m -> "`\u2066${m.groupValues[1]}\u2069`" }
+
+@Composable
+private fun MarkdownTable(rows: List<List<String>>) {
+    if (rows.isEmpty()) return
+    val cols = rows.maxOf { it.size }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            rows.forEachIndexed { r, row ->
+                Row {
+                    for (c in 0 until cols) {
+                        Text(
+                            row.getOrElse(c) { "" },
+                            modifier = Modifier.width(150.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (r == 0) FontWeight.Bold else FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                if (r < rows.lastIndex) {
+                    Box(
+                        Modifier.width((150 * cols).dp).height(1.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1683,7 +1754,11 @@ private fun MarkdownText(source: String) {
                 key(index, segment is MdSegment.Code) {
                     when (segment) {
                         is MdSegment.Code -> CodeBlock(segment.language, segment.code)
-                        is MdSegment.Text -> Markdown(segment.markdown, colors = colors, typography = typography)
+                        is MdSegment.Table -> MarkdownTable(segment.rows)
+                        is MdSegment.Text -> Markdown(
+                            isolateInlineCode(segment.markdown),
+                            colors = colors, typography = typography
+                        )
                     }
                 }
             }
