@@ -1391,8 +1391,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         refreshReasoningSpec(fetchCli = false)
         refreshStatus()
         refreshProviderKeyState()
-        if (!installer.isInstalled) {
-            banner = "بدأ تثبيت Ubuntu وHermes تلقائياً — تابع التقدم هنا وفي الإشعارات."
+        if (!installer.isInstalled && Prefs.onboardingDone(appContext)) {
+            // استئناف تثبيت سابق فقط؛ أول تشغيل يبدأ صراحة من المعالج.
+            banner = "استئناف تثبيت Ubuntu وHermes — تابع التقدم هنا وفي الإشعارات."
             startInstall()
         } else if (Prefs.gatewayWanted(appContext)) {
             startGateway()

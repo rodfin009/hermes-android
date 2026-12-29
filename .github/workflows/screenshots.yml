@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]  # part2 links incl. Google AuthorizationClient; part3 live chat UX incl. Nemotron; no release
+        part: [1, 2, 3, 4]  # part2 links incl. Google AuthorizationClient; part3 live chat UX incl. Nemotron; no release
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -51,8 +51,8 @@ jobs:
         run: >-
           gradle assembleDebug --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=229
-          -PhermesVersionName=1.0.129
+          -PhermesVersionCode=230
+          -PhermesVersionName=1.0.130
       - name: Capture screens on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -62,7 +62,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -partition-size 8192 -memory 4096 -cores 4
-          script: HERMES_SHOT_PART=${{ matrix.part }} bash capture-screenshots.sh
+          script: if [ "${{ matrix.part }}" = "4" ]; then bash capture-journeys.sh; else HERMES_SHOT_PART=${{ matrix.part }} bash capture-screenshots.sh; fi
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

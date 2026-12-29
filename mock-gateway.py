@@ -64,6 +64,11 @@ class H(BaseHTTPRequestHandler):
             if m.get("role")=="user":
                 c=m.get("content",""); last=c if isinstance(c,str) else json.dumps(c,ensure_ascii=False); break
         print("PROMPT",last[:160],flush=True)
+        if "HTTP401" in last or "HTTP429" in last:
+            code=401 if "HTTP401" in last else 429
+            body=json.dumps({"error":{"message":f"mock HTTP {code}"}}).encode()
+            self.send_response(code); self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body); return
         self.send_response(200); self.send_header("Content-Type","text/event-stream"); self.send_header("Cache-Control","no-cache"); self.end_headers()
         try:
             if "INTERLEAVE" in last:
@@ -76,6 +81,16 @@ class H(BaseHTTPRequestHandler):
                 self.send_sse({"type":"tool_result","tool":"read_file","id":"call-x","detail":"ok"})
                 self.chunk({"reasoning_content":"THIRD_THINK أتحقق من النتيجة. "},delay=0.05)
                 self.stream_text("FINAL_SPEAK انتهى. INTERLEAVE_DONE",size=8,delay=0.02)
+            elif "TOOLLONG" in last:
+                self.chunk({"tool_calls":[{"index":0,"id":"call-long","function":{"name":"terminal","arguments":"{\"command\":\"sleep 60\"}"}}]},delay=0.05)
+                time.sleep(60)
+                self.send_sse({"type":"tool_result","tool":"terminal","id":"call-long","detail":"done"})
+                self.stream_text("TOOLLONG_DONE",delay=0.02)
+            elif "GITPROJECT" in last:
+                self.chunk({"tool_calls":[{"index":0,"id":"call-git","function":{"name":"terminal","arguments":"{\"command\":\"git init demo-app && git commit\"}"}}]},delay=0.05)
+                time.sleep(0.5)
+                self.send_sse({"type":"tool_result","tool":"terminal","id":"call-git","detail":"commit abc1234"})
+                self.stream_text("أنشأت ~/workspace/demo-app وعملت git commit abc1234. GITPROJECT_DONE",size=10,delay=0.015)
             elif "THINKLONG" in last:
                 for i in range(240):
                     self.chunk({"reasoning_content":f"أفكر في الخطوة {i}. "},delay=0.25)

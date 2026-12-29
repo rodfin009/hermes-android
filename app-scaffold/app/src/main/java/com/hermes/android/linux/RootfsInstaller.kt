@@ -76,12 +76,23 @@ class RootfsInstaller(private val context: Context) {
                     error("بصمة rootfs غير مطابقة؛ حُذف الملف الفاسد، أعد المحاولة")
                 }
                 onProgress(Progress.Extracting)
+                val staging = File(context.filesDir, "ubuntu-rootfs.staging")
+                staging.deleteRecursively(); staging.mkdirs()
                 var count = 0
-                TarExtractor.extractGzip(tarball, rootfsDir) {
-                    if (++count % 500 == 0) onProgress(Progress.Log("استخراج… $count ملف"))
+                try {
+                    TarExtractor.extractGzip(tarball, staging) {
+                        if (++count % 500 == 0) onProgress(Progress.Log("استخراج… $count ملف"))
+                    }
+                    check(File(staging, "bin/bash").exists()) { "الاستخراج لم ينتج bin/bash" }
+                    File(staging, ".rootfs-manifest").writeText(
+                        "arch=${spec.arch}\nsha256=${spec.sha256}\nfiles=$count\n")
+                    rootfsDir.deleteRecursively()
+                    check(staging.renameTo(rootfsDir)) { "تعذر تثبيت rootfs المستخرج" }
+                } catch (e: Exception) {
+                    staging.deleteRecursively()
+                    throw e
                 }
                 tarball.delete()
-                check(isRootfsExtracted) { "الاستخراج لم ينتج bin/bash" }
             }
 
             writeResolvConf()
