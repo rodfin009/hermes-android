@@ -79,9 +79,10 @@ object TokenVault {
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val out = cipher.iv + cipher.doFinal(root.toString().toByteArray(Charsets.UTF_8))
         val f = File(ctx.noBackupFilesDir, FILE)
-        val tmp = File(ctx.filesDir, "$FILE.tmp")
-        tmp.writeBytes(out)
-        tmp.renameTo(f)
+        val tmp = File(ctx.noBackupFilesDir, "$FILE.tmp")
+        java.io.FileOutputStream(tmp).use { fos -> fos.write(out); fos.fd.sync() }
+        if (f.exists()) f.copyTo(File(ctx.noBackupFilesDir, "$FILE.bak"), overwrite = true)
+        if (!tmp.renameTo(f)) { tmp.copyTo(f, overwrite = true); tmp.delete() }
     }
 
     private fun service(ctx: Context, id: String): JSONObject {
