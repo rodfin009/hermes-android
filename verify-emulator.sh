@@ -99,6 +99,24 @@ expand_sections() {
   done
   echo "SECTIONS_NOT_FULLY_EXPANDED (continuing; KPI/visits still parsed)"
 }
+scroll_top() {
+  local i
+  for i in 1 2 3 4 5 6; do
+    adb shell input swipe 500 500 500 1800 250 >/dev/null 2>&1 || true
+    sleep 1
+  done
+}
+scroll_capture() {
+  # step down capturing every screen so stock+diag rows enter the parse
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    adb shell input swipe 500 1800 500 500 300 >/dev/null 2>&1 || true
+    sleep 1
+    dump_ui "/tmp/ui-v26-scroll-${i}.xml"
+    echo "=== v26 scroll capture $i ==="
+    print_ui "/tmp/ui-v26-scroll-${i}.xml"
+  done
+}
 
 observe() {
   local phase="$1" seconds="$2" step=30 elapsed=0
@@ -138,7 +156,9 @@ adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | head -4
 # Do not pm clear: this is the loaded-history condition under test.
 tap_start v26
 expand_sections
+scroll_top
 observe v26 360
+scroll_capture
 dump_ui /tmp/ui-v26-final.xml
 cp /tmp/ui-v26-final.xml shots/ui-v26-final.xml 2>/dev/null || true
 echo "=== v26 final ==="
@@ -152,7 +172,7 @@ timeout 30 adb logcat -d > emulator-logcat.txt 2>/dev/null || true
 echo "=== logcat fatal/start-failure tail ==="
 grep -E "FATAL EXCEPTION|Process: com.muse.visitor|Force stopping com.muse.visitor|stop com.muse.visitor due to start failure|ANR in com.muse.visitor" emulator-logcat.txt | tail -50 || true
 
-python3 - <<'PY'
+python3 - <<'PY' || fail "v26 thresholds not met (see RESULT_V26 above)"
 import glob, re, sys
 
 def num(s):
@@ -176,6 +196,8 @@ for path in files:
         best['busy'] = max(best['busy'], busy)
         best['distinct'] = max(best['distinct'], distinct)
         best['ready'] = max(best['ready'], ready)
+    for m in re.finditer(r'المسارات: مشغولة\s+(\d+)', joined):
+        best['busy'] = max(best['busy'], int(m.group(1)))
     for m in re.finditer(r'قابل للاستعمال\s+(\d+)', joined):
         best['usableReady'] = max(best['usableReady'], int(m.group(1)))
     for m in re.finditer(r'قسري\s+(\d+)', joined):
@@ -200,7 +222,7 @@ for path in files:
             if m:
                 best['lanes'] = max(best['lanes'], int(m.group(1)))
                 best['want'] = max(best['want'], int(m.group(2)))
-        elif t == 'جاهز للاستعمال الآن' and re.fullmatch(r'[\d,]+', v):
+        elif t in ('جاهز للاستعمال الآن', 'قابل للاستعمال الآن') and re.fullmatch(r'[\d,]+', v):
             best['usableReady'] = max(best['usableReady'], num(v))
 
 print('RESULT_V26_LOADED_HISTORY ' + ' '.join(f'{k}={v}' for k, v in best.items()) + f' seen_v26={seen_v26}')
