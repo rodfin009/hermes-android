@@ -57,7 +57,7 @@ object TokenVault {
 
     private fun load(ctx: Context): JSONObject {
         cache?.let { return it }
-        val f = File(ctx.filesDir, FILE)
+        val f = File(ctx.noBackupFilesDir, FILE)
         val root = if (!f.exists()) JSONObject()
         else runCatching {
             val raw = f.readBytes()
@@ -76,7 +76,7 @@ object TokenVault {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val out = cipher.iv + cipher.doFinal(root.toString().toByteArray(Charsets.UTF_8))
-        val f = File(ctx.filesDir, FILE)
+        val f = File(ctx.noBackupFilesDir, FILE)
         val tmp = File(ctx.filesDir, "$FILE.tmp")
         tmp.writeBytes(out)
         tmp.renameTo(f)
@@ -168,6 +168,15 @@ object TokenVault {
                 .put("read", p.read).put("write", p.write).put("background", p.background))
             save(ctx)
         }
+    }
+
+    /** تدوير سر الوسيط عند فصل حساب: النسخ القديمة بالضيف تموت. */
+    fun rotateBrokerSecret(ctx: Context): String = synchronized(lock) {
+        val root = load(ctx)
+        val b = ByteArray(32); java.security.SecureRandom().nextBytes(b)
+        val s = Base64.encodeToString(b, Base64.NO_WRAP or Base64.URL_SAFE)
+        root.put("brokerSecret", s); save(ctx)
+        s
     }
 
     /** سر الوسيط: يمنع تطبيقات محلية أخرى؛ الوكيل يستطيع النداء لكن الوسيط يفرض الأذونات ولا يعيد الرمز. */

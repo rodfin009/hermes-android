@@ -151,7 +151,7 @@ object TokenBroker {
             reply(403, JSONObject().put("error", "needs_step_up")
                 .put("hint", "الكتابة تحتاج موافقة نطاق إضافية من صفحة الروابط (تصعيد)")); return
         }
-        var acct = account
+        var acct: VaultAccount = account
         if (acct.expiresAtMs in 1..System.currentTimeMillis()) {
             refresh(ctx, serviceId, acct)?.let { acct = it }
         }
@@ -215,7 +215,7 @@ object TokenBroker {
         val latch = CountDownLatch(1)
         val result = AtomicReference(false)
         show(request) { ok -> result.set(ok); latch.countDown() }
-        latch.await(120, TimeUnit.SECONDS)
+        latch.await(60, TimeUnit.SECONDS)
         return result.get()
     }
 }

@@ -3298,6 +3298,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 googleSilentTried.remove(spec.id)
             }
             TokenVault.removeAccount(appContext, spec.id, target.id)
+            runCatching {
+                val dir = File(installer.rootfsDir, "root/.hermes")
+                if (dir.exists()) {
+                    val f = File(dir, "broker-token")
+                    f.writeText(TokenVault.rotateBrokerSecret(appContext))
+                    runCatching { android.system.Os.chmod(f.absolutePath, 0x180) }
+                }
+            }
             withContext(Dispatchers.Main) {
                 linksBusyId = null
                 loadLinksStatus(force = true)
