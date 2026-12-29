@@ -30,7 +30,7 @@ data class OAuthService(
     val id: String, val displayNameAr: String, val flowType: OAuthFlowType,
     val clientId: String, val authUrl: String = "", val tokenUrl: String = "",
     val deviceCodeUrl: String = "", val redirectUri: String = "",
-    val scopes: List<String> = emptyList(), val envKeyAccess: String,
+    val scopes: List<String> = emptyList(), val writeScopes: List<String> = emptyList(), val envKeyAccess: String,
     val envKeyRefresh: String = "", val revocationUrl: String = "",
     val extraAuthParams: Map<String, String> = emptyMap(),
     val scopeParamName: String = "scope", val scopeSeparator: String = " "
@@ -54,56 +54,56 @@ object HermesOAuthServices {
         OAuthService("github", "GitHub", OAuthFlowType.DEVICE, HermesOAuthClients.GITHUB_CLIENT_ID,
             tokenUrl = "https://github.com/login/oauth/access_token",
             deviceCodeUrl = "https://github.com/login/device/code",
-            scopes = listOf("repo", "read:org"), envKeyAccess = "GITHUB_PERSONAL_ACCESS_TOKEN"),
+            scopes = listOf("read:org", "public_repo"), writeScopes = listOf("repo"), envKeyAccess = "GITHUB_PERSONAL_ACCESS_TOKEN"),
         OAuthService("gitlab", "GitLab", OAuthFlowType.PKCE_CUSTOM_SCHEME, HermesOAuthClients.GITLAB_CLIENT_ID,
             authUrl = "https://gitlab.com/oauth/authorize", tokenUrl = "https://gitlab.com/oauth/token",
-            redirectUri = "hermes://oauth/gitlab", scopes = listOf("api", "read_repository"),
+            redirectUri = "hermes://oauth/gitlab", scopes = listOf("read_api", "read_repository"), writeScopes = listOf("api"),
             envKeyAccess = "GITLAB_PERSONAL_ACCESS_TOKEN", envKeyRefresh = "GITLAB_REFRESH_TOKEN",
             revocationUrl = "https://gitlab.com/oauth/revoke"),
         OAuthService("slack", "Slack", OAuthFlowType.PKCE_CUSTOM_SCHEME, HermesOAuthClients.SLACK_CLIENT_ID,
             authUrl = "https://slack.com/oauth/v2/authorize", tokenUrl = "https://slack.com/api/oauth.v2.access",
-            redirectUri = "hermes://oauth/slack", scopes = listOf("channels:read", "chat:write"),
+            redirectUri = "hermes://oauth/slack", scopes = listOf("channels:read"), writeScopes = listOf("chat:write"),
             envKeyAccess = "LINK_SLACK_TOKEN", envKeyRefresh = "LINK_SLACK_REFRESH_TOKEN",
             revocationUrl = "https://slack.com/api/auth.revoke",
             scopeParamName = "user_scope", scopeSeparator = ","),
         OAuthService("linear", "Linear", OAuthFlowType.PKCE_CUSTOM_SCHEME, HermesOAuthClients.LINEAR_CLIENT_ID,
             authUrl = "https://linear.app/oauth/authorize", tokenUrl = "https://api.linear.app/oauth/token",
-            redirectUri = "hermes://oauth/linear", scopes = listOf("read", "write"),
+            redirectUri = "hermes://oauth/linear", scopes = listOf("read"), writeScopes = listOf("write"),
             envKeyAccess = "LINEAR_API_KEY", envKeyRefresh = "LINEAR_REFRESH_TOKEN",
             revocationUrl = "https://api.linear.app/oauth/revoke", scopeSeparator = ","),
         OAuthService("gmail", "Gmail", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
-            scopes = listOf("https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/userinfo.email"),
-            envKeyAccess = "GOOGLE_GMAIL_ACCESS_TOKEN",
+            scopes = listOf("https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/userinfo.email"),
+            writeScopes = listOf("https://www.googleapis.com/auth/gmail.send"), envKeyAccess = "GOOGLE_GMAIL_ACCESS_TOKEN",
             revocationUrl = "https://oauth2.googleapis.com/revoke"),
         OAuthService("calendar", "Google Calendar", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
-            scopes = listOf("https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/userinfo.email"),
-            envKeyAccess = "GOOGLE_CALENDAR_ACCESS_TOKEN",
+            scopes = listOf("https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/userinfo.email"),
+            writeScopes = listOf("https://www.googleapis.com/auth/calendar.events"), envKeyAccess = "GOOGLE_CALENDAR_ACCESS_TOKEN",
             revocationUrl = "https://oauth2.googleapis.com/revoke"),
         OAuthService("drive", "Google Drive", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
-            scopes = listOf("https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/userinfo.email"),
+            scopes = listOf("https://www.googleapis.com/auth/drive.metadata.readonly", "https://www.googleapis.com/auth/userinfo.email"), writeScopes = listOf("https://www.googleapis.com/auth/drive.file"),
             envKeyAccess = "GOOGLE_DRIVE_ACCESS_TOKEN",
             revocationUrl = "https://oauth2.googleapis.com/revoke"),
         OAuthService("docs", "Google Docs", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
-            scopes = listOf("https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/userinfo.email"),
-            envKeyAccess = "GOOGLE_DOCS_ACCESS_TOKEN",
+            scopes = listOf("https://www.googleapis.com/auth/documents.readonly", "https://www.googleapis.com/auth/userinfo.email"),
+            writeScopes = listOf("https://www.googleapis.com/auth/documents"), envKeyAccess = "GOOGLE_DOCS_ACCESS_TOKEN",
             revocationUrl = "https://oauth2.googleapis.com/revoke"),
         OAuthService("sheets", "Google Sheets", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
-            scopes = listOf("https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/userinfo.email"),
-            envKeyAccess = "GOOGLE_SHEETS_ACCESS_TOKEN",
+            scopes = listOf("https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/userinfo.email"),
+            writeScopes = listOf("https://www.googleapis.com/auth/spreadsheets"), envKeyAccess = "GOOGLE_SHEETS_ACCESS_TOKEN",
             revocationUrl = "https://oauth2.googleapis.com/revoke"),
         OAuthService("contacts", "Google Contacts", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
             scopes = listOf("https://www.googleapis.com/auth/contacts.readonly", "https://www.googleapis.com/auth/userinfo.email"),
             envKeyAccess = "GOOGLE_CONTACTS_ACCESS_TOKEN",
             revocationUrl = "https://oauth2.googleapis.com/revoke"),
         OAuthService("tasks", "Google Tasks", OAuthFlowType.GOOGLE_AUTHORIZATION, HermesOAuthClients.GOOGLE_ANDROID_CLIENT_ID,
-            scopes = listOf("https://www.googleapis.com/auth/tasks", "https://www.googleapis.com/auth/userinfo.email"),
-            envKeyAccess = "GOOGLE_TASKS_ACCESS_TOKEN",
+            scopes = listOf("https://www.googleapis.com/auth/tasks.readonly", "https://www.googleapis.com/auth/userinfo.email"),
+            writeScopes = listOf("https://www.googleapis.com/auth/tasks"), envKeyAccess = "GOOGLE_TASKS_ACCESS_TOKEN",
             revocationUrl = "https://oauth2.googleapis.com/revoke"),
         OAuthService("outlook", "Outlook", OAuthFlowType.PKCE_LOOPBACK, HermesOAuthClients.OUTLOOK_CLIENT_ID,
             authUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
             tokenUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/token",
             redirectUri = "http://localhost:8765/oauth2redirect",
-            scopes = listOf("Mail.Read", "Mail.Send", "Calendars.ReadWrite", "User.Read", "offline_access"),
+            scopes = listOf("Mail.Read", "Calendars.Read", "User.Read", "offline_access"), writeScopes = listOf("Mail.Send", "Calendars.ReadWrite"),
             envKeyAccess = "OUTLOOK_ACCESS_TOKEN", envKeyRefresh = "OUTLOOK_REFRESH_TOKEN")
     )
     fun byId(id: String) = all.firstOrNull { it.id == id }
@@ -113,13 +113,14 @@ sealed class OAuthUiState {
     data class DeviceCode(val userCode: String, val verificationUri: String, val expiresInSec: Int) : OAuthUiState()
     data class OpenBrowser(val url: String) : OAuthUiState()
     object Waiting : OAuthUiState()
-    data class Success(val accessToken: String, val refreshToken: String = "") : OAuthUiState()
+    data class Success(val accessToken: String, val refreshToken: String = "", val expiresInSec: Int = 0, val writeGranted: Boolean = false) : OAuthUiState()
     data class Error(val message: String) : OAuthUiState()
 }
 
 /** Browser OAuth / device flow only — no personal token entry anywhere. Call from IO. */
 object OAuthEngine {
-    private data class PendingPkce(val state: String, val verifier: String, val createdAt: Long = System.currentTimeMillis())
+    private data class PendingPkce(val state: String, val verifier: String, val write: Boolean = false, val createdAt: Long = System.currentTimeMillis())
+    @Volatile var deviceWrite: Boolean = false
     private val pending = ConcurrentHashMap<String, PendingPkce>()
     private const val STATE_TTL_MS = 10 * 60 * 1000L
 
@@ -140,11 +141,12 @@ object OAuthEngine {
         return JSONObject(text.ifBlank { "{}" })
     }
 
-    fun startDeviceFlow(service: OAuthService, emit: (OAuthUiState) -> Unit) {
+    fun startDeviceFlow(service: OAuthService, write: Boolean = false, emit: (OAuthUiState) -> Unit) {
+        deviceWrite = write
         if (service.clientId.isBlank()) { emit(OAuthUiState.Error("لم يُسجَّل OAuth لهذه الخدمة بعد — يلزم تسجيل تطبيق OAuth مرة واحدة.")); return }
         try {
             val json = httpForm(service.deviceCodeUrl,
-                "client_id=${enc(service.clientId)}&scope=${enc(service.scopes.joinToString(" "))}")
+                "client_id=${enc(service.clientId)}&scope=${enc((service.scopes + if (write) service.writeScopes else emptyList()).joinToString(" "))}")
             val deviceCode = json.optString("device_code"); val userCode = json.optString("user_code")
             if (deviceCode.isBlank() || userCode.isBlank()) { emit(OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")); return }
             emit(OAuthUiState.DeviceCode(userCode, json.optString("verification_uri"), json.optInt("expires_in", 900)))
@@ -162,7 +164,7 @@ object OAuthEngine {
                     "client_id=${enc(service.clientId)}&device_code=${enc(deviceCode)}" +
                         "&grant_type=${enc("urn:ietf:params:oauth:grant-type:device_code")}")
                 val token = json.optString("access_token")
-                if (token.isNotBlank()) { emit(OAuthUiState.Success(token, json.optString("refresh_token"))); return }
+                if (token.isNotBlank()) { emit(OAuthUiState.Success(token, json.optString("refresh_token"), json.optInt("expires_in", 0), deviceWrite)); return }
                 when (json.optString("error")) {
                     "authorization_pending" -> Unit
                     "slow_down" -> interval += 5
@@ -175,16 +177,16 @@ object OAuthEngine {
         emit(OAuthUiState.Error("انتهت مهلة التفويض."))
     }
 
-    fun pkceAuthUrl(service: OAuthService): String? {
+    fun pkceAuthUrl(service: OAuthService, write: Boolean = false): String? {
         if (service.clientId.isBlank()) return null
         val state = UUID.randomUUID().toString().replace("-", "")
         val v = verifier()
-        pending[service.id] = PendingPkce(state, v)
+        pending[service.id] = PendingPkce(state, v, write)
         return Uri.parse(service.authUrl).buildUpon()
             .appendQueryParameter("client_id", service.clientId)
             .appendQueryParameter("redirect_uri", service.redirectUri)
             .appendQueryParameter("response_type", "code")
-            .appendQueryParameter(service.scopeParamName, service.scopes.joinToString(service.scopeSeparator))
+            .appendQueryParameter(service.scopeParamName, (service.scopes + if (write) service.writeScopes else emptyList()).joinToString(service.scopeSeparator))
             .appendQueryParameter("state", state)
             .appendQueryParameter("code_challenge", challenge(v))
             .appendQueryParameter("code_challenge_method", "S256")
@@ -211,7 +213,7 @@ object OAuthEngine {
                 .ifBlank { authedUser?.optString("refresh_token").orEmpty() }
             if (token.isBlank() || json.optBoolean("ok", true).not())
                 emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح."))
-            else emit(OAuthUiState.Success(token, refresh))
+            else emit(OAuthUiState.Success(token, refresh, json.optInt("expires_in", 0), stored.write))
         } catch (_: Exception) { emit(OAuthUiState.Error("تعذّر إتمام الربط عبر المتصفح.")) }
     }
 
@@ -231,6 +233,19 @@ object OAuthEngine {
                 }
             }
         } catch (_: Exception) { emit(OAuthUiState.Error("انتهت مهلة الربط عبر المتصفح.")) }
+    }
+
+    /** تجديد رمز الوصول بالrefresh token (بلا سر عميل للعملاء العامين). */
+    fun refreshToken(service: OAuthService, refresh: String): Triple<String, String, Int>? {
+        if (service.tokenUrl.isBlank() || refresh.isBlank()) return null
+        return runCatching {
+            val json = httpForm(service.tokenUrl,
+                "client_id=" + enc(service.clientId) + "&grant_type=refresh_token" +
+                    "&refresh_token=" + enc(refresh))
+            val token = json.optString("access_token")
+            if (token.isBlank()) null
+            else Triple(token, json.optString("refresh_token"), json.optInt("expires_in", 0))
+        }.getOrNull()
     }
 
     /**
@@ -262,18 +277,20 @@ object GoogleAuthorization {
     fun authorize(
         context: Context,
         service: OAuthService,
+        write: Boolean = false,
         onResolution: (PendingIntent) -> Unit,
         emit: (OAuthUiState) -> Unit
     ) {
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(service.scopes.map { Scope(it) })
+            .setRequestedScopes((service.scopes + if (write) service.writeScopes else emptyList()).map { Scope(it) })
             .build()
         Identity.getAuthorizationClient(context).authorize(request)
-            .addOnSuccessListener { result -> emitResult(result, onResolution, emit) }
+            .addOnSuccessListener { result -> emitResult(result, onResolution, emit, write) }
             .addOnFailureListener { e -> emit(OAuthUiState.Error(errorMessage(e))) }
     }
 
     /** نتيجة واجهة موافقة Google بعد إغلاقها (موافقة/رفض/إلغاء). */
+    @Volatile var pendingWrite: Boolean = false
     fun handleIntent(context: Context, data: Intent?, emit: (OAuthUiState) -> Unit) {
         if (data == null) {
             emit(OAuthUiState.Error("أُلغي ربط Google قبل إتمام الموافقة."))
@@ -284,7 +301,7 @@ object GoogleAuthorization {
                 .getAuthorizationResultFromIntent(data)
             emitResult(result, onResolution = {
                 emit(OAuthUiState.Error("تعذّر إتمام موافقة Google. أعد المحاولة."))
-            }, emit)
+            }, emit, pendingWrite)
         } catch (e: Exception) {
             emit(OAuthUiState.Error(errorMessage(e)))
         }
@@ -302,7 +319,8 @@ object GoogleAuthorization {
     private fun emitResult(
         result: AuthorizationResult,
         onResolution: (PendingIntent) -> Unit,
-        emit: (OAuthUiState) -> Unit
+        emit: (OAuthUiState) -> Unit,
+        write: Boolean = false
     ) {
         if (result.hasResolution()) {
             val pending = result.pendingIntent
@@ -314,7 +332,7 @@ object GoogleAuthorization {
         if (token.isBlank()) {
             emit(OAuthUiState.Error("لم تُعد Google رمز وصول. أعد المحاولة."))
         } else {
-            emit(OAuthUiState.Success(token))
+            emit(OAuthUiState.Success(token, "", 3600, write))
         }
     }
 

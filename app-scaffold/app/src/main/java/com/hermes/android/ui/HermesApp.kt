@@ -437,6 +437,28 @@ fun HermesApp() {
                                         .padding(padding)
                                 ) {
                                     Banner(state.banner) { state.banner = null }
+                                    state.pendingLinkApproval?.let { req ->
+                                        AlertDialog(
+                                            onDismissRequest = { state.resolveLinkApproval(false) },
+                                            title = { Text("إذن إجراء على ${req.serviceName}") },
+                                            text = {
+                                                Text(
+                                                    "يطلب الوكيل ${if (req.kind == "write") "كتابة" else "قراءة"} " +
+                                                        "بحساب ${req.accountLabel}: ${req.method} ${req.path}"
+                                                )
+                                            },
+                                            confirmButton = {
+                                                TextButton(onClick = { state.resolveLinkApproval(true) }) {
+                                                    Text("سماح مرة واحدة")
+                                                }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { state.resolveLinkApproval(false) }) {
+                                                    Text("رفض")
+                                                }
+                                            }
+                                        )
+                                    }
                                     AnimatedContent(
                                         targetState = route,
                                         transitionSpec = {

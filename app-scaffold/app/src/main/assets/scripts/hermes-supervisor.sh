@@ -77,6 +77,14 @@ mcp["hermes_browser"] = {
     "command": "python3",
     "args": ["/usr/local/bin/hermes-browser-mcp.py"],
 }
+# أداة روابط واحدة عبر وسيط الرموز خارج الضيف؛ الخوادم المباشرة التي
+# كانت تحتاج الرمز داخل الضيف تُحذف حتى لا يقرأه الوكيل.
+mcp["hermes_link"] = {
+    "command": "python3",
+    "args": ["/usr/local/bin/hermes-link-mcp.py"],
+}
+for direct in ("github", "gitlab", "notion"):
+    mcp.pop(direct, None)
 agent = data.setdefault("agent", {})
 disabled = agent.get("disabled_toolsets") or []
 if isinstance(disabled, str):

@@ -15,6 +15,7 @@ import com.hermes.android.data.Prefs
 import com.hermes.android.linux.ProcessSupervisor
 import com.hermes.android.linux.RootfsInstaller
 import com.hermes.android.net.CrashReporter
+import com.hermes.android.oauth.TokenBroker
 import com.hermes.android.service.HermesForegroundService
 import com.hermes.android.ui.HermesApp
 
@@ -43,6 +44,16 @@ class MainActivity : ComponentActivity() {
             ProcessSupervisor.start(this)
         }
         setContent { HermesApp() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        TokenBroker.appForeground = true
+    }
+
+    override fun onPause() {
+        TokenBroker.appForeground = false
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

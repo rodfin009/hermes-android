@@ -46,6 +46,10 @@ import com.hermes.android.oauth.HermesOAuthServices
 import com.hermes.android.oauth.OAuthEngine
 import com.hermes.android.oauth.OAuthFlowType
 import com.hermes.android.oauth.OAuthUiState
+import com.hermes.android.oauth.TokenBroker
+import com.hermes.android.oauth.TokenVault
+import com.hermes.android.oauth.VaultAccount
+import com.hermes.android.oauth.VaultPermissions
 import com.hermes.android.service.HermesForegroundService
 import java.io.File
 import kotlin.math.roundToInt
@@ -293,7 +297,7 @@ object HermesLinksCatalog {
             id = "github", displayName = "GitHub",
             descriptionAr = "المستودعات والقضايا وطلبات السحب",
             envKey = "GITHUB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("repo", "read:org"),
+            scopes = listOf("read:org", "public_repo", "كتابة: repo بتصعيد"),
             mcp = LinkMcpTemplate(
                 serverName = "github", command = "/usr/local/bin/github-mcp-server",
                 args = listOf("stdio"),
@@ -307,7 +311,7 @@ object HermesLinksCatalog {
             id = "gmail", displayName = "Gmail",
             descriptionAr = "قراءة البريد والبحث فيه وإرساله",
             envKey = "GOOGLE_GMAIL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("gmail.readonly", "gmail.send"),
+            scopes = listOf("gmail.readonly", "كتابة: gmail.send بتصعيد"),
             noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("التصنيفات المسموحة", "إرسال البريد", "المسودات")
         ),
@@ -315,7 +319,7 @@ object HermesLinksCatalog {
             id = "calendar", displayName = "Google Calendar",
             descriptionAr = "الأحداث والمواعيد والتذكيرات",
             envKey = "GOOGLE_CALENDAR_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("calendar.readonly", "calendar.events"),
+            scopes = listOf("calendar.readonly", "كتابة: calendar.events بتصعيد"),
             noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("التقاويم المسموحة", "إنشاء أحداث", "دعوة الحضور")
         ),
@@ -323,7 +327,7 @@ object HermesLinksCatalog {
             id = "drive", displayName = "Google Drive",
             descriptionAr = "الملفات والمستندات",
             envKey = "GOOGLE_DRIVE_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("drive.file"),
+            scopes = listOf("drive.metadata.readonly", "كتابة: drive.file بتصعيد"),
             noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("المجلدات المسموحة", "رفع الملفات", "المشاركة")
         ),
@@ -331,7 +335,7 @@ object HermesLinksCatalog {
             id = "docs", displayName = "Google Docs",
             descriptionAr = "قراءة المستندات وتحريرها",
             envKey = "GOOGLE_DOCS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("documents.readonly", "documents"),
+            scopes = listOf("documents.readonly", "كتابة: documents بتصعيد"),
             noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("المستندات المسموحة", "التحرير", "التعليقات")
         ),
@@ -339,7 +343,7 @@ object HermesLinksCatalog {
             id = "sheets", displayName = "Google Sheets",
             descriptionAr = "جداول البيانات وقيم الخلايا",
             envKey = "GOOGLE_SHEETS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("spreadsheets.readonly", "spreadsheets"),
+            scopes = listOf("spreadsheets.readonly", "كتابة: spreadsheets بتصعيد"),
             noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("الجداول المسموحة", "تعديل القيم", "إنشاء جداول")
         ),
@@ -355,7 +359,7 @@ object HermesLinksCatalog {
             id = "tasks", displayName = "Google Tasks",
             descriptionAr = "قوائم المهام ومواعيدها",
             envKey = "GOOGLE_TASKS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("tasks.readonly", "tasks"),
+            scopes = listOf("tasks.readonly", "كتابة: tasks بتصعيد"),
             noteAr = "ربط بحساب Google على الجهاز عبر واجهة موافقة Google، بلا رمز شخصي.",
             settingsAr = listOf("القوائم المسموحة", "إكمال المهام", "المواعيد")
         ),
@@ -363,7 +367,7 @@ object HermesLinksCatalog {
             id = "outlook", displayName = "Outlook",
             descriptionAr = "بريد Microsoft وتقويمه",
             envKey = "OUTLOOK_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("Mail.Read", "Mail.Send", "Calendars.ReadWrite"),
+            scopes = listOf("Mail.Read", "Calendars.Read", "كتابة بتصعيد"),
             noteAr = "ربط عبر المتصفح بحساب Microsoft، بلا رمز شخصي.",
             settingsAr = listOf("مجلدات البريد", "إرسال البريد", "أحداث التقويم")
         ),
@@ -379,7 +383,7 @@ object HermesLinksCatalog {
             id = "gitlab", displayName = "GitLab",
             descriptionAr = "المشاريع والقضايا وطلبات الدمج",
             envKey = "GITLAB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("api", "read_repository"),
+            scopes = listOf("read_api", "read_repository", "كتابة: api بتصعيد"),
             mcp = LinkMcpTemplate(
                 serverName = "gitlab", command = "npx",
                 args = listOf("-y", "@zereight/mcp-gitlab"),
@@ -408,7 +412,7 @@ object HermesLinksCatalog {
             id = "slack", displayName = "Slack",
             descriptionAr = "القنوات ورسائل مساحة العمل",
             envKey = "LINK_SLACK_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("channels:read", "chat:write"),
+            scopes = listOf("channels:read", "كتابة: chat:write بتصعيد"),
             noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات».",
             settingsAr = listOf("القنوات المسموحة", "إرسال الرسائل")
         ),
@@ -416,7 +420,7 @@ object HermesLinksCatalog {
             id = "linear", displayName = "Linear",
             descriptionAr = "القضايا والمشاريع ودورات العمل",
             envKey = "LINEAR_API_KEY", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("read", "write"),
+            scopes = listOf("read", "كتابة: write بتصعيد"),
             noteAr = "ربط عبر المتصفح فقط، بلا مفتاح شخصي.",
             settingsAr = listOf("الفرق المسموحة", "إنشاء قضايا")
         )
@@ -1107,36 +1111,58 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     val linkPermissions = mutableStateMapOf<String, LinkPermissions>().apply {
         HermesLinksCatalog.all.forEach { spec ->
-            val raw = linksPrefs.getString("perm_" + spec.id, "") ?: ""
-            val parts = raw.split(",")
-            fun at(i: Int, d: LinkPermission) =
-                parts.getOrNull(i)?.let { runCatching { LinkPermission.valueOf(it) }.getOrNull() } ?: d
+            val v = TokenVault.permissions(appContext, spec.id)
+            fun at(name: String, d: LinkPermission) =
+                runCatching { LinkPermission.valueOf(name) }.getOrNull() ?: d
             put(spec.id, LinkPermissions(
-                at(0, LinkPermission.ALLOW), at(1, LinkPermission.ASK), at(2, LinkPermission.ASK)
+                at(v.read, LinkPermission.ALLOW), at(v.write, LinkPermission.ASK),
+                at(v.background, LinkPermission.ASK)
             ))
         }
+    }
+
+    /** طلب موافقة Ask معلّق من وسيط الرموز يعرضه الحوار. */
+    var pendingLinkApproval by mutableStateOf<TokenBroker.ApprovalRequest?>(null)
+        private set
+    private var approvalCallback: ((Boolean) -> Unit)? = null
+
+    fun resolveLinkApproval(approved: Boolean) {
+        val cb = approvalCallback
+        approvalCallback = null
+        pendingLinkApproval = null
+        cb?.invoke(approved)
+    }
+
+    /** حسابات الخزنة لكل خدمة (مصدر الحقيقة؛ أسماء فقط للواجهة). */
+    fun vaultAccounts(spec: LinkServiceSpec): List<VaultAccount> =
+        TokenVault.accounts(appContext, spec.id)
+
+    fun activeVaultAccount(spec: LinkServiceSpec): VaultAccount? =
+        TokenVault.activeAccount(appContext, spec.id)
+
+    fun selectLinkAccount(spec: LinkServiceSpec, accountId: String) {
+        TokenVault.setActive(appContext, spec.id, accountId)
+        val acct = TokenVault.activeAccount(appContext, spec.id)
+        linkAccounts[spec.id] = TokenVault.accounts(appContext, spec.id).map { it.label }
+        setLinkState(spec) { it.copy(account = acct?.label ?: "") }
+        banner = "الحساب النشط لـ${spec.displayName}: ${acct?.label ?: ""}"
     }
 
     /** حسابات كل خدمة (أسماء الحسابات المرتبطة؛ الرمز نفسه في .env). */
     val linkAccounts = mutableStateMapOf<String, List<String>>().apply {
         HermesLinksCatalog.all.forEach { spec ->
-            val raw = linksPrefs.getString("accounts_" + spec.id, "") ?: ""
-            put(spec.id, raw.split("\n").filter { it.isNotBlank() })
+            put(spec.id, TokenVault.accounts(appContext, spec.id).map { it.label })
         }
     }
 
     fun rememberLinkAccount(spec: LinkServiceSpec, account: String) {
         if (account.isBlank()) return
-        val cur = linkAccounts[spec.id].orEmpty()
-        if (account in cur) return
-        val next = cur + account
-        linkAccounts[spec.id] = next
-        linksPrefs.edit().putString("accounts_" + spec.id, next.joinToString("\n")).apply()
+        linkAccounts[spec.id] = TokenVault.accounts(appContext, spec.id).map { it.label }
+            .ifEmpty { listOf(account) }
     }
 
     fun forgetLinkAccounts(spec: LinkServiceSpec) {
-        linkAccounts[spec.id] = emptyList()
-        linksPrefs.edit().remove("accounts_" + spec.id).apply()
+        linkAccounts[spec.id] = TokenVault.accounts(appContext, spec.id).map { it.label }
     }
 
     /** إعدادات كل خدمة بحسب موضوعها (قيم نصية يحررها المستخدم، تُكتب للوكيل). */
@@ -1155,7 +1181,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         writeLinksPolicyFile()
     }
 
-    /** يكتب الأذونات والإعدادات وخريطة الأدوات إلى ملف يقرأه الوكيل. */
+    /** الإعدادات فقط للوكيل؛ الأذونات يفرضها الوسيط خارج الضيف. */
     internal fun writeLinksPolicyFile() {
         if (debugLinksSeeded || !installer.isInstalled) return
         val all = JSONObject()
@@ -1190,35 +1216,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             else -> cur.copy(background = value)
         }
         linkPermissions[spec.id] = next
-        linksPrefs.edit().putString(
-            "perm_" + spec.id, "${next.read},${next.write},${next.background}"
-        ).apply()
-        if (debugLinksSeeded || !installer.isInstalled) return
-        writeLinksPolicyFile()
-        val mcp = spec.mcp
-        val fullyDenied = next.read == LinkPermission.DENY && next.write == LinkPermission.DENY
-        scope.launch(Dispatchers.IO) {
-            if (mcp != null) {
-                runPythonJson(
-                    configScript,
-                    JSONObject().put("cfg_path", "~/.hermes/config.yaml")
-                        .put("op", "toggle_mcp").put("name", mcp.serverName)
-                        .put("enabled", !fullyDenied)
-                )
-            }
-            withContext(Dispatchers.Main) {
-                if (mcp != null) {
-                    setLinkState(spec) {
-                        it.copy(mcpEnabled = !fullyDenied &&
-                            (it.mcpEnabled || it.status == LinkStatus.CONNECTED))
-                    }
-                    loadMcpServers()
-                }
-                banner = if (fullyDenied && mcp != null)
-                    "عُطّلت أداة ${spec.displayName} فعلياً لرفض القراءة والكتابة."
-                else "حُفظ إذن ${spec.displayName} وطُبّق."
-            }
-        }
+        TokenVault.setPermissions(appContext, spec.id, VaultPermissions(
+            next.read.name, next.write.name, next.background.name))
+        banner = "حُفظ إذن ${spec.displayName} ويفرضه وسيط الرموز فعلياً."
     }
 
     private val linksPermissionsScript get() = """
@@ -1267,6 +1267,34 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         get() = "الإصدار الحالي: ${updater.currentVersionName} (${updater.currentVersionCode})"
 
     init {
+        // وسيط الرموز خارج الضيف + حوار موافقة Ask + سر الوسيط للضيف.
+        TokenBroker.start(appContext)
+        TokenBroker.approvalHandler = { req ->
+            TokenBroker.awaitApproval(req) { r, cb ->
+                scope.launch {
+                    approvalCallback = cb
+                    pendingLinkApproval = r
+                    banner = "الوكيل يطلب إذن ${r.kind} على ${r.serviceName} — وافق أو ارفض."
+                }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val dir = File(installer.rootfsDir, "root/.hermes")
+                if (dir.exists()) {
+                    val f = File(dir, "broker-token")
+                    f.writeText(TokenVault.brokerSecret(appContext))
+                    runCatching { android.system.Os.chmod(f.absolutePath, 0x180) }
+                }
+            }
+            migrateLinkTokensFromEnv()
+        }
+        scope.launch {
+            while (true) {
+                TokenBroker.chatTurnActive = chatBusy
+                delay(1000)
+            }
+        }
         themeMode = HermesThemeMode.entries.firstOrNull {
             it.name == Prefs.themeModeName(appContext)
         } ?: HermesThemeMode.SYSTEM
@@ -2953,305 +2981,178 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun loadLinksStatus(force: Boolean = false) {
         if (debugLinksSeeded) return
-        if (linksLoadInFlight) return
-        if (!force && System.currentTimeMillis() - linksLoadedAt < 60_000L) return
-        linksLoadInFlight = true
-        if (!installer.isInstalled) {
-            HermesLinksCatalog.all.forEach { spec ->
-                if (spec.available) {
-                    setLinkState(spec) {
-                        it.copy(
-                            status = LinkStatus.DISCONNECTED,
-                            mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
-                        )
-                    }
+        HermesLinksCatalog.all.forEach { spec ->
+            if (!spec.available) return@forEach
+            val accounts = TokenVault.accounts(appContext, spec.id)
+            linkAccounts[spec.id] = accounts.map { it.label }
+            val active = TokenVault.activeAccount(appContext, spec.id)
+            if (active == null) {
+                setLinkState(spec) {
+                    LinkConnectionState(status = LinkStatus.DISCONNECTED,
+                        mcpInstallStatus = McpInstallStatus.NONE)
+                }
+            } else {
+                setLinkState(spec) {
+                    it.copy(status = LinkStatus.CONNECTED, account = active.label,
+                        detail = if (active.writeGranted) "قراءة وكتابة" else "قراءة فقط — الكتابة بتصعيد",
+                        mcpEnabled = true, mcpInstallStatus = McpInstallStatus.READY,
+                        mcpInstallDetail = "أداة الربط عبر وسيط الرموز")
                 }
             }
-            linksLoadInFlight = false
-            return
         }
-        val keys = HermesLinksCatalog.all.filter { it.available }.map { it.envKey }
-        scope.launch(Dispatchers.IO) {
-            // صفر PRoot هنا: .env يُقرأ محلياً، config من الذاكرة
-            // المشتركة، وفحص runtime من وجود الملفات في rootfs.
-            val envValues = data.readEnvValues(keys)
-            val presentKeys = keys.filter { !envValues[it].isNullOrBlank() }.toSet()
-            val cfgRes = readConfigAllCached()
-            val mcpEnabledNames = mutableSetOf<String>()
-            cfgRes.getOrNull()?.let { raw ->
-                val arr = runCatching { JSONObject(raw).optJSONArray("mcp_servers") }.getOrNull()
-                if (arr != null) for (i in 0 until arr.length()) {
-                    val entry = arr.optJSONObject(i) ?: continue
-                    val n = entry.optString("name").trim()
-                    if (n.isNotBlank() && entry.optBoolean("enabled", false)) {
-                        mcpEnabledNames.add(n)
-                    }
-                }
-            }
-            val runtimeReadyMap = mutableMapOf<String, Triple<Boolean, String, Boolean>>()
-            HermesLinksCatalog.all.forEach { spec ->
-                val tpl = spec.mcp ?: return@forEach
-                runtimeReadyMap[spec.id] = data.mcpRuntimeReady(tpl.installKind)
-            }
+        linksLoadedAt = System.currentTimeMillis()
+    }
+
+    /** ترحيل رموز الروابط القديمة من .env داخل الضيف إلى الخزنة ثم حذفها منه. */
+    private suspend fun migrateLinkTokensFromEnv() {
+        if (!installer.isInstalled || debugLinksSeeded) return
+        val keys = HermesLinksCatalog.all.map { it.envKey } +
+            HermesOAuthServices.all.map { it.envKeyRefresh }.filter { it.isNotBlank() }
+        val values = runCatching { data.readEnvValues(keys) }.getOrNull() ?: return
+        var migrated = false
+        HermesLinksCatalog.all.forEach { spec ->
+            val token = values[spec.envKey].orEmpty()
+            if (token.isBlank()) return@forEach
+            if (TokenVault.accounts(appContext, spec.id).any { it.accessToken == token }) return@forEach
+            val oauth = HermesOAuthServices.byId(spec.id)
+            TokenVault.putAccount(appContext, spec.id, VaultAccount(
+                id = "migrated-" + spec.id, label = "حساب مرحّل",
+                accessToken = token,
+                refreshToken = oauth?.envKeyRefresh?.let { values[it].orEmpty() } ?: "",
+                writeGranted = true
+            ))
+            migrated = true
+        }
+        if (migrated) {
+            runPythonJson(envUpsertScript, JSONObject()
+                .put("env_path", "~/.hermes/.env").put("set", JSONObject())
+                .put("remove", JSONArray(keys)))
             withContext(Dispatchers.Main) {
-                linksError = null
-                linksLoadedAt = System.currentTimeMillis()
-                HermesLinksCatalog.all.forEach { spec ->
-                    if (!spec.available) return@forEach
-                    val has = spec.envKey in presentKeys
-                    val mcpOn = spec.mcp != null && spec.mcp.serverName in mcpEnabledNames
-                    val rt = runtimeReadyMap[spec.id]
-                    val installStatus = when {
-                        spec.mcp == null -> McpInstallStatus.NONE
-                        mcpOn && (rt?.first == true || rt?.third == true) -> McpInstallStatus.IDLE
-                        mcpOn -> McpInstallStatus.FAILED
-                        else -> McpInstallStatus.IDLE
-                    }
-                    if (has) {
-                        setLinkState(spec) {
-                            it.copy(
-                                status = LinkStatus.CHECKING,
-                                mcpEnabled = mcpOn,
-                                mcpInstallStatus = installStatus,
-                                mcpInstallDetail = rt?.second ?: ""
-                            )
-                        }
-                        verifyLink(spec)
-                    } else {
-                        setLinkState(spec) {
-                            LinkConnectionState(
-                                status = LinkStatus.DISCONNECTED,
-                                mcpEnabled = mcpOn,
-                                mcpInstallStatus = installStatus,
-                                mcpInstallDetail = rt?.second ?: ""
-                            )
-                        }
-                    }
-                }
-                linksLoadInFlight = false
+                loadLinksStatus(force = true)
+                banner = "نُقلت رموز الروابط إلى خزنة الجهاز وحُذفت من بيئة الوكيل."
             }
         }
     }
 
+    /** أداة الربط الواحدة عبر الوسيط جاهزة دائماً؛ لا خادم مباشر ولا رمز بالضيف. */
     fun installLinkMcp(spec: LinkServiceSpec) {
-        val tpl = spec.mcp ?: return
-        if (debugLinksSeeded) return
-        if (!installer.isInstalled) {
-            linksError = "أكمل التثبيت أولاً قبل تجهيز الأداة."
-            return
-        }
         setLinkState(spec) {
-            it.copy(
-                mcpInstallStatus = McpInstallStatus.INSTALLING,
-                mcpInstallDetail = if (tpl.installKind == "github_release") "جارٍ تنزيل وتثبيت الأداة…" else "جارٍ تجهيز الأداة والتحقق منها…"
-            )
-        }
-        scope.launch(Dispatchers.IO) {
-            val res = if (tpl.installKind == "github_release") {
-                runPythonJson(installGithubMcpScript, JSONObject())
-            } else {
-                runPythonJson(
-                    checkMcpRuntimeScript,
-                    JSONObject()
-                        .put("kind", tpl.installKind)
-                        .put("package", tpl.npmPackage)
-                        .put("verify_pkg", true)
-                )
-            }
-            val obj = res.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val ready = if (tpl.installKind == "github_release") {
-                obj?.optBoolean("ok", false) == true && obj.optBoolean("installed", false)
-            } else {
-                obj?.optBoolean("ready", false) == true
-            }
-            val detail = obj?.optString("detail", "")?.takeIf { it.isNotBlank() }
-                ?: if (ready) "جاهز" else "تعذّر تجهيز الأداة"
-
-            var savedOk = false
-            var testOk = false
-            var testDetail = ""
-            if (ready) {
-                val envObj = JSONObject()
-                tpl.env.forEach { (k, v) -> if (k.isNotBlank()) envObj.put(k.trim(), v) }
-                val savePayload = JSONObject()
-                    .put("cfg_path", "~/.hermes/config.yaml")
-                    .put("op", "save_mcp")
-                    .put("name", tpl.serverName)
-                    .put("transport", "stdio")
-                    .put("command", tpl.command)
-                    .put("args", JSONArray(tpl.args))
-                    .put("url", "")
-                    .put("env", envObj)
-                    .put("enabled", true)
-                savedOk = runPythonJson(configScript, savePayload).isSuccess
-                if (savedOk) {
-                    val testRes = runCatching {
-                        runner.runShellCapture("timeout 30 hermes mcp test ${shq(tpl.serverName)} 2>&1")
-                    }.getOrNull()
-                    val parsed = if (testRes == null) {
-                        false to "تعذّر تشغيل اختبار MCP."
-                    } else {
-                        parseMcpTestResult(testRes.exitCode, testRes.output)
-                    }
-                    testOk = parsed.first
-                    testDetail = parsed.second
-                    if (!testOk) {
-                        runPythonJson(
-                            configScript,
-                            JSONObject()
-                                .put("cfg_path", "~/.hermes/config.yaml")
-                                .put("op", "toggle_mcp")
-                                .put("name", tpl.serverName)
-                                .put("enabled", false)
-                        )
-                    }
-                }
-            }
-
-            withContext(Dispatchers.Main) {
-                if (ready && savedOk) {
-                    loadMcpServers()
-                    setLinkState(spec) {
-                        it.copy(
-                            mcpEnabled = testOk,
-                            mcpInstallStatus = if (testOk) McpInstallStatus.READY else McpInstallStatus.FAILED,
-                            mcpInstallDetail = if (testOk) testDetail else testDetail.ifBlank { "ثُبّتت الأداة لكن فحص الاتصال لم يكتمل بنجاح" }
-                        )
-                    }
-                    banner = if (testOk) "أداة ${spec.displayName} جاهزة ومفعّلة." else "ثُبّتت أداة ${spec.displayName} لكنها بقيت متوقفة لعدم اجتياز الفحص."
-                } else {
-                    setLinkState(spec) {
-                        it.copy(
-                            mcpEnabled = false,
-                            mcpInstallStatus = McpInstallStatus.FAILED,
-                            mcpInstallDetail = detail
-                        )
-                    }
-                    banner = "تعذّر تجهيز أداة ${spec.displayName}: $detail"
-                }
-            }
+            it.copy(mcpEnabled = it.status == LinkStatus.CONNECTED,
+                mcpInstallStatus = McpInstallStatus.READY,
+                mcpInstallDetail = "أداة الربط عبر وسيط الرموز")
         }
     }
 
-    fun connectLink(spec: LinkServiceSpec, token: String) {
+    fun connectLink(
+        spec: LinkServiceSpec, token: String, refreshToken: String = "",
+        expiresInSec: Int = 0, writeGranted: Boolean = false
+    ) {
         val cleaned = token.replace("\r", "").replace("\n", "").trim()
         if (!spec.available || cleaned.isEmpty()) return
-        if (!installer.isInstalled) {
-            linksError = "أكمل التثبيت أولاً قبل ربط الحساب."
-            return
-        }
         linksBusyId = spec.id
         linksError = null
-        setLinkState(spec) {
-            it.copy(
-                status = LinkStatus.CHECKING,
-                detail = "",
-                mcpInstallStatus = if (spec.mcp != null) McpInstallStatus.CHECKING else McpInstallStatus.NONE,
-                mcpInstallDetail = ""
-            )
-        }
+        setLinkState(spec) { it.copy(status = LinkStatus.CHECKING, detail = "") }
         scope.launch(Dispatchers.IO) {
-            val envRes = runPythonJson(
-                envUpsertScript,
-                JSONObject()
-                    .put("env_path", "~/.hermes/.env")
-                    .put("set", JSONObject().put(spec.envKey, cleaned))
-                    .put("remove", JSONArray())
-            )
+            // تحقق هوية الحساب مباشرة من التطبيق (الرمز لا يدخل الضيف).
+            val account = fetchLinkAccount(spec, cleaned)
+            val label = account.ifBlank { "حساب ${spec.displayName}" }
+            val existing = TokenVault.accounts(appContext, spec.id)
+                .firstOrNull { it.label == label }
+            TokenVault.putAccount(appContext, spec.id, VaultAccount(
+                id = existing?.id ?: ("acct-" + System.currentTimeMillis()),
+                label = label, accessToken = cleaned, refreshToken = refreshToken,
+                expiresAtMs = if (expiresInSec > 0)
+                    System.currentTimeMillis() + expiresInSec * 1000L else 0L,
+                writeGranted = writeGranted || (existing?.writeGranted == true)
+            ))
+            // احذف أي نسخة قديمة من .env داخل الضيف.
+            if (installer.isInstalled) {
+                val oauth = HermesOAuthServices.byId(spec.id)
+                val remove = listOf(spec.envKey, oauth?.envKeyRefresh.orEmpty())
+                    .filter { it.isNotBlank() }
+                runPythonJson(envUpsertScript, JSONObject()
+                    .put("env_path", "~/.hermes/.env").put("set", JSONObject())
+                    .put("remove", JSONArray(remove)))
+            }
             withContext(Dispatchers.Main) {
                 linksBusyId = null
-                if (envRes.isFailure) {
+                if (account.isBlank()) {
                     setLinkState(spec) {
-                        it.copy(
-                            status = LinkStatus.ERROR,
-                            detail = "تعذّر حفظ الرمز",
-                            mcpInstallStatus = if (spec.mcp != null) McpInstallStatus.IDLE else McpInstallStatus.NONE
-                        )
+                        it.copy(status = LinkStatus.ERROR, account = "",
+                            detail = "حُفظ الرمز بالخزنة لكن تعذّر التحقق من الحساب")
                     }
-                    linksError = "تعذّر حفظ الرمز بأمان."
-                    return@withContext
+                    linksError = "تعذّر التحقق من حساب ${spec.displayName}."
+                } else {
+                    googleSilentTried.remove(spec.id)
+                    linkAccounts[spec.id] =
+                        TokenVault.accounts(appContext, spec.id).map { it.label }
+                    setLinkState(spec) {
+                        it.copy(status = LinkStatus.CONNECTED, account = label,
+                            detail = if (writeGranted) "قراءة وكتابة"
+                                else "قراءة فقط — الكتابة بتصعيد",
+                            mcpEnabled = true,
+                            mcpInstallStatus = McpInstallStatus.READY,
+                            mcpInstallDetail = "أداة الربط عبر وسيط الرموز")
+                    }
+                    banner = "رُبط ${spec.displayName} (${label}) — الرمز بخزنة الجهاز."
                 }
-                banner = "حُفظ رمز ${spec.displayName} — جارٍ التحقق من الحساب…"
-                verifyLink(spec, installMcpOnSuccess = spec.mcp != null)
             }
+        }
+    }
+
+    /** هوية الحساب من المزوّد مباشرة؛ "" عند الفشل. يُستدعى من IO. */
+    private fun fetchLinkAccount(spec: LinkServiceSpec, token: String): String {
+        fun get(url: String, auth: String = "Bearer $token"): JSONObject? = runCatching {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 20000
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("User-Agent", "Hermes-Android")
+            c.setRequestProperty("Authorization", auth)
+            if (c.responseCode !in 200..299) null
+            else JSONObject(c.inputStream.bufferedReader().readText())
+        }.getOrNull()
+        return when (spec.id) {
+            "github" -> get("https://api.github.com/user")?.optString("login").orEmpty()
+            "gitlab" -> get("https://gitlab.com/api/v4/user")?.optString("username").orEmpty()
+            "slack" -> {
+                val d = runCatching {
+                    val c = java.net.URL("https://slack.com/api/auth.test")
+                        .openConnection() as java.net.HttpURLConnection
+                    c.requestMethod = "POST"; c.doOutput = true
+                    c.setRequestProperty("Authorization", "Bearer $token")
+                    c.outputStream.use { it.write(ByteArray(0)) }
+                    JSONObject(c.inputStream.bufferedReader().readText())
+                }.getOrNull()
+                if (d?.optBoolean("ok") == true)
+                    d.optString("user").ifBlank { d.optString("team") } else ""
+            }
+            "linear" -> {
+                val d = runCatching {
+                    val c = java.net.URL("https://api.linear.app/graphql")
+                        .openConnection() as java.net.HttpURLConnection
+                    c.requestMethod = "POST"; c.doOutput = true
+                    c.setRequestProperty("Authorization", token)
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.outputStream.use {
+                        it.write("{\"query\":\"{ viewer { name email } }\"}"
+                            .toByteArray(Charsets.UTF_8))
+                    }
+                    JSONObject(c.inputStream.bufferedReader().readText())
+                }.getOrNull()
+                val viewer = d?.optJSONObject("data")?.optJSONObject("viewer")
+                viewer?.optString("name")?.ifBlank { viewer.optString("email") }.orEmpty()
+            }
+            "outlook" -> get("https://graph.microsoft.com/v1.0/me")
+                ?.let { it.optString("mail").ifBlank { it.optString("userPrincipalName") } }
+                .orEmpty()
+            else -> get("https://www.googleapis.com/oauth2/v3/userinfo")
+                ?.optString("email").orEmpty()
         }
     }
 
     fun verifyLink(spec: LinkServiceSpec, installMcpOnSuccess: Boolean = false) {
-        if (!spec.available || debugLinksSeeded) return
-        if (!installer.isInstalled) return
-        setLinkState(spec) { it.copy(status = LinkStatus.CHECKING) }
-        scope.launch(Dispatchers.IO) {
-            val res = runPythonJson(
-                verifyLinkScript,
-                JSONObject()
-                    .put("env_path", "~/.hermes/.env")
-                    .put("service", spec.id)
-                    .put("env_key", spec.envKey)
-            )
-            withContext(Dispatchers.Main) {
-                val obj = res.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
-                if (obj != null && obj.optBoolean("ok", false)) {
-                    googleSilentTried.remove(spec.id)
-                    setLinkState(spec) {
-                        it.copy(
-                            status = LinkStatus.CONNECTED,
-                            account = obj.optString("account", ""),
-                            detail = ""
-                        )
-                    }
-                    rememberLinkAccount(spec, obj.optString("account", ""))
-                    if (installMcpOnSuccess && spec.mcp != null) {
-                        installLinkMcp(spec)
-                    }
-                } else {
-                    val detail = obj?.optString("detail", "")?.takeIf { d -> d.isNotBlank() }
-                        ?: res.exceptionOrNull()?.message ?: "تعذّر التحقق"
-                    // رمز Google قصير العمر: جدّده صامتاً مرة واحدة ما دامت
-                    // الموافقة قائمة، بدل إعلان خطأ كل ساعة.
-                    val googleOAuth = HermesOAuthServices.byId(spec.id)
-                    if (googleOAuth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION &&
-                        "401" in detail && googleSilentTried.add(spec.id)
-                    ) {
-                        setLinkState(spec) {
-                            it.copy(status = LinkStatus.CHECKING, detail = "تجديد رمز Google…")
-                        }
-                        GoogleAuthorization.authorize(
-                            appContext, googleOAuth,
-                            onResolution = {
-                                setLinkState(spec) {
-                                    it.copy(
-                                        status = LinkStatus.ERROR, account = "",
-                                        detail = "انتهت صلاحية رمز Google — اضغط التوصيل للتجديد"
-                                    )
-                                }
-                            },
-                            emit = { st ->
-                                if (st is OAuthUiState.Success) connectLink(spec, st.accessToken)
-                                else setLinkState(spec) {
-                                    it.copy(
-                                        status = LinkStatus.ERROR, account = "",
-                                        detail = "انتهت صلاحية رمز Google — اضغط التوصيل للتجديد"
-                                    )
-                                }
-                            }
-                        )
-                        return@withContext
-                    }
-                    setLinkState(spec) {
-                        it.copy(
-                            status = if (detail == "no-token") LinkStatus.DISCONNECTED else LinkStatus.ERROR,
-                            account = "",
-                            detail = if (detail == "no-token") "" else humanizeLinkError(detail),
-                            mcpInstallStatus = if (detail == "no-token" && spec.mcp != null) McpInstallStatus.IDLE
-                                else if (it.mcpEnabled) McpInstallStatus.FAILED else it.mcpInstallStatus
-                        )
-                    }
-                }
-            }
-        }
+        loadLinksStatus(force = true)
     }
-
 
     var oauthState by mutableStateOf<OAuthUiState?>(null)
     var oauthServiceId by mutableStateOf<String?>(null)
@@ -3277,6 +3178,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun startOAuth(
         spec: LinkServiceSpec,
         activityContext: Context = appContext,
+        write: Boolean = false,
         launchGoogleResolution: ((PendingIntent) -> Unit)? = null
     ) {
         val oauth = HermesOAuthServices.byId(spec.id)
@@ -3293,17 +3195,18 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         oauthState = OAuthUiState.Waiting
         when (oauth.flowType) {
             OAuthFlowType.DEVICE -> scope.launch(Dispatchers.IO) {
-                OAuthEngine.startDeviceFlow(oauth) { st -> onOAuthResult(spec, st) }
+                OAuthEngine.startDeviceFlow(oauth, write) { st -> onOAuthResult(spec, st) }
             }
             OAuthFlowType.PKCE_CUSTOM_SCHEME -> {
-                val url = OAuthEngine.pkceAuthUrl(oauth)
+                val url = OAuthEngine.pkceAuthUrl(oauth, write)
                 if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
                 else { oauthState = OAuthUiState.OpenBrowser(url); openBrowserUrl(url) }
             }
             OAuthFlowType.GOOGLE_AUTHORIZATION -> {
                 pendingGoogleSpec = spec
+                GoogleAuthorization.pendingWrite = write
                 GoogleAuthorization.authorize(
-                    activityContext, oauth,
+                    activityContext, oauth, write,
                     onResolution = { pending ->
                         if (launchGoogleResolution != null) launchGoogleResolution(pending)
                         else {
@@ -3315,7 +3218,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 )
             }
             OAuthFlowType.PKCE_LOOPBACK -> {
-                val url = OAuthEngine.pkceAuthUrl(oauth)
+                val url = OAuthEngine.pkceAuthUrl(oauth, write)
                 if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
                 else {
                     oauthState = OAuthUiState.OpenBrowser(url)
@@ -3355,104 +3258,53 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     private fun onOAuthResult(spec: LinkServiceSpec, st: OAuthUiState) {
         if (st is OAuthUiState.Success) {
             val oauth = HermesOAuthServices.byId(spec.id)
-            if (oauth != null && oauth.envKeyRefresh.isNotBlank() && st.refreshToken.isNotBlank()) {
-                runPythonJson(
-                    envUpsertScript,
-                    JSONObject().put("env_path", "~/.hermes/.env")
-                        .put("set", JSONObject().put(oauth.envKeyRefresh, st.refreshToken))
-                        .put("remove", JSONArray())
-                )
-            }
             scope.launch {
                 oauthState = null; oauthServiceId = null
                 banner = if (oauth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION)
                     "تم تفويض Google — جارٍ التحقق من ${spec.displayName}…"
                 else "تم الربط عبر المتصفح — جارٍ التحقق من ${spec.displayName}…"
-                connectLink(spec, st.accessToken)
+                connectLink(spec, st.accessToken, st.refreshToken,
+                    st.expiresInSec, st.writeGranted)
             }
         } else {
             scope.launch { oauthState = st }
         }
     }
 
-    fun disconnectLink(spec: LinkServiceSpec) {
-        forgetLinkAccounts(spec)
+    fun disconnectLink(spec: LinkServiceSpec, accountId: String? = null) {
         if (!spec.available) return
         if (debugLinksSeeded) {
             setLinkState(spec) {
-                LinkConnectionState(
-                    status = LinkStatus.DISCONNECTED,
-                    mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
-                )
+                LinkConnectionState(status = LinkStatus.DISCONNECTED,
+                    mcpInstallStatus = McpInstallStatus.NONE)
             }
+            linkAccounts[spec.id] = emptyList()
             return
         }
-        if (!installer.isInstalled) return
+        val target = accountId?.let { id ->
+            TokenVault.accounts(appContext, spec.id).firstOrNull { it.id == id }
+        } ?: TokenVault.activeAccount(appContext, spec.id)
+        if (target == null) { loadLinksStatus(force = true); return }
         linksBusyId = spec.id
         linksError = null
         scope.launch(Dispatchers.IO) {
             val oauth = HermesOAuthServices.byId(spec.id)
-            val storedToken = data.readEnvValues(listOf(spec.envKey))[spec.envKey].orEmpty()
-            var revokedAtProvider = false
-            // Google: إلغاء الرمز يلغي منح العميل كله (الخدمات السبع معاً)،
-            // فلا نفعله عند فصل خدمة واحدة؛ clearToken + حذف محلي فقط بصراحة.
-            if (oauth != null && storedToken.isNotBlank() &&
-                oauth.flowType != OAuthFlowType.GOOGLE_AUTHORIZATION) {
-                revokedAtProvider = OAuthEngine.revoke(oauth, storedToken)
+            var revoked = false
+            if (oauth != null && oauth.flowType != OAuthFlowType.GOOGLE_AUTHORIZATION) {
+                revoked = OAuthEngine.revoke(oauth, target.accessToken)
             }
             if (oauth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION) {
-                GoogleAuthorization.clearToken(
-                    appContext, storedToken
-                )
+                GoogleAuthorization.clearToken(appContext, target.accessToken)
                 googleSilentTried.remove(spec.id)
             }
-            val removeKeys = listOf(spec.envKey, oauth?.envKeyRefresh.orEmpty())
-                .filter { it.isNotBlank() }
-            val envRes = runPythonJson(
-                envUpsertScript,
-                JSONObject()
-                    .put("env_path", "~/.hermes/.env")
-                    .put("set", JSONObject())
-                    .put("remove", JSONArray(removeKeys))
-            )
-            val mcpRes = if (envRes.isSuccess && spec.mcp != null) {
-                runPythonJson(
-                    configScript,
-                    JSONObject()
-                        .put("cfg_path", "~/.hermes/config.yaml")
-                        .put("op", "delete_mcp")
-                        .put("name", spec.mcp.serverName)
-                )
-            } else Result.success("{}")
+            TokenVault.removeAccount(appContext, spec.id, target.id)
             withContext(Dispatchers.Main) {
                 linksBusyId = null
-                if (envRes.isSuccess) {
-                    if (spec.mcp != null) loadMcpServers()
-                    if (mcpRes.isSuccess) {
-                        setLinkState(spec) {
-                            LinkConnectionState(
-                                status = LinkStatus.DISCONNECTED,
-                                mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
-                            )
-                        }
-                        banner = if (revokedAtProvider)
-                            "فُصل ${spec.displayName} وأُلغي رمزه لدى المزوّد وحُذفت الأداة المرتبطة به."
-                        else
-                            "فُصل ${spec.displayName} وحُذف رمزه محلياً؛ إلغاؤه لدى المزوّد لم يتأكد."
-                    } else {
-                        setLinkState(spec) {
-                            LinkConnectionState(
-                                status = LinkStatus.DISCONNECTED,
-                                mcpEnabled = true,
-                                mcpInstallStatus = McpInstallStatus.FAILED,
-                                mcpInstallDetail = "حُذف الرمز لكن تعذّر حذف إدخال MCP من config.yaml"
-                            )
-                        }
-                        linksError = "حُذف الرمز لكن تعذّر حذف الأداة المرتبطة من config.yaml."
-                    }
-                } else {
-                    linksError = "تعذّر فصل الحساب."
-                }
+                loadLinksStatus(force = true)
+                banner = if (revoked)
+                    "فُصل ${target.label} من ${spec.displayName} وأُلغي رمزه لدى المزوّد."
+                else
+                    "فُصل ${target.label} من ${spec.displayName} وحُذف رمزه من الخزنة؛ إلغاؤه لدى المزوّد لم يتأكد."
             }
         }
     }

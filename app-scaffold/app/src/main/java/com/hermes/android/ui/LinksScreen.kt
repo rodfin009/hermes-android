@@ -88,9 +88,9 @@ fun LinksScreen(state: HermesUiState) {
     val googleAuthLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result -> state.handleGoogleAuthIntent(result.data, result.resultCode) }
-    fun connect(spec: LinkServiceSpec) {
+    fun connect(spec: LinkServiceSpec, write: Boolean = false) {
         oauthSpec = spec
-        state.startOAuth(spec, activityContext) { pending ->
+        state.startOAuth(spec, activityContext, write = write) { pending ->
             runCatching {
                 googleAuthLauncher.launch(
                     IntentSenderRequest.Builder(pending.intentSender).build()
@@ -107,6 +107,7 @@ fun LinksScreen(state: HermesUiState) {
             spec = selected,
             onBack = { selectedId = null },
             onConnect = { connect(selected) },
+            onStepUp = { connect(selected, write = true) },
             onDisconnect = { pendingDisconnect = selected }
         )
     } else {
@@ -398,6 +399,7 @@ private fun LinkDetailScreen(
     spec: LinkServiceSpec,
     onBack: () -> Unit,
     onConnect: () -> Unit,
+    onStepUp: () -> Unit = {},
     onDisconnect: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
@@ -406,10 +408,9 @@ private fun LinkDetailScreen(
     val busy = state.linksBusyId == spec.id || link.status == LinkStatus.CHECKING ||
         link.mcpInstallStatus == McpInstallStatus.INSTALLING ||
         link.mcpInstallStatus == McpInstallStatus.CHECKING
-    val accounts = buildList {
-        addAll(state.linkAccounts[spec.id].orEmpty())
-        if (link.account.isNotBlank() && link.account !in this) add(link.account)
-    }
+    val vaultAccounts = state.vaultAccounts(spec)
+    val activeAccount = state.activeVaultAccount(spec)
+    val accounts = vaultAccounts.map { it.label }
     val perms = state.linkPermissions[spec.id] ?: LinkPermissions()
 
     Column(
@@ -485,7 +486,8 @@ private fun LinkDetailScreen(
                     style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant
                 )
             } else {
-                accounts.forEachIndexed { index, account ->
+                vaultAccounts.forEachIndexed { index, vaultAccount ->
+                    val account = vaultAccount.label
                     if (index > 0) Hairline()
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -510,7 +512,7 @@ private fun LinkDetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        if (connected) {
+                        if (vaultAccount.id == activeAccount?.id) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -524,7 +526,14 @@ private fun LinkDetailScreen(
                                     color = MaterialTheme.semanticColors.success
                                 )
                             }
+                        } else {
+                            TextButton(onClick = {
+                                state.selectLinkAccount(spec, vaultAccount.id)
+                            }) { Text("تفعيل") }
                         }
+                        TextButton(onClick = {
+                            state.disconnectLink(spec, vaultAccount.id)
+                        }) { Text("فصل", color = c.error) }
                     }
                 }
             }
@@ -572,10 +581,18 @@ private fun LinkDetailScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                "تنبيه صادق: رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً. بقية الخيارات (اسأل/خلفية/رفض واحد) محفوظة كتفضيل ولم تُفرض بعد على كل أداة — لا تعتمد عليها كحماية حتى يكتمل وسيط الأذونات.",
+                "الأذونات مفروضة فعلياً: الرموز بخزنة الجهاز (Keystore) خارج بيئة الوكيل، وكل طلب يمر بوسيط يفرض قراءة/كتابة/خلفية سماح/اسأل/رفض. الربط الافتراضي قراءة فقط؛ الكتابة تحتاج تصعيد موافقة.",
                 Modifier.padding(HermesSpacing.md),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
             )
+        }
+
+        if (connected && activeAccount?.writeGranted != true) {
+            OutlinedButton(
+                onClick = onStepUp, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(HermesRadius.md)
+            ) { Text("تصعيد: منح نطاق الكتابة", fontWeight = FontWeight.SemiBold) }
         }
 
         // إعدادات بحسب موضوع الخدمة + النطاقات + حالة الأداة
