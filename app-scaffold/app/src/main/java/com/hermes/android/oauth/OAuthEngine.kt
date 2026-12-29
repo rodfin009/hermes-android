@@ -339,7 +339,7 @@ object GoogleAuthorization {
         if (token.isBlank()) {
             emit(OAuthUiState.Error("لم تُعد Google رمز وصول. أعد المحاولة."))
         } else {
-            emit(OAuthUiState.Success(token, "", 3600, write, result.grantedScopes.map { it.getScopeUri() }))
+            emit(OAuthUiState.Success(token, "", 3600, write, result.grantedScopes.toList()))
         }
     }
 
