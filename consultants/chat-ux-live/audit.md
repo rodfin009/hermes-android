@@ -1,0 +1,56 @@
+# Live chat UX audit — 2026-12-29 (emulator only, no publish)
+
+Riyad: real-model conversation UX is full of defects; seeded screenshots missed it.
+Method: mock Hermes Gateway on runner host + `adb reverse tcp:8642`, realistic SSE
+(reasoning deltas, tool call/result, fast Arabic/English Markdown, long stream,
+slow first token, empty, mid-stream error, length cut, tool failure, stop).
+Baseline run 52450144728 proved the capture itself was broken: composer tap used
+wrong coordinates, no prompt reached the mock (`mock-gateway.log` had only health),
+and every screenshot showed the empty welcome screen. Capture fixed with real
+composer coordinates + assertions that prompts reached the mock and replies rendered.
+
+## Defects found in code (real conversation paths)
+1. Mid-stream error with partial text: `isError = sb.isEmpty()` — partial reply looked
+   complete, no retry/regenerate.
+2. `finish_reason=length` ignored — truncated reply looked complete.
+3. No regenerate for a normal/stopped reply; retry only for empty-error turns.
+4. Stop set `chatBusy=false` before cancellation settled; sending immediately could
+   leave the old reply streaming forever (generation guard skips its finally).
+5. First message with Gateway down failed instantly asking manual retry instead of
+   starting Gateway and waiting with visible status.
+6. Sending while busy was silently swallowed (composer submit no-op).
+7. Slow first token: typing dots only, no elapsed/waiting state.
+8. Attachment copy failure lost the attachments (cleared before copy) and the prompt.
+9. User bubble showed internal attachment paths (`~/workspace/uploads/...`).
+10. Banner never auto-dismissed; "بدأت محادثة جديدة" stayed over the chat.
+11. Session archive only on size/done change — partial reply lost if app killed mid-stream;
+    incomplete/display/attachment state not archived.
+12. HTTP error showed raw JSON body; read timeout 120s could kill long tool runs.
+13. Sending a new message while scrolled up did not scroll to bottom — every later
+    reply stayed off-screen (run 52454580030 screenshots 37-45 stuck at LONGSCROLL top).
+14. Markdown table clipped horizontally, last column cut off with no scroll.
+15. Drawer recent sessions remembered once at first composition — stayed empty all process.
+16. English composer text right-aligned; inline code parentheses reversed in Arabic lines.
+17. Model switch during a reply gave no indication it applies to the next message.
+
+## Fixes applied (branch screenshots-round2, internal 1.0.112)
+- `incompleteReason` on ChatMessage; partial error/length/empty marked incomplete with
+  partial text preserved + regenerate action; incomplete turns excluded from history.
+- Regenerate last assistant turn (normal/stopped/error/incomplete), images preserved.
+- Stop finalizes the visible turn immediately, then cancels; queued prompt drains.
+- One queued prompt while busy (queue button + hint), auto-sent on finish/stop.
+- Gateway auto-start + wait up to 60s with elapsed status, then proceed.
+- Waiting-for-first-token elapsed label after 3s.
+- Attachment failures restore pending attachments; user bubble shows display text +
+  attachment count, never internal paths.
+- Banner auto-dismisses after 5s.
+- Archive periodically during streaming; incomplete/display/attachmentCount persisted.
+- HTTP error detail parsed; read timeout 600s.
+- Model switch while busy banners that it applies next message.
+- Providers preserved: 41 native + Custom (counted in ProviderModels.kt).
+
+## Still unverified without real NVIDIA key / device
+- Real Nemotron Nano token rate, reasoning format, tool event shapes from Hermes Gateway.
+- Thinking on/off effect on the real model (config write path not exercised against real Hermes).
+- HyperOS keyboard/IME behaviour, background kill, real-device frame timing.
+- Google AuthorizationClient linking (pre-existing next step).
