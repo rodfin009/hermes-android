@@ -90,41 +90,49 @@ tap_start() {
 }
 
 expand_sections() {
-  # open stock + diagnostics sections so dumps carry tested/diag numbers
-  local i
-  for i in 1 2 3 4 5 6 7 8; do
+  # open stock + diagnostics once (tap only the closed "▸" headers;
+  # tapping an open header would toggle it shut again)
+  local i stock_done=0 diag_done=0
+  for i in $(seq 1 14); do
     dump_ui /tmp/ui-expand.xml
-    tap_text "مخزون البروكسيات" /tmp/ui-expand.xml && sleep 1
-    dump_ui /tmp/ui-expand.xml
-    tap_text "التشخيص المتقدم" /tmp/ui-expand.xml && sleep 1
-    if grep -q "فُحص منهم" /tmp/ui-expand.xml && grep -q "مراحل المسار" /tmp/ui-expand.xml; then
+    if [ "$stock_done" = 0 ] && tap_text "▸ مخزون البروكسيات" /tmp/ui-expand.xml; then
+      stock_done=1; sleep 1; dump_ui /tmp/ui-expand.xml
+    fi
+    if [ "$diag_done" = 0 ] && tap_text "▸ التشخيص المتقدم" /tmp/ui-expand.xml; then
+      diag_done=1; sleep 1
+    fi
+    echo "EXPAND attempt=$i stock=$stock_done diag=$diag_done"
+    if [ "$stock_done" = 1 ] && [ "$diag_done" = 1 ]; then
       echo "SECTIONS_EXPANDED attempt=$i"
       return 0
     fi
-    adb shell input swipe 500 1800 500 500 300 >/dev/null 2>&1 || true
+    adb shell input swipe 500 1900 500 500 300 >/dev/null 2>&1 || true
     sleep 1
   done
-  echo "SECTIONS_NOT_FULLY_EXPANDED (continuing; KPI/visits still parsed)"
+  echo "SECTIONS_NOT_FULLY_EXPANDED stock=$stock_done diag=$diag_done (continuing)"
 }
 scroll_top() {
+  # start inside the ScrollView (below fixed header/buttons)
   local i
-  for i in 1 2 3 4 5 6; do
-    adb shell input swipe 500 500 500 1800 250 >/dev/null 2>&1 || true
+  for i in 1 2 3 4 5 6 7 8; do
+    adb shell input swipe 500 1000 500 1950 250 >/dev/null 2>&1 || true
     sleep 1
   done
+  dump_ui /tmp/ui-top.xml
+  echo "=== after scroll_top ==="
+  print_ui /tmp/ui-top.xml
 }
 scroll_capture() {
   # step down capturing every screen so stock+diag rows enter the parse
   local i
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    adb shell input swipe 500 1800 500 500 300 >/dev/null 2>&1 || true
+  for i in $(seq 1 18); do
+    adb shell input swipe 500 1950 500 450 300 >/dev/null 2>&1 || true
     sleep 1
     dump_ui "/tmp/ui-v26-scroll-${i}.xml"
     echo "=== v26 scroll capture $i ==="
     print_ui "/tmp/ui-v26-scroll-${i}.xml"
   done
 }
-
 observe() {
   local phase="$1" seconds="$2" step=30 elapsed=0
   while [ "$elapsed" -lt "$seconds" ]; do
