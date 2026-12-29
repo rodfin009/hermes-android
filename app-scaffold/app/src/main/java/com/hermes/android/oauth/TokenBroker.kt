@@ -21,6 +21,9 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object TokenBroker {
     const val PORT = 8767
+    /** منفذ Wabi المحلي: POST /wabi على 127.0.0.1 (جلسة متصفح، لا OAuth). */
+    const val WABI_PORT = 8771
+    const val WABI_CLIENT_ID = "6c270a38-bb03-4c8a-90e5-44f67fbc8257"
     @Volatile var appForeground: Boolean = true
     @Volatile var chatTurnActive: Boolean = false
 
@@ -53,6 +56,19 @@ object TokenBroker {
     fun start(ctx: Context) {
         if (!started.compareAndSet(false, true)) return
         val appCtx = ctx.applicationContext
+        pool.execute {
+            runCatching {
+                ServerSocket(WABI_PORT, 8, InetAddress.getByName("127.0.0.1")).use { server ->
+                    while (true) {
+                        val socket = server.accept()
+                        pool.execute {
+                            runCatching { handle(appCtx, socket) }
+                            runCatching { socket.close() }
+                        }
+                    }
+                }
+            }
+        }
         pool.execute {
             runCatching {
                 ServerSocket(PORT, 8, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -100,7 +116,8 @@ object TokenBroker {
                 "Content-Length: ${b.size}\r\nConnection: close\r\n\r\n").toByteArray())
             out.write(b); out.flush()
         }
-        if (!requestLine.startsWith("POST /api")) {
+        val isWabi = requestLine.startsWith("POST /wabi")
+        if (!isWabi && !requestLine.startsWith("POST /api")) {
             reply(404, JSONObject().put("error", "not_found")); return
         }
         if (secret.isBlank() || secret != TokenVault.brokerSecret(ctx)) {
@@ -109,9 +126,48 @@ object TokenBroker {
         val req = runCatching { JSONObject(body) }.getOrElse {
             reply(400, JSONObject().put("error", "bad_json")); return
         }
-        val serviceId = req.optString("service")
+        val serviceId = if (isWabi) "wabi" else req.optString("service")
         val method = req.optString("method", "GET").uppercase()
-        val path = req.optString("path")
+        val path = if (isWabi) "/wabi" else req.optString("path")
+        if (isWabi) {
+            val account = TokenVault.activeAccount(ctx, "wabi")
+            if (account == null) {
+                reply(409, JSONObject().put("error", "not_connected")
+                    .put("hint", "اربط Wabi من «الروابط» وسجّل الدخول في متصفح التطبيق.")); return
+            }
+            val kind = if (method == "GET" || method == "HEAD") "read" else "write"
+            val perms = TokenVault.permissions(ctx, "wabi")
+            val background = !appForeground || !chatTurnActive
+            val decision = when {
+                background && perms.background == "DENY" -> "DENY"
+                kind == "read" -> perms.read
+                else -> perms.write
+            }
+            if (decision == "DENY") {
+                reply(403, JSONObject().put("error", "permission_denied").put("kind", kind)
+                    .put("background", background)
+                    .put("hint", "رفضتَ هذا الإجراء في «الروابط»")); return
+            }
+            val needsAsk = decision == "ASK" ||
+                (background && perms.background == "ASK" && decision != "DENY")
+            if (needsAsk) {
+                val approved = approvalHandler?.invoke(
+                    ApprovalRequest("wabi", "Wabi", account.label, kind, method, path)
+                ) ?: false
+                if (!approved) {
+                    reply(403, JSONObject().put("error", "permission_not_approved")
+                        .put("kind", kind).put("hint", "لم توافق على هذا الإجراء")); return
+                }
+            }
+            reply(200, JSONObject().put("status", 200).put("service", "wabi")
+                .put("account", account.label).put("kind", kind)
+                .put("data", JSONObject()
+                    .put("mode", "browser-session")
+                    .put("client_id", WABI_CLIENT_ID)
+                    .put("port", WABI_PORT)
+                    .put("url", "https://wabi.ai")))
+            return
+        }
         val base = apiBase[serviceId]
         if (base == null || !path.startsWith("/") || path.contains("://") || path.contains("..")) {
             reply(400, JSONObject().put("error", "bad_service_or_path")); return

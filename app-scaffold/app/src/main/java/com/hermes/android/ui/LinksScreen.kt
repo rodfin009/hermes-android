@@ -74,7 +74,7 @@ import com.hermes.android.oauth.OAuthUiState
  * فعلياً، إعدادات بحسب موضوع الخدمة، وفصل.
  */
 @Composable
-fun LinksScreen(state: HermesUiState) {
+fun LinksScreen(state: HermesUiState, onOpenBrowser: () -> Unit = {}) {
     var oauthSpec by remember { mutableStateOf<LinkServiceSpec?>(null) }
     var pendingDisconnect by remember { mutableStateOf<LinkServiceSpec?>(null) }
     var selectedId by androidx.compose.runtime.saveable.rememberSaveable {
@@ -89,6 +89,11 @@ fun LinksScreen(state: HermesUiState) {
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result -> state.handleGoogleAuthIntent(result.data, result.resultCode) }
     fun connect(spec: LinkServiceSpec, write: Boolean = false) {
+        if (spec.id == "wabi") {
+            state.startOAuth(spec, activityContext, write = write)
+            onOpenBrowser()
+            return
+        }
         oauthSpec = spec
         state.startOAuth(spec, activityContext, write = write) { pending ->
             runCatching {

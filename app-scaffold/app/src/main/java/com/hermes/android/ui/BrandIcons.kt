@@ -521,7 +521,8 @@ private val serviceIconColors = mapOf(
     "tasks" to Color(0xFF4285F4),
     "metaai" to Color(0xFF0082FB),
     "contacts" to Color(0xFF4285F4),
-    "outlook" to Color(0xFF0078D4)
+    "outlook" to Color(0xFF0078D4),
+    "wabi" to Color(0xFF14B8A6)
 )
 
 /**
