@@ -137,6 +137,9 @@ object ChatSessions {
                     .put("at", m.at)
                     .put("err", m.isError)
                     .put("stop", m.stopped)
+                    .put("inc", m.incompleteReason)
+                    .put("disp", m.displayText)
+                    .put("atts", m.attachmentCount)
                     .put("think", m.thinkingMs)
                     .put("steps", stepsToJson(m.steps))
             )
@@ -191,6 +194,9 @@ object ChatSessions {
                     done = true,
                     isError = o.optBoolean("err", false),
                     stopped = o.optBoolean("stop", false),
+                    incompleteReason = o.optString("inc", ""),
+                    displayText = o.optString("disp", ""),
+                    attachmentCount = o.optInt("atts", 0),
                     at = o.optLong("at", base),
                     thinkingMs = o.optLong("think", 0L),
                     steps = stepsFromJson(o.optJSONArray("steps"))
