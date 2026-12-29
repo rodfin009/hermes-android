@@ -1169,7 +1169,7 @@ private fun SendStopButton(busy: Boolean, canSend: Boolean, onSend: () -> Unit, 
     ) { current ->
         when (current) {
             SendButtonState.STOP -> FilledIconButton(
-                onClick = { if (busy) onStop?.invoke() }, modifier = Modifier.size(40.dp), shape = CircleShape,
+                onClick = { onStop?.invoke() }, modifier = Modifier.size(40.dp), shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer

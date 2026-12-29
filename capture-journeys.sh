@@ -91,9 +91,10 @@ adb reverse tcp:8642 tcp:8642; sleep 2
 # J3 attachment-copy cancel (debug seeded 256MB sparse, labelled)
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez seedDebugAttachmentCancel true >/dev/null; sleep 8
 shot j3-attachment-seeded
-adb shell input tap 101 2258
-for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; adb shell input tap 100 2258; done
-sleep 3; shot j3-attachment-cancelled
+adb shell input tap 101 2258; sleep 1
+tap "إيقاف الرد" desc || adb shell input tap 100 2258
+sleep 1; adb shell input tap 100 2258 || true
+sleep 2; shot j3-attachment-cancelled
 grep -q "أُلغي تجهيز المرفقات" shots/j3-attachment-cancelled.xml || fail "J3 attachment cancel absent"
 grep -q "journey-large" shots/j3-attachment-cancelled.xml || fail "J3 attachment preview not restored"
 adb shell am force-stop $PKG; launch; adb shell input keyevent 111; sleep 1
@@ -175,7 +176,7 @@ print('upload file bounds',m.groups() if m else None)
 if m: subprocess.run(['adb','shell','input','tap',str((int(m[1])+int(m[3]))//2),str((int(m[2])+int(m[4]))//2)])
 PYEOF
 sleep 4; shot j6-browser-upload-chosen
-grep -q "Chosen journey-upload" shots/j6-browser-upload-chosen.xml || echo "J6 upload chosen not in UI tree (picker screenshot evidence)"
+grep -q "journey-upload.txt" shots/j6-browser-upload-chosen.xml || fail "J6 upload chosen absent"
 
 # J10 release-signed install-over dry (no publish): same key, data preserved, non-debuggable
 adb install -r app-scaffold/app/build/outputs/apk/release/app-release.apk > shots/j10-release-install.txt 2>&1; cat shots/j10-release-install.txt
