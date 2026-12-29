@@ -1558,6 +1558,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         is RootfsInstaller.Progress.Failed -> {
                             installing = false
                             ubuntuState = RunState.ERROR
+                            installLog = progress.reason
                             banner = "فشل التثبيت: ${progress.reason}"
                             notifyInstallProgress("فشل التثبيت: ${progress.reason}", 0, done = true)
                             CrashReporter.reportError(
@@ -1679,7 +1680,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         return cleaned.ifBlank { "attachment" }.take(80)
     }
 
-    private fun copyAttachmentToWorkspace(att: PendingAttachment): File? = runCatching {
+    // نسخ مجزأ قابل للإلغاء فعلياً: copyTo الحاجب لم يكن يتوقف عند إلغاء
+    // المهمة، فكان المرفق الكبير يُرسل رغم ضغط إيقاف. نتحقق كل جزء ونحذف الجزئي.
+    private suspend fun copyAttachmentToWorkspace(att: PendingAttachment): File? {
         val uploadsDir = File(appContext.filesDir, "projects/uploads")
         if (!uploadsDir.exists()) uploadsDir.mkdirs()
         val safeName = sanitizeFileName(att.name)
@@ -1693,11 +1696,25 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             counter++
         }
         val input = appContext.contentResolver.openInputStream(att.uri) ?: return null
-        input.use { srcStream ->
-            dest.outputStream().use { dstStream -> srcStream.copyTo(dstStream) }
+        return try {
+            input.use { srcStream ->
+                dest.outputStream().use { dstStream ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        val n = srcStream.read(buf)
+                        if (n <= 0) break
+                        dstStream.write(buf, 0, n)
+                    }
+                }
+            }
+            dest
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            dest.delete(); throw e
+        } catch (_: Exception) {
+            dest.delete(); null
         }
-        dest
-    }.getOrNull()
+    }
 
     private fun buildImageDataUri(file: File, mimeType: String): String? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1775,6 +1792,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 pendingAttachments.clear(); pendingAttachments.addAll(failedAtts)
                 banner = "تعذّر نسخ ${failedAtts.size} من المرفقات — بقيت في المعاينة."
             }
+            ensureActive()
             val attachmentsBlock = buildString {
                 append("المرفقات:\n")
                 paths.forEach { append("- ").append(it).append('\n') }

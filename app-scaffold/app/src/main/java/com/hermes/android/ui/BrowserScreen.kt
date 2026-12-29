@@ -760,7 +760,14 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                 )
             }
             TextButton(onClick = {
-                val url = if (address.startsWith("http")) address else "https://$address"
+                val a = address.trim()
+                val host = a.substringBefore('/').substringBefore(':').lowercase()
+                val url = when {
+                    a.startsWith("http://") || a.startsWith("https://") -> a
+                    // مواقع التطوير المحلية HTTP عادة؛ فرض HTTPS يكسرها (TLS إلى خادم HTTP)
+                    host == "localhost" || host == "127.0.0.1" || host == "[::1]" -> "http://$a"
+                    else -> "https://$a"
+                }
                 tab?.let {
                     it.url = url
                     HermesBrowser.webViewFor(context, it).loadUrl(url)

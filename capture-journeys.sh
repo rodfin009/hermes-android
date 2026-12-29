@@ -63,7 +63,7 @@ XML
 grep -R "onboardingDone" -n app-scaffold/app/src/main/java/com/hermes/android/data/Prefs.kt > shots/prefs-keys.txt || true
 adb push /tmp/prefs.xml /data/local/tmp/prefs.xml >/dev/null
 adb shell run-as $PKG cp /data/local/tmp/prefs.xml shared_prefs/hermes_prefs.xml
-python3 mock-gateway.py > shots/mock-journeys.log 2>&1 & echo $! > shots/mock.pid
+nohup python3 mock-gateway.py > shots/mock-journeys.log 2>&1 < /dev/null & echo $! > shots/mock.pid
 adb reverse tcp:8642 tcp:8642
 for _ in 1 2 3 4 5; do curl -sf http://127.0.0.1:8642/health && break; sleep 1; done; echo
 adb shell am force-stop $PKG; launch; adb shell input keyevent 111; sleep 1
@@ -86,12 +86,14 @@ kill $(cat shots/mock.pid) 2>/dev/null; sleep 2
 send_prompt GATEWAYWAIT; sleep 5; shot j3-gateway-waiting
 tap "إيقاف الرد" desc || adb shell input tap 100 2258; sleep 3; shot j3-gateway-wait-cancelled
 grep -q "أُوقف الرد" shots/j3-gateway-wait-cancelled.xml || fail "J3 gateway-wait cancel absent"
-python3 mock-gateway.py > shots/mock-journeys2.log 2>&1 & echo $! > shots/mock.pid
+nohup python3 mock-gateway.py > shots/mock-journeys2.log 2>&1 < /dev/null & echo $! > shots/mock.pid
 adb reverse tcp:8642 tcp:8642; sleep 2
 # J3 attachment-copy cancel (debug seeded 256MB sparse, labelled)
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez seedDebugAttachmentCancel true >/dev/null; sleep 8
 shot j3-attachment-seeded
-send_prompt ATTACHCANCEL; sleep 1; tap "إيقاف الرد" desc || adb shell input tap 100 2258; sleep 3; shot j3-attachment-cancelled
+adb shell input tap 540 2258; sleep 1; adb shell input text ATTACHCANCEL; sleep 1; adb shell input keyevent 111; sleep 1
+adb shell input tap 101 2258; adb shell input tap 100 2258; sleep 1; adb shell input tap 100 2258
+tap "إيقاف الرد" desc || true; sleep 3; shot j3-attachment-cancelled
 grep -q "أُلغي تجهيز المرفقات" shots/j3-attachment-cancelled.xml || fail "J3 attachment cancel absent"
 grep -q "journey-large" shots/j3-attachment-cancelled.xml || fail "J3 attachment preview not restored"
 adb shell am force-stop $PKG; launch; adb shell input keyevent 111; sleep 1
@@ -112,7 +114,7 @@ drawer_to "المهارات"; shot j5-skills
 grep -q "demo-skill" shots/j5-skills.xml || fail "J5 seeded skill absent"
 python3 - <<'PYEOF'
 import re
-x=open('shots/j5-skills.xml').read(); m=re.search(r'class="android.widget.Switch"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
+x=open('shots/j5-skills.xml').read(); m=re.search(r'checkable="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
 print('switch',m.groups() if m else None)
 if m: open('/tmp/switch.txt','w').write(f"{(int(m[1])+int(m[3]))//2} {(int(m[2])+int(m[4]))//2}")
 PYEOF
@@ -154,10 +156,10 @@ HTML
 echo journey-download-ok > /tmp/journey-web/download.txt
 echo journey-upload-ok > /tmp/journey-upload.txt
 adb push /tmp/journey-upload.txt /sdcard/Download/journey-upload.txt >/dev/null
-(cd /tmp/journey-web && python3 -m http.server 8899 >$OLDPWD/shots/journey-web.log 2>&1 & echo $! > $OLDPWD/shots/web.pid)
+ROOT=$PWD; (cd /tmp/journey-web && nohup python3 -m http.server 8899 >"$ROOT/shots/journey-web.log" 2>&1 < /dev/null & echo $! > "$ROOT/shots/web.pid")
 adb reverse tcp:8899 tcp:8899; sleep 2
 tap "العنوان" contains || true; sleep 1; adb shell input keycombination 113 29; sleep 1; adb shell input keyevent 67; sleep 1
-adb shell input text "localhost:8899"; sleep 1; tap "فتح" exact || true; sleep 6; shot j6-browser-captcha
+adb shell input text "127.0.0.1:8899"; sleep 1; tap "فتح" exact || true; sleep 6; shot j6-browser-captcha
 grep -Eq "CAPTCHA|Journey Browser" shots/j6-browser-captcha.xml || echo "J6 captcha web content not in UI tree (screenshot evidence)"
 tap "Download journey" contains || true; sleep 5; shot j6-browser-download
 adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
@@ -186,7 +188,8 @@ grep -q "مساحة غير كافية" shots/j8-storage-full.xml || fail "J8 sto
 adb shell rm -f /data/local/tmp/hermes-fill; adb shell df /data > shots/j8-storage-cleaned.txt; cat shots/j8-storage-cleaned.txt
 timeout 60 adb logcat -d > shots/logcat.txt || true
 # اقتل خوادم الخلفية (mock/web) حتى لا تبقى الخطوة معلقة على أنبوب الإخراج
-kill $(cat shots/mock.pid) 2>/dev/null; kill $(cat shots/web.pid) 2>/dev/null; sleep 1
+kill $(cat shots/mock.pid) 2>/dev/null; kill $(cat shots/web.pid) 2>/dev/null
+pkill -f mock-gateway.py 2>/dev/null; pkill -f "http.server 8899" 2>/dev/null; sleep 1
 ls -lh shots/
 if [ "$FAIL" -ne 0 ]; then echo "JOURNEYS FAILED: ${REASONS[*]}"; exit 1; fi
 echo "JOURNEYS PART4 DONE"

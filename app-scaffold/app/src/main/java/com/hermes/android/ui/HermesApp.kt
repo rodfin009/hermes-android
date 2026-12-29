@@ -724,6 +724,11 @@ private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) 
                         } else if (state.ubuntuState == RunState.RUNNING) {
                             Text("اكتمل التثبيت. Gateway: ${state.gatewayState.label}")
                         } else {
+                            if (state.installLog.isNotBlank()) {
+                                Text(state.installLog,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
                             Text("لم يبدأ التثبيت بعد أو توقف.")
                             Button(onClick = { state.startInstall() }) { Text("بدء التثبيت") }
                         }
