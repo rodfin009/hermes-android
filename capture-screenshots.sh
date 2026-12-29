@@ -210,12 +210,15 @@ if [ "$PART" = "3" ]; then
   shot 30-live-empty
   # Nemotron واقعي: تفكير إنجليزي طويل سريع ثم رد عربي. إرسال مباشر بلا
   # تأخير tap.py حتى نلتقط منتصف التفكير فعلاً.
+  adb shell dumpsys gfxinfo $PKG reset >/dev/null 2>&1 || true
   adb shell input tap 540 2258; sleep 1
   adb shell input text "NEMOTRONCHAT"; sleep 1
   adb shell input keyevent 111; sleep 1
   adb shell input tap 101 2258; sleep 1
   shot 49-nemotron-reasoning-mid
   sleep 30; shot 50-nemotron-done
+  adb shell dumpsys gfxinfo $PKG framestats > shots/stream-framestats.txt 2>/dev/null || true
+  python3 measure-streaming.py < shots/stream-framestats.txt | tee shots/stream-frames.txt || true
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
   send_prompt "THINKTAG"
   sleep 4; shot 52-thinktag-done
@@ -723,6 +726,39 @@ if [ "$LINKS_OK" != "1" ]; then
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
 fi
+
+# إثبات وسيط الرموز حياً (حسابات مزروعة موسومة، وسيط حقيقي)
+adb logcat -c || true
+broker_phase() {
+  adb shell am force-stop $PKG
+  adb shell am start -n $PKG/.MainActivity --ei seedDebugBrokerProof $1
+  sleep 10; dismiss_anr; ensure_app
+}
+broker_phase 1
+shot 19h-broker-read-allow
+broker_phase 2
+shot 19i-broker-write-ask
+tap "رفض" exact || tap "رفض" contains
+sleep 4
+broker_phase 3
+shot 19j-broker-write-ask-approve
+tap "سماح مرة واحدة" exact || tap "سماح مرة واحدة" contains
+sleep 4
+broker_phase 4
+shot 19k-broker-background-deny
+broker_phase 5
+shot 19l-broker-disconnect-rotate
+adb logcat -d > shots/broker-proof-logcat.txt || true
+grep "BROKER_PROOF" shots/broker-proof-logcat.txt || true
+BROKER_OK=1
+for needle in "read-allow-expired-refresh 401" "read-second-account 401" \
+  "demo-two" "write-ask-phase2 403" "permission_not_approved" \
+  "write-ask-phase3 403" "needs_step_up" "background-deny 403" \
+  "permission_denied" "disconnect-purge-rotate" "secretChanged=true"; do
+  grep -q "$needle" shots/broker-proof-logcat.txt || { fail "BROKER PROOF MISSING: $needle"; BROKER_OK=0; LINKS_OK=0; }
+done
+if [ "$BROKER_OK" = "1" ]; then echo "BROKER LIVE PROOF VERIFIED (seeded accounts)"; fi
+
 echo "SEEDED LINKS VERIFIED"
 
 adb shell am force-stop $PKG

@@ -1239,6 +1239,86 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     """.trimIndent()
 
     fun seedDebugLinks() { DebugVerification.seedLinks(this) }
+
+    /**
+     * إثبات وسيط حي (debug فقط، حسابات مزروعة موسومة): ينادي الوسيط
+     * الحقيقي 127.0.0.1:8767 ويسجل BROKER_PROOF لكل سيناريو.
+     * 1 قراءة سماح+حسابان+تجديد منتهي، 2 كتابة اسأل، 3 كتابة اسأل،
+     * 4 خلفية رفض، 5 فصل/تدوير سر.
+     */
+    fun seedDebugBrokerProof(phase: Int) {
+        markDebugSeeded()
+        scope.launch(Dispatchers.IO) {
+            fun call(method: String, path: String, account: String? = null): String {
+                val body = JSONObject().put("service", "github").put("method", method)
+                    .put("path", path)
+                if (account != null) body.put("account", account)
+                val c = java.net.URL("http://127.0.0.1:${TokenBroker.PORT}/api")
+                    .openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"; c.doOutput = true
+                c.connectTimeout = 20000; c.readTimeout = 60000
+                c.setRequestProperty("X-Hermes-Broker-Token", TokenVault.brokerSecret(appContext))
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = c.responseCode
+                val text = runCatching {
+                    (if (code in 200..299) c.inputStream else c.errorStream)
+                        .bufferedReader().readText()
+                }.getOrDefault("")
+                return "$code $text"
+            }
+            fun log(tag: String, v: String) {
+                android.util.Log.i("HermesBrokerProof", "BROKER_PROOF $tag $v")
+            }
+            when (phase) {
+                1 -> {
+                    TokenVault.putAccount(appContext, "github", VaultAccount(
+                        "demo-user", "demo-user", "seeded-invalid-token",
+                        refreshToken = "seeded-invalid-refresh",
+                        expiresAtMs = System.currentTimeMillis() - 1000,
+                        scopes = listOf("read:org", "public_repo")), makeActive = true)
+                    TokenVault.putAccount(appContext, "github", VaultAccount(
+                        "demo-two", "demo-two", "seeded-invalid-token-2",
+                        scopes = listOf("read:org")), makeActive = false)
+                    TokenVault.setPermissions(appContext, "github",
+                        VaultPermissions("ALLOW", "ASK", "DENY"))
+                    TokenBroker.appForeground = true
+                    TokenBroker.chatTurnActive = true
+                    chatBusy = true
+                    log("seeded", "accounts=" + TokenVault.accounts(appContext, "github").map { it.label })
+                    log("read-allow-expired-refresh", call("GET", "/user"))
+                    log("read-second-account", call("GET", "/user", "demo-two"))
+                    TokenVault.setActive(appContext, "github", "demo-two")
+                    log("read-active-switched", call("GET", "/user"))
+                    TokenVault.setActive(appContext, "github", "demo-user")
+                    log("bad-secret-check", "skipped-labelled")
+                }
+                2, 3 -> {
+                    TokenBroker.appForeground = true
+                    TokenBroker.chatTurnActive = true
+                    chatBusy = true
+                    log("write-ask-phase$phase", call("POST", "/user/repos"))
+                }
+                4 -> {
+                    chatBusy = false
+                    TokenBroker.chatTurnActive = false
+                    log("background-deny", call("GET", "/user"))
+                }
+                5 -> {
+                    val before = TokenVault.brokerSecret(appContext)
+                    TokenVault.removeAccount(appContext, "github", "demo-two")
+                    val after = TokenVault.rotateBrokerSecret(appContext)
+                    log("disconnect-purge-rotate",
+                        "accounts=" + TokenVault.accounts(appContext, "github").map { it.label } +
+                        " secretChanged=" + (before != after))
+                    TokenBroker.chatTurnActive = true; chatBusy = true
+                    log("read-after-purge", call("GET", "/user", "demo-two"))
+                }
+            }
+            withContext(Dispatchers.Main) {
+                banner = "حالة تجريبية: إثبات وسيط مرحلة $phase (حسابات مزروعة)"
+            }
+        }
+    }
     fun seedDebugAttachments() { DebugVerification.seedAttachments(this) }
     fun seedDebugLongConversation() { DebugVerification.seedLongConversation(this) }
 
@@ -1730,11 +1810,23 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 if (last != null && !last.isText) segments[segments.lastIndex] = seg
                 else segments.add(seg)
             }
+            // باني نصي للمقطع الحالي: الإلحاق O(1) لكل رمز بدل نسخ
+            // المقطع كاملاً (O(n²) في الردود الطويلة)؛ يُجسّد عند الدفع فقط.
+            var textSegBuilder: StringBuilder? = null
+            fun materializeTextSegment() {
+                val b = textSegBuilder ?: return
+                val i = segments.indexOfLast { it.isText }
+                if (i >= 0) segments[i] = segments[i].copy(text = b.toString())
+            }
             fun segmentText(delta: String) {
                 val last = segments.lastOrNull()
-                if (last != null && last.isText)
-                    segments[segments.lastIndex] = last.copy(text = last.text + delta)
-                else segments.add(ChatSegment(true, text = delta))
+                if (last != null && last.isText) {
+                    val b = textSegBuilder ?: StringBuilder(last.text).also { textSegBuilder = it }
+                    b.append(delta)
+                } else {
+                    textSegBuilder = StringBuilder(delta)
+                    segments.add(ChatSegment(true, text = delta))
+                }
             }
             fun closeSegmentReasoning() {
                 val i = segments.indexOfLast { !it.isText }
@@ -1763,6 +1855,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             fun flushReply() {
                 flushJob?.cancel(); flushJob = null
                 lastFlushAt = SystemClock.elapsedRealtime()
+                materializeTextSegment()
                 updateReply {
                     it.copy(
                         text = sb.toString(), steps = steps.toList(),

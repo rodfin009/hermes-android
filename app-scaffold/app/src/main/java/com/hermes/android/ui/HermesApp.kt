@@ -185,6 +185,10 @@ fun HermesApp() {
         }
         intent?.data?.takeIf { it.scheme == "hermes" && it.host == "oauth" }
             ?.let { state.handleOAuthRedirect(it) }
+        if (seedsAllowed) {
+            val brokerPhase = intent?.getIntExtra("seedDebugBrokerProof", 0) ?: 0
+            if (brokerPhase in 1..5) state.seedDebugBrokerProof(brokerPhase)
+        }
         if (seedsAllowed && (intent?.getBooleanExtra("seedDebugLongConversation", false) == true ||
             intent?.getBooleanExtra("hermes_seed_long_conversation", false) == true
         ) ) {
