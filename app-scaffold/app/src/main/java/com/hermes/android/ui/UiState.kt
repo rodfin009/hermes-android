@@ -1336,7 +1336,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun seedDebugAttachmentCancel() {
         markDebugSeeded()
         val f = File(appContext.cacheDir, "journey-large.bin")
-        java.io.RandomAccessFile(f, "rw").use { it.setLength(256L * 1024 * 1024) }
+        java.io.RandomAccessFile(f, "rw").use { it.setLength(512L * 1024 * 1024) }
         pendingAttachments.clear()
         pendingAttachments.add(PendingAttachment("seed-large", Uri.fromFile(f), "journey-large.bin", f.length(), "application/octet-stream", false))
         banner = "حالة تجريبية: مرفق كبير لإثبات الإلغاء"
