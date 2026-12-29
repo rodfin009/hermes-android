@@ -470,7 +470,14 @@ private fun balancedBannerText(
 @Composable
 fun Banner(message: String?, onDismiss: () -> Unit) {
     var lastMessage by remember { mutableStateOf(message) }
-    LaunchedEffect(message) { if (message != null) lastMessage = message }
+    LaunchedEffect(message) {
+        if (message != null) {
+            lastMessage = message
+            // تنبيه عابر لا يبقى فوق المحادثة حتى يغلقه المستخدم يدوياً.
+            kotlinx.coroutines.delay(5_000L)
+            onDismiss()
+        }
+    }
     AnimatedVisibility(
         visible = message != null,
         enter = fadeIn(tween(HermesMotion.ENTER_MS)) +
