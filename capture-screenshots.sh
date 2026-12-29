@@ -216,7 +216,7 @@ if [ "$PART" = "3" ]; then
   shot 33-live-scroll-up-during
   sleep 12; shot 34-live-long-done
   adb shell input tap 540 2258; sleep 2
-  adb shell input text "This%sis%a%slong%sprompt%sthat%sshould%swrap%sin%sthe%scomposer%swithout%shiding%sthe%ssend%sbutton%sor%spushing%sthe%sconversation%soff%sthe%sscreen%swhile%sthe%skeyboard%sis%sopen"
+  adb shell input text "This%sis%sa%slong%sprompt%sthat%sshould%swrap%sin%sthe%scomposer%swithout%shiding%sthe%ssend%sbutton%sor%spushing%sthe%sconversation%soff%sthe%sscreen%swhile%sthe%skeyboard%sis%sopen"
   sleep 2; shot 35-live-keyboard-longprompt
   adb shell input keyevent 111; sleep 1
   # clear composer by long-press select-all is unreliable; send it as a fast chat
