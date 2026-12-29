@@ -188,6 +188,59 @@ dismiss_anr
 adb shell pidof $PKG || { echo "APP DIED"; fail "APP DIED"; adb logcat -d | tail -200; }
 
 PART="${HERMES_SHOT_PART:-all}"
+
+if [ "$PART" = "3" ]; then
+  python3 mock-gateway.py > shots/mock-gateway.log 2>&1 &
+  echo $! > shots/mock-gateway.pid
+  adb reverse tcp:8642 tcp:8642
+  for _ in 1 2 3 4 5; do curl -sf http://127.0.0.1:8642/health && break; sleep 1; done
+  echo
+  send_prompt() {
+    local text="$1"
+    tap "رسالة إلى Hermes" contains || adb shell input tap 620 2160
+    sleep 1
+    adb shell input text "$text"
+    sleep 1
+    tap "إرسال الرسالة" desc || adb shell input tap 990 2160
+  }
+  shot 30-live-empty
+  send_prompt "FASTCHAT%splease%sexplain%sthe%sresult"
+  sleep 2; shot 31-live-fast-mid
+  sleep 8; shot 32-live-fast-done
+  send_prompt "LONGSCROLL%splease"
+  sleep 5
+  adb shell input swipe 540 700 540 1750 350; sleep 1
+  adb shell input swipe 540 700 540 1750 350; sleep 4
+  shot 33-live-scroll-up-during
+  sleep 12; shot 34-live-long-done
+  tap "رسالة إلى Hermes" contains || adb shell input tap 620 2160; sleep 1
+  adb shell input text "This%sis%a%slong%sprompt%sthat%sshould%swrap%sin%sthe%scomposer%swithout%shiding%sthe%ssend%sbutton%sor%spushing%sthe%sconversation%soff%sthe%sscreen%swhile%sthe%skeyboard%sis%sopen"
+  sleep 2; shot 35-live-keyboard-longprompt
+  adb shell input keyevent 111; sleep 1
+  # clear composer by long-press select-all is unreliable; send it as a fast chat
+  tap "إرسال الرسالة" desc || true
+  sleep 8; shot 36-live-after-longprompt
+  send_prompt "SLOWTOKEN"
+  sleep 5; shot 37-live-slow-first-token
+  sleep 8; shot 38-live-slow-done
+  send_prompt "EMPTYRESP"; sleep 4; shot 39-live-empty-error
+  send_prompt "ERRORMID"; sleep 5; shot 40-live-error-mid
+  send_prompt "LENGTHCUT"; sleep 5; shot 41-live-length-cut
+  send_prompt "TOOLFAIL"; sleep 6; shot 42-live-tool-fail
+  send_prompt "STOPSTREAM"; sleep 4; shot 43-live-stop-mid
+  tap "إيقاف الرد" desc || true; sleep 2; shot 44-live-stopped
+  send_prompt "FASTCHAT%safter%sstop"; sleep 8; shot 45-live-after-stop
+  send_prompt "STOPSTREAM"; sleep 3
+  tap "محادثة جديدة" desc || true; sleep 3; shot 46-live-newchat-during-stream
+  tap "القائمة الجانبية" desc || true; sleep 2; shot 47-live-drawer-sessions
+  back
+  tap "النموذج الحالي" desc || true; sleep 2; shot 48-live-model-sheet
+  back
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  echo "PART3 LIVE CHAT DONE"
+  exit 0
+fi
 if [ "$PART" != "2" ]; then
 shot 01-chat
 
