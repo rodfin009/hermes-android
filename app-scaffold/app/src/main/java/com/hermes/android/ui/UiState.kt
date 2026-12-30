@@ -1306,6 +1306,12 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     log("bad-secret-check", "skipped-labelled")
                 }
                 2, 3 -> {
+                    if (phase == 2) TokenVault.putAccount(appContext, "github", VaultAccount(
+                        "demo-user", "demo-user", "seeded-invalid-token",
+                        scopes = listOf("read:org", "repo"), writeGranted = true), makeActive = true)
+                    else TokenVault.putAccount(appContext, "github", VaultAccount(
+                        "demo-user", "demo-user", "seeded-invalid-token",
+                        scopes = listOf("read:org"), writeGranted = false), makeActive = true)
                     TokenBroker.appForeground = true
                     TokenBroker.chatTurnActive = true
                     chatBusy = true
