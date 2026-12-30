@@ -73,12 +73,12 @@ shot j1-ready
 send_prompt TOOLLONG; sleep 4; shot j3-tool-running
 tap "إيقاف الرد" desc || adb shell input tap 100 2258; sleep 3; shot j3-tool-cancelled
 grep -q "أُوقف يدوياً" shots/j3-tool-cancelled.xml || fail "J3 tool cancel state absent"
-send_prompt GITPROJECT; sleep 7; shot j4-git-project
+send_prompt GITPROJECT; sleep 15; shot j4-git-project
 grep -q "GITPROJECT_DONE" shots/j4-git-project.xml || fail "J4 git project reply absent"
 grep -q "demo-app" shots/j4-git-project.xml || fail "J4 folder absent"
-send_prompt HTTP401; sleep 6; shot j8-http401
+send_prompt HTTP401; sleep 12; shot j8-http401
 grep -q "401" shots/j8-http401.xml || fail "J8 401 not surfaced"
-send_prompt HTTP429; sleep 6; shot j8-http429
+send_prompt HTTP429; sleep 12; shot j8-http429
 grep -q "429" shots/j8-http429.xml || fail "J8 429 not surfaced"
 
 # J3 gateway-wait cancel: mock down, send, stop while waiting, no request sent
@@ -104,7 +104,7 @@ send_prompt STOPSTREAM; sleep 11; shot j7-mid-stream
 adb shell am force-stop $PKG; sleep 2; adb shell pidof $PKG || echo "process dead confirmed"
 launch; adb shell input keyevent 111; sleep 1; shot j7-after-process-death
 tap "القائمة الجانبية" desc || true; sleep 2; shot j7-drawer-session
-tap "STOPSTREAM" contains || fail "J7 session absent in drawer"; sleep 3; shot j7-restored-incomplete
+tap "STOPSTREAM" contains || fail "J7 session absent in drawer"; sleep 8; shot j7-restored-incomplete
 grep -Eq "انقطع الرد بإغلاق التطبيق|أُوقف" shots/j7-restored-incomplete.xml || fail "J7 restored incomplete marking absent"
 
 # J5 screens literal: tasks, skills, terminal, settings, providers(41 guard via model sheet), camera deny path

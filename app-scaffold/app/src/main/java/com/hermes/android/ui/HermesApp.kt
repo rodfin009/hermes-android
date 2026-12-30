@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -381,6 +382,13 @@ fun HermesApp(pendingOAuthIntent: android.content.Intent? = null, consumeOAuthIn
     val sessionTextBucket = (state.messages.lastOrNull()?.text?.length ?: 0) / 5000
     LaunchedEffect(sessionSize, sessionLastDone, sessionTextBucket, state.debugSeeded) {
         if (sessionSize > 0 && !state.debugSeeded) {
+            val snapshot = state.messages.toList()
+            withContext(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot) }
+        }
+    }
+    LaunchedEffect(state.chatBusy, state.debugSeeded) {
+        while (state.chatBusy && !state.debugSeeded) {
+            delay(5_000)
             val snapshot = state.messages.toList()
             withContext(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot) }
         }
