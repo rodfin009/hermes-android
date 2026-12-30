@@ -728,6 +728,19 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                 .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Surface(
+                onClick = { HermesBrowser.openTab("about:blank", profileName) },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.semantics {
+                    contentDescription = "تبويب جديد"; role = Role.Button
+                }
+            ) {
+                Text(
+                    "+ تبويب", modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
             HermesBrowser.tabs.forEach { t ->
                 Surface(
                     onClick = { HermesBrowser.activate(t.id) },
@@ -762,19 +775,6 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
                         )
                     }
                 }
-            }
-            Surface(
-                onClick = { HermesBrowser.openTab("about:blank", profileName) },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.semantics {
-                    contentDescription = "تبويب جديد"; role = Role.Button
-                }
-            ) {
-                Text(
-                    "+ تبويب", modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    style = MaterialTheme.typography.labelMedium
-                )
             }
         }
         Row(
