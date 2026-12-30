@@ -1303,6 +1303,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     TokenVault.setActive(appContext, "github", "demo-two")
                     log("read-active-switched", call("GET", "/user"))
                     TokenVault.setActive(appContext, "github", "demo-user")
+                    log("endpoint-not-allowed", call("GET", "/admin/keys"))
                     log("bad-secret-check", "skipped-labelled")
                 }
                 2, 3 -> {
