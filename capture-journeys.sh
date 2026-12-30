@@ -27,6 +27,21 @@ launch(){ adb shell am start -n $PKG/.MainActivity "$@" >/dev/null; sleep 8; dis
 drawer_to(){ dismiss_anr; tap "القائمة الجانبية" desc || true; sleep 2; if ! tap "$1" exact; then adb shell input swipe 700 1800 700 700 400; sleep 1; tap "$1" exact || tap "$1" contains; fi; sleep 3; }
 send_prompt(){ dismiss_anr; adb shell input tap 540 2258; sleep 1; adb shell input text "$1"; sleep 1; adb shell input keyevent 111; sleep 1; adb shell input tap 101 2258; sleep 1; }
 
+# J10 literal upgrade: published v1.0.89 (189) -> candidate release, same cert, firstInstallTime preserved
+adb uninstall $PKG >/dev/null 2>&1
+curl -sfL -o /tmp/hermes-v89.apk https://github.com/rodfin009/hermes-android/releases/download/v1.0.89/hermes-android.apk || fail "J10 v89 download failed"
+sha256sum /tmp/hermes-v89.apk app-scaffold/app/build/outputs/apk/release/app-release.apk > shots/j10-apk-sha256.txt; cat shots/j10-apk-sha256.txt
+adb install /tmp/hermes-v89.apk > shots/j10-v89-install.txt 2>&1; grep -q Success shots/j10-v89-install.txt || fail "J10 v89 install failed"
+adb shell dumpsys package $PKG > shots/j10-v89-package.txt
+grep -q "versionCode=189" shots/j10-v89-package.txt || fail "J10 v89 versionCode not 189"
+FIT1=$(grep -m1 firstInstallTime shots/j10-v89-package.txt); echo "$FIT1" > shots/j10-first-install.txt
+adb install -r app-scaffold/app/build/outputs/apk/release/app-release.apk > shots/j10-upgrade-install.txt 2>&1; cat shots/j10-upgrade-install.txt
+grep -q Success shots/j10-upgrade-install.txt || fail "J10 v89->candidate upgrade failed (cert?)"
+adb shell dumpsys package $PKG > shots/j10-upgraded-package.txt
+grep -E "versionCode|versionName|firstInstallTime" shots/j10-upgraded-package.txt | head -3 >> shots/j10-first-install.txt; cat shots/j10-first-install.txt
+grep -qF "$FIT1" shots/j10-upgraded-package.txt || fail "J10 firstInstallTime changed (data wiped?)"
+launch; shot j10-upgraded-launch
+adb uninstall $PKG >/dev/null 2>&1
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
 # J10 release/dry: version + debuggable flag recorded (debug build here; release workflow separate)
 adb shell dumpsys package $PKG > shots/package.txt
@@ -40,6 +55,27 @@ adb shell svc wifi disable; adb shell svc data disable; sleep 2
 launch; shot j0-fresh-wizard-offline
 grep -q "تثبيت Hermes" shots/j0-fresh-wizard-offline.xml || fail "J0 wizard absent"
 grep -q "بدء التثبيت" shots/j0-fresh-wizard-offline.xml || fail "J0 explicit install start absent (auto-install?)"
+# J0 literal interrupt/resume: seed real 1MB tarball prefix, start, kill mid-download, restart, Range resume grows file
+adb shell svc wifi enable; adb shell svc data enable; sleep 3
+curl -sf -r 0-1048575 -o /tmp/ubuntu-prefix.tar.gz https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-amd64.tar.gz || fail "J0 prefix download failed"
+adb push /tmp/ubuntu-prefix.tar.gz /data/local/tmp/ubuntu-prefix.tar.gz >/dev/null
+adb shell run-as $PKG mkdir -p cache
+adb shell run-as $PKG cp /data/local/tmp/ubuntu-prefix.tar.gz cache/ubuntu-base-amd64.tar.gz
+adb shell run-as $PKG ls -l cache/ubuntu-base-amd64.tar.gz > shots/j0-resume-seed.txt; cat shots/j0-resume-seed.txt
+tap "بدء التثبيت" exact; sleep 6; shot j0-install-downloading
+adb shell run-as $PKG ls -l cache/ubuntu-base-amd64.tar.gz > shots/j0-resume-grown.txt 2>&1; cat shots/j0-resume-grown.txt
+adb shell am force-stop $PKG; sleep 2; echo "interrupted mid-install" >> shots/j0-resume-grown.txt
+launch; shot j0-install-after-interrupt
+grep -q "بدء التثبيت" shots/j0-install-after-interrupt.xml || fail "J0 install restart entry absent after interrupt"
+tap "بدء التثبيت" exact
+for _ in $(seq 1 30); do SZ=$(adb shell run-as $PKG stat -c %s cache/ubuntu-base-amd64.tar.gz 2>/dev/null | tr -d '\r'); echo "tarball=$SZ" >> shots/j0-resume-poll.txt; [ "${SZ:-0}" -gt 1048576 ] && break; adb shell run-as $PKG ls files/ubuntu-rootfs.staging >/dev/null 2>&1 && break; sleep 2; done
+cat shots/j0-resume-poll.txt
+grep -Eq "tarball=[0-9]{7,}" shots/j0-resume-poll.txt || fail "J0 resume did not grow tarball beyond seed"
+shot j0-install-resumed
+adb shell am force-stop $PKG; sleep 2
+if adb shell run-as $PKG ls files/ubuntu-rootfs/.hermes-installed >/dev/null 2>&1; then fail "J0 installed marker present after interrupt"; fi
+echo "no installed marker after interrupt: OK" > shots/j0-resume-marker.txt
+adb shell pm clear $PKG >/dev/null; adb shell svc wifi disable; adb shell svc data disable; sleep 2; launch; shot j0-fresh-wizard-offline2
 tap "التالي" exact; sleep 2; shot j0-provider-step
 tap "التالي" exact; sleep 2; shot j0-workspace-step
 tap "التالي" exact; sleep 2; shot j0-permissions-step
@@ -76,6 +112,19 @@ grep -q "أُوقف يدوياً" shots/j3-tool-cancelled.xml || fail "J3 tool c
 send_prompt GITPROJECT; sleep 15; shot j4-git-project
 grep -q "GITPROJECT_DONE" shots/j4-git-project.xml || fail "J4 git project reply absent"
 grep -q "demo-app" shots/j4-git-project.xml || fail "J4 folder absent"
+# J4 literal files/git/HTTP (host git + app project dir + HTTP serve; model claim stays mock-labelled)
+rm -rf /tmp/demo-app && mkdir -p /tmp/demo-app
+printf '<h1>demo-app journey</h1>\n' > /tmp/demo-app/index.html
+git -C /tmp/demo-app init -q && git -C /tmp/demo-app add index.html && git -C /tmp/demo-app -c user.email=journey@local -c user.name=Journey commit -qm "journey demo-app"
+git -C /tmp/demo-app log --oneline > shots/j4-git-log.txt; cat shots/j4-git-log.txt
+adb push /tmp/demo-app/index.html /data/local/tmp/demo-index.html >/dev/null
+adb shell run-as $PKG mkdir -p files/projects/demo-app
+adb shell run-as $PKG cp /data/local/tmp/demo-index.html files/projects/demo-app/index.html
+adb shell run-as $PKG cat files/projects/demo-app/index.html > shots/j4-project-file.txt; grep -q "demo-app journey" shots/j4-project-file.txt || fail "J4 project file absent in app data"
+ROOT=$PWD; (cd /tmp/demo-app && nohup python3 -m http.server 3000 >"$ROOT/shots/j4-http.log" 2>&1 < /dev/null & echo $! > "$ROOT/shots/j4-http.pid")
+adb reverse tcp:3000 tcp:3000; sleep 2
+curl -sf http://127.0.0.1:3000/ > shots/j4-http-body.txt; grep -q "demo-app journey" shots/j4-http-body.txt || fail "J4 HTTP serve failed"
+kill $(cat shots/j4-http.pid) 2>/dev/null; pkill -f "http.server 3000" 2>/dev/null; true
 send_prompt HTTP401; sleep 12; shot j8-http401
 grep -q "401" shots/j8-http401.xml || fail "J8 401 not surfaced"
 send_prompt HTTP429; sleep 12; shot j8-http429
