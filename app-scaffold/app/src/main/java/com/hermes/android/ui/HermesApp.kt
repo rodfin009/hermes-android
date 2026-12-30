@@ -462,7 +462,8 @@ fun HermesApp(pendingOAuthIntent: android.content.Intent? = null, consumeOAuthIn
                                             text = {
                                                 Text(
                                                     "يطلب الوكيل ${if (req.kind == "write") "كتابة" else "قراءة"} " +
-                                                        "بحساب ${req.accountLabel}: ${req.method} ${req.path}"
+                                                        "بحساب ${req.accountLabel}: ${req.method} ${req.path}" +
+                                                        if (req.bodyPreview.isNotBlank()) "\nالمحتوى: ${req.bodyPreview}" else ""
                                                 )
                                             },
                                             confirmButton = {

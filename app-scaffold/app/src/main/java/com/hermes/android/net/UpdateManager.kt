@@ -136,7 +136,7 @@ class UpdateManager(private val context: Context) {
             return "Ubuntu غير مثبّت بعد — ثبّته أولاً ثم حدّث السكربتات."
         }
         binDir.mkdirs()
-        val names = context.assets.list("scripts")?.sorted().orEmpty()
+        val names = context.assets.list("scripts")?.filter { it.endsWith(".sh") || it.endsWith(".py") }?.sorted().orEmpty()
         if (names.isEmpty()) return "تعذّر تحديث السكربتات."
         val results = mutableListOf<String>()
         for (name in names) {

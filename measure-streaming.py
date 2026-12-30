@@ -23,12 +23,12 @@ for line in sys.stdin:
             dur = (int(d["FrameCompleted"]) - int(d["IntendedVsync"])) / 1e6
         except Exception:
             continue
-        if 0 < dur < 1000:
+        if dur > 0:
             rows.append(dur)
 
 if not rows:
     print("STREAM_FRAMES n=0 (no framestats; measurement invalid)")
-    sys.exit(0)
+    sys.exit(1)
 rows.sort()
 def pct(p):
     return rows[min(len(rows) - 1, int(len(rows) * p))]

@@ -77,7 +77,7 @@ class RootfsInstaller(private val context: Context) {
                 }
                 onProgress(Progress.Extracting)
                 val backup = File(context.filesDir, "ubuntu-rootfs.backup")
-                if (!rootfsDir.exists() && backup.exists()) backup.renameTo(rootfsDir)
+                if (!rootfsDir.exists() && backup.exists()) check(backup.renameTo(rootfsDir)) { "تعذّر استعادة ملفات النظام السابقة." }
                 val staging = File(context.filesDir, "ubuntu-rootfs.staging")
                 staging.deleteRecursively(); staging.mkdirs()
                 var count = 0
@@ -93,7 +93,7 @@ class RootfsInstaller(private val context: Context) {
                     try {
                         check(staging.renameTo(rootfsDir)) { "تعذّر تثبيت ملفات النظام المستخرجة." }
                     } catch (e: Exception) {
-                        if (!rootfsDir.exists() && backup.exists()) backup.renameTo(rootfsDir)
+                        if (!rootfsDir.exists() && backup.exists()) check(backup.renameTo(rootfsDir)) { "تعذّر استعادة ملفات النظام السابقة." }
                         throw e
                     }
                     backup.deleteRecursively()
@@ -186,7 +186,7 @@ class RootfsInstaller(private val context: Context) {
     fun refreshScriptsIfChanged() {
         if (!isInstalled) return
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
-        val names = context.assets.list("scripts") ?: return
+        val names = context.assets.list("scripts")?.filter { it.endsWith(".sh") || it.endsWith(".py") } ?: return
         for (name in names) {
             try {
                 val bundled = context.assets.open("scripts/$name").use { it.readBytes() }
@@ -204,7 +204,7 @@ class RootfsInstaller(private val context: Context) {
 
     private fun copyScripts() {
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
-        val names = context.assets.list("scripts") ?: emptyArray()
+        val names = context.assets.list("scripts")?.filter { it.endsWith(".sh") || it.endsWith(".py") }?.toTypedArray() ?: emptyArray()
         for (name in names) {
             val out = File(binDir, name)
             val tmp = File(binDir, "$name.tmp")

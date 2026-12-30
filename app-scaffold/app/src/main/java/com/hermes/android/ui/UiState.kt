@@ -1389,9 +1389,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             runCatching {
                 val dir = File(installer.rootfsDir, "root/.hermes")
                 if (dir.exists()) {
-                    val f = File(dir, "broker-token")
-                    f.writeText(TokenVault.brokerSecret(appContext))
-                    runCatching { android.system.Os.chmod(f.absolutePath, 0x180) }
+                    val f = File(dir, "broker-token"); val tmp = File(dir, "broker-token.tmp")
+                    tmp.delete(); tmp.writeText(TokenVault.brokerSecret(appContext))
+                    runCatching { android.system.Os.chmod(tmp.absolutePath, 0x180) }
+                    if (!tmp.renameTo(f)) tmp.delete()
                 }
             }
             migrateLinkTokensFromEnv()
@@ -1848,12 +1849,18 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val generation = ++chatGeneration
         val replyId = nextMessageId()
         messages.add(ChatMessage(replyId, false, "", emptyList(), 0L, done = false))
-        // سياسة احتفاظ آمنة: التاريخ المحلي كامل ولا يُحذف، لكن سياق
+        // سياسة احتفاظ آمنة: سياق
         // الطلب محدود بآخر 30 رسالة صالحة، والصور لآخر رسالة مستخدم فقط؛
         // يمنع تضخم الطلب في الجلسات الطويلة دون فقدان المحادثة الظاهرة.
         val eligible = messages.dropLast(1)
             .filter { it.text.isNotBlank() && !it.isError && it.incompleteReason.isBlank() }
             .takeLast(30)
+            .let { list ->
+                var total = list.sumOf { it.text.length }
+                var start = 0
+                while (total > 60_000 && start < list.lastIndex) { total -= list[start].text.length; start++ }
+                list.drop(start)
+            }
         val latestUserId = eligible.lastOrNull { it.fromUser }?.id
         val history = sessionDirectives() + eligible.map {
                 HermesApiClient.ChatTurn(
@@ -3500,9 +3507,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             runCatching {
                 val dir = File(installer.rootfsDir, "root/.hermes")
                 if (dir.exists()) {
-                    val f = File(dir, "broker-token")
-                    f.writeText(TokenVault.rotateBrokerSecret(appContext))
-                    runCatching { android.system.Os.chmod(f.absolutePath, 0x180) }
+                    val f = File(dir, "broker-token"); val tmp = File(dir, "broker-token.tmp")
+                    tmp.delete(); tmp.writeText(TokenVault.rotateBrokerSecret(appContext))
+                    runCatching { android.system.Os.chmod(tmp.absolutePath, 0x180) }
+                    if (!tmp.renameTo(f)) tmp.delete()
                 }
             }
             withContext(Dispatchers.Main) {
@@ -3684,7 +3692,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun updateScripts() {
         if (updateBusy) return
         updateBusy = true
-        updateStatus = "جارٍ تحديث السكربتات من GitHub…"
+        updateStatus = "جارٍ استعادة السكربتات المضمّنة…"
         scope.launch(Dispatchers.IO) {
             val report = try { updater.updateScripts() }
             catch (e: Exception) { "تعذّر تحديث السكربتات. أعد المحاولة." }

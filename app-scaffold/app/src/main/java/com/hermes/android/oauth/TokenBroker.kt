@@ -26,7 +26,7 @@ object TokenBroker {
 
     data class ApprovalRequest(
         val serviceId: String, val serviceName: String, val accountLabel: String,
-        val kind: String, val method: String, val path: String
+        val kind: String, val method: String, val path: String, val bodyPreview: String = ""
     )
 
     /** تعيّنه الواجهة: يعرض حوار موافقة ويرجع true عند السماح. */
@@ -128,7 +128,12 @@ object TokenBroker {
             reply(409, JSONObject().put("error", "not_connected")
                 .put("hint", "الخدمة غير مربوطة. اربطها من «الروابط».")); return
         }
-        val kind = if (method == "GET" || method == "HEAD") "read" else "write"
+        // تصنيف مغلق: GET لا يُعد قراءة إلا لمسارات قراءة معروفة؛
+        // مسارات كتابة GET (مثل Slack) أو المجهولة تُعامل كتابة.
+        val readPrefixes = listOf("/user","/repos/","/orgs/","/search/","/projects","/groups","/channels.list","/conversations.list","/conversations.history","/users.list","/users.info","/auth.test","/gmail/v1/users/me/messages","/gmail/v1/users/me/labels","/calendars","/files","/documents/","/spreadsheets/","/people/","/lists","/me/")
+        val pathOnly = path.substringBefore('?')
+        val mutating = Regex("(post|send|create|update|delete|trash|modify|insert|patch|write|upload|move|copy|star|archive|mark|set|add|remove|invite|kick|join|leave|open|close|react|pin|unpin)", RegexOption.IGNORE_CASE).containsMatchIn(pathOnly)
+        val kind = if ((method == "GET" || method == "HEAD") && !mutating && readPrefixes.any { pathOnly.startsWith(it) }) "read" else "write"
         val perms = TokenVault.permissions(ctx, serviceId)
         val background = !appForeground || !chatTurnActive
         val decision = when {
@@ -157,7 +162,7 @@ object TokenBroker {
         if (needsAsk) {
             val handler = approvalHandler
             val approved = handler?.invoke(
-                ApprovalRequest(serviceId, serviceId, account.label, kind, method, path)
+                ApprovalRequest(serviceId, serviceId, account.label, kind, method, path, req.optJSONObject("body")?.toString()?.take(500) ?: "")
             ) ?: false
             if (!approved) {
                 reply(403, JSONObject().put("error", "permission_not_approved").put("kind", kind)

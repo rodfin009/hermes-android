@@ -118,7 +118,7 @@ ensure_app() {
   if adb shell pidof $PKG >/dev/null 2>&1 && adb shell dumpsys activity activities 2>/dev/null | grep -q "topResumedActivity.*$PKG"; then
     return 0
   fi
-  echo "APP NOT RUNNING, relaunching"
+  echo "APP NOT RUNNING, relaunching"; fail "app process died/exited between steps"
   dismiss_anr
   adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
 }
@@ -219,7 +219,7 @@ if [ "$PART" = "3" ]; then
   sleep 30; shot 50-nemotron-done
   adb shell dumpsys gfxinfo $PKG framestats > shots/stream-framestats.txt 2>/dev/null || true
   test -f measure-streaming.py || fail "measure-streaming.py absent"
-  python3 measure-streaming.py < shots/stream-framestats.txt | tee shots/stream-frames.txt || fail "streaming measurement failed"
+  set -o pipefail; python3 measure-streaming.py < shots/stream-framestats.txt | tee shots/stream-frames.txt || fail "streaming measurement failed"; set +o pipefail
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
   send_prompt "THINKTAG"
   sleep 4; shot 52-thinktag-done

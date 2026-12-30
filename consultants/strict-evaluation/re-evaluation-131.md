@@ -12,3 +12,6 @@ Verdict: NO-GO publish. Published v1.0.89. Wabi batch1: 9 agents/3 groups + tent
 P0: Hermes installer script pinning/signature or Riyad waiver; signing CI Required reviewers owner + pinned cert assertion value; real-device REDMI/HyperOS (OAuth consent, Nemotron real Gateway, CAPTCHA solving, reboot/background, frame/keyboard).
 P1/evidence: J0/J1/J4 seeded/mock-labelled not literal real install/provider/project; J6 real login/model browser actions; J7 reboot/orphans; J9 device performance; candidate archive lacks full shots/logs/APK hash/cert manifest for final head until new emulator run artifacts archived.
 41+Custom preserved; logos untouched.
+## Additional fixes after 3-evaluator pass
+- Release workflow main-ref guard + signing environment; broker GET read allowlist fail-closed (unknown/mutating GET = write), approval dialog shows body preview; rootfs backup restore checked; vault .bak recovery; scripts asset filter .sh/.py; history 60k char budget; measure-streaming fail-closed + pipefail; capture app-death fail.
+- Still NO-GO: installer pinning, broker full endpoint allowlist/body-informed consent limits, signing reviewers/cert value, literal J0/J4/J10 upgrade, device.

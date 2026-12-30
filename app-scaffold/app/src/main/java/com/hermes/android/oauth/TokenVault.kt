@@ -59,14 +59,19 @@ object TokenVault {
     private fun load(ctx: Context): JSONObject {
         cache?.let { return it }
         val f = File(ctx.noBackupFilesDir, FILE)
-        val root = if (!f.exists()) JSONObject()
-        else runCatching {
-            val raw = f.readBytes()
+        fun decrypt(file: File): JSONObject {
+            val raw = file.readBytes()
             val iv = raw.copyOfRange(0, 12)
             val ct = raw.copyOfRange(12, raw.size)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            JSONObject(String(cipher.doFinal(ct), Charsets.UTF_8))
+            return JSONObject(String(cipher.doFinal(ct), Charsets.UTF_8))
+        }
+        val root = if (!f.exists()) JSONObject()
+        else runCatching { decrypt(f) }.recoverCatching {
+            val bak = File(ctx.noBackupFilesDir, "$FILE.bak")
+            if (!bak.exists()) throw it
+            decrypt(bak).also { recovered -> bak.copyTo(f, overwrite = true) }
         }.getOrElse { loadFailed = true; JSONObject() }
         cache = root
         return root
