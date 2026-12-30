@@ -1,13 +1,14 @@
-# J0–J10 status (2026-12-30, internal 1.0.134 run 52632169172 parts1/2/3/4 ALL SUCCESS head 98c446a)
-- J0 fresh/wizard/offline/deny: PASS emulator; filled-disk literal PASS (مساحة غير كافية + cleanup)
-- J1 live chat PASS; J2 interleave chronological PASS
-- J3 cancel thinking/speaking/queued/tool/gateway-wait PASS; attachment-copy cancel PASS seeded-labelled (preview restored, send back)
-- J4 project/git/preview/workspace PASS emulator mock-labelled; real model commit/device unverified
-- J5 tasks cron TZ label PASS, skills disable/reenable file evidence PASS, settings/terminal/providers 41+Custom/plus/camera-deny PASS
-- J6 browser persistence/takeover/preview/example/20tabs/download/upload-chosen PASS; CAPTCHA page visible, model solving NOT proven; real login sites/device unverified
-- J7 force-stop restore incomplete PASS; reboot PARTIAL
-- J8 401/429/offline/storage-full PASS
-- J9 boot ABAB + streaming framestats emulator only; device absent
-- J10 release-signed install-over PASS non-debuggable data preserved; signing CI reviewers owner action
-- Copy consistency PASS screenshots+CI guard (glossary applied)
-- Gate NOT met: strict re-evaluation/Wabi batch, signing reviewers, real-device. Published v1.0.89.
+# J0–J10 status (2026-12-30, internal 1.0.131 candidate; literal labels)
+- J0 wizard/offline/deny/filled-disk: PASS emulator; real install download cut/resume/health/first-key NOT literal (seeded after wizard) = PARTIAL gate.
+- J1 live chat: mock/Nemotron-shaped PASS emulator; real provider/Gateway device NOT proven = PARTIAL.
+- J2 interleave chronological PASS emulator incl error paths in code/capture.
+- J3 cancel thinking/speaking/queued/tool/gateway-wait/attachment PASS emulator.
+- J4 project/git/preview: mock-labelled PASS; real files/git/HTTP/switch NOT literal = PARTIAL.
+- J5 tasks cron TZ, skills disable/reenable file evidence, settings/terminal/providers 41+Custom/plus/camera-deny banner PASS emulator.
+- J6 browser example/20 persisted tabs/download/upload/CAPTCHA page PASS emulator; model solving/real login/device NOT proven = PARTIAL.
+- J7 force-stop restore incomplete PASS emulator after 5s archive; reboot/orphans PARTIAL.
+- J8 401/429/offline/storage-full PASS emulator.
+- J9 boot/streaming emulator only, fail-closed measurement; device NOT proven.
+- J10 release install-over same candidate non-debuggable data preserved PASS emulator; published v1.0.89→candidate arm64 upgrade/cert/update.json NOT literal = PARTIAL.
+- Copy glossary + CI guard PASS; raw provider/model e.message removed.
+- Gate NOT met NO-GO: installer pinning, signing reviewers/cert, literal gaps above, real-device. Published v1.0.89.
