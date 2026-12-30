@@ -209,8 +209,10 @@ object HermesBrowser {
     /** إذن مثبّت على الأصل الكامل (scheme://host:port) لا المضيف وحده. */
     fun originOf(url: String): String = runCatching {
         val u = URI(url)
-        val port = if (u.port > 0) u.port else if (u.scheme == "https") 443 else 80
-        "${u.scheme}://${u.host}:$port"
+        val scheme = (u.scheme ?: "").lowercase()
+        val host = (u.host ?: "").lowercase().trimEnd('.')
+        val port = if (u.port > 0) u.port else if (scheme == "https") 443 else 80
+        "$scheme://$host:$port"
     }.getOrDefault(url)
 
     fun permissionForUrl(url: String): String =
@@ -222,10 +224,27 @@ object HermesBrowser {
     }
     fun isLoopbackHost(host: String): Boolean =
         host.equals("localhost", true) || host == "::1" || host.matches(Regex("""127\.\d{1,3}\.\d{1,3}\.\d{1,3}"""))
+    /** قدرة معاينة يمنحها التطبيق/المستخدم لأصل محدد فقط؛ اسم profile
+     *  الذي يرسله النموذج لا يمنح أي إذن بذاته. */
+    fun grantPreviewOrigin(url: String) {
+        val u = runCatching { URI(url) }.getOrNull() ?: return
+        val port = if (u.port > 0) u.port else if (u.scheme == "https") 443 else 80
+        if (!isLoopbackHost(u.host ?: "") || port == 8642) return
+        val origins = prefs().getStringSet("preview_origins", emptySet())?.toMutableSet() ?: mutableSetOf()
+        origins.add(originOf(url))
+        prefs().edit().putStringSet("preview_origins", origins).apply()
+    }
     fun isPreviewLoopback(tab: BrowserTab): Boolean {
         val u = runCatching { URI(tab.url) }.getOrNull() ?: return false
         val port = if (u.port > 0) u.port else if (u.scheme == "https") 443 else 80
-        return tab.profile == "preview" && isLoopbackHost(u.host ?: "") && port != 8642
+        return tab.profile == "preview" && isLoopbackHost(u.host ?: "") && port != 8642 &&
+            originOf(tab.url) in (prefs().getStringSet("preview_origins", emptySet()) ?: emptySet())
+    }
+    private fun isApprovedPreviewUrl(url: String): Boolean {
+        val u = runCatching { URI(url) }.getOrNull() ?: return false
+        val port = if (u.port > 0) u.port else if (u.scheme == "https") 443 else 80
+        return isLoopbackHost(u.host ?: "") && port != 8642 &&
+            originOf(url) in (prefs().getStringSet("preview_origins", emptySet()) ?: emptySet())
     }
 
     fun webViewFor(context: Context, tab: BrowserTab): WebView {
@@ -393,8 +412,7 @@ object HermesBrowser {
                     }
                     val profile = rawProfile.replace(Regex("[^A-Za-z0-9_-]"), "-")
                     val host = hostOf(url)
-                    val previewLoopback = profile == "preview" && isLoopbackHost(host) &&
-                        runCatching { URI(url).port }.getOrDefault(-1) != 8642
+                    val previewLoopback = profile == "preview" && isApprovedPreviewUrl(url)
                     val perm = if (previewLoopback) "allow" else permissionForUrl(url)
                     if (isPrivateHost(host) && perm != "allow") {
                         pendingPermissionHost = originOf(url)
@@ -514,7 +532,7 @@ object HermesBrowser {
                 else -> return out.put("error", "unknown_action").put("action", action)
             }
         } catch (e: Exception) {
-            out.put("error", e.message ?: "browser_error")
+            out.put("error", "browser_error")
         }
         out.put("active_tab_id", activeId)
         out.put("user_control", userControl)
@@ -559,18 +577,19 @@ object HermesBrowser {
         }
     }
 
+    private fun writeSecret0600(target: File, value: String) {
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        tmp.writeText(value)
+        runCatching { android.system.Os.chmod(tmp.absolutePath, 0x180) }
+        if (!tmp.renameTo(target)) { tmp.delete(); error("تعذّر حفظ الرمز") }
+    }
     private fun token(): String {
         val f = File(appContext!!.filesDir, "browser-token")
-        if (!f.exists()) f.writeText(UUID.randomUUID().toString())
-        runCatching { android.system.Os.chmod(f.absolutePath, 0x180) }
+        if (!f.exists()) writeSecret0600(f, UUID.randomUUID().toString())
         val token = f.readText().trim()
-        // نسخة داخل Ubuntu ليقرأها خادم MCP؛ الملف لا يخرج من الجهاز.
         runCatching {
             val dir = File(appContext!!.filesDir, "ubuntu-rootfs/root/.hermes")
-            if (dir.exists()) {
-                val guest = File(dir, "browser-token"); guest.writeText(token)
-                runCatching { android.system.Os.chmod(guest.absolutePath, 0x180) }
-            }
+            if (dir.exists()) writeSecret0600(File(dir, "browser-token"), token)
         }
         return token
     }
@@ -647,10 +666,12 @@ fun BrowserScreen(state: HermesUiState, onBack: () -> Unit, preview: Boolean = f
         if (preview) {
             // المعاينة تبويب localhost في نفس المتصفح، لا صفحة فارغة.
             val url = card?.url ?: "http://localhost:3000"
+            HermesBrowser.grantPreviewOrigin(url)
             val existing = HermesBrowser.tabs.firstOrNull { it.url == url }
             if (existing != null) HermesBrowser.activate(existing.id)
             else HermesBrowser.openTab(url, "preview")
         } else if (card != null && HermesBrowser.tabs.none { it.url == card.url }) {
+            HermesBrowser.grantPreviewOrigin(card.url)
             HermesBrowser.openTab(card.url, "preview", activate = false)
         }
     }

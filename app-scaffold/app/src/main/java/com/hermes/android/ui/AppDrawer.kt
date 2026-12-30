@@ -131,9 +131,9 @@ object ChatSessions {
         }
     }
 
-    fun archive(c: Context, messages: List<ChatMessage>) {
+    fun archive(c: Context, messages: List<ChatMessage>, sessionId: String? = null) {
         val firstUser = messages.firstOrNull { it.fromUser && it.text.isNotBlank() } ?: return
-        val id = currentId(c)
+        val id = sessionId ?: currentId(c)
         val kept = messages.filter {
             it.text.isNotBlank() || it.steps.isNotEmpty() || it.segments.isNotEmpty()
         }.takeLast(MAX_MESSAGES)

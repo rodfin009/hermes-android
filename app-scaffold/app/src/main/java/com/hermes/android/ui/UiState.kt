@@ -1848,13 +1848,18 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val generation = ++chatGeneration
         val replyId = nextMessageId()
         messages.add(ChatMessage(replyId, false, "", emptyList(), 0L, done = false))
-        val history = sessionDirectives() + messages.dropLast(1)
+        // سياسة احتفاظ آمنة: التاريخ المحلي كامل ولا يُحذف، لكن سياق
+        // الطلب محدود بآخر 30 رسالة صالحة، والصور لآخر رسالة مستخدم فقط؛
+        // يمنع تضخم الطلب في الجلسات الطويلة دون فقدان المحادثة الظاهرة.
+        val eligible = messages.dropLast(1)
             .filter { it.text.isNotBlank() && !it.isError && it.incompleteReason.isBlank() }
-            .map {
+            .takeLast(30)
+        val latestUserId = eligible.lastOrNull { it.fromUser }?.id
+        val history = sessionDirectives() + eligible.map {
                 HermesApiClient.ChatTurn(
                     if (it.fromUser) "user" else "assistant",
                     it.text,
-                    if (it.fromUser) it.imageDataUris else emptyList()
+                    if (it.fromUser && it.id == latestUserId) it.imageDataUris else emptyList()
                 )
             }
         chatJob = scope.launch {

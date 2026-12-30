@@ -105,7 +105,7 @@ back() { adb shell input keyevent 4; sleep 2; }
 dismiss_anr() {
   for _ in 1 2 3; do
     if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -q "isn't responding"; then
-      echo "DISMISSING ANR DIALOG (Close app)"
+      adb exec-out cat /sdcard/ui.xml > shots/anr-dialog.xml 2>/dev/null; fail "ANR dialog present"
       adb shell input tap 540 1233; sleep 3
     else
       break

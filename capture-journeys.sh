@@ -15,7 +15,7 @@ dump_ui(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-o
 dismiss_anr(){
   for _ in 1 2 3; do
     if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -q "isn't responding"; then
-      echo "DISMISSING ANR DIALOG (Close app)"
+      adb exec-out cat /sdcard/ui.xml > shots/anr-dialog.xml 2>/dev/null; fail "ANR dialog present"
       tap "Close app" exact || adb shell input tap 540 1233
       sleep 3
     else break; fi
@@ -133,14 +133,24 @@ drawer_to "المزوّدون والنماذج"; shot j5-providers
 # camera: + sheet -> camera with permission denied
 tap "محادثة جديدة" desc || drawer_to "المحادثة"; sleep 2
 tap "خيارات المحادثة" desc || true; sleep 2; shot j5-plus-sheet
-tap "كاميرا" exact || true; sleep 4; shot j5-camera-deny-or-app
-tap "Don’t allow" exact || tap "Don't allow" exact || true; sleep 3; shot j5-camera-denied
+tap "كاميرا" exact || fail "J5 camera entry absent"; sleep 4; shot j5-camera-deny-or-app
+tap "Don’t allow" exact || tap "Don't allow" exact || fail "J5 camera deny control absent"; sleep 3; shot j5-camera-denied
+grep -q "تم رفض إذن الكاميرا" shots/j5-camera-denied.xml || fail "J5 camera denied banner absent"
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
 
 # J6 browser: 20 tabs via UI new-tab, download/upload/captcha pages via data? use example + local mock pages not available; open example, tabs
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5; drawer_to "المتصفح"; sleep 2
 for i in $(seq 1 19); do tap "تبويب جديد" desc >/dev/null 2>&1; sleep 1; done
 shot j6-browser-20tabs
+adb shell run-as $PKG cat shared_prefs/hermes_browser.xml > shots/j6-browser-prefs.xml 2>/dev/null || fail "J6 browser prefs absent"
+python3 - <<'PYEOF'
+import html,json,re,sys
+x=open('shots/j6-browser-prefs.xml').read(); m=re.search(r'name="tabs"[^>]*>(.*?)</string>',x,re.S)
+tabs=json.loads(html.unescape(m.group(1))) if m else []
+print("persisted tabs",len(tabs))
+sys.exit(0 if len(tabs)==20 else 1)
+PYEOF
+[ $? -eq 0 ] || fail "J6 persisted tab count is not 20"
 tap "العنوان" contains || true; sleep 1
 adb shell input keycombination 113 29; sleep 1; adb shell input keyevent 67; sleep 1
 adb shell input text "example.com"; sleep 1; tap "فتح" exact || true; sleep 6
@@ -161,7 +171,7 @@ ROOT=$PWD; (cd /tmp/journey-web && nohup python3 -m http.server 8899 >"$ROOT/sho
 adb reverse tcp:8899 tcp:8899; sleep 2
 tap "العنوان" contains || true; sleep 1; adb shell input keycombination 113 29; sleep 1; adb shell input keyevent 67; sleep 1
 adb shell input text "127.0.0.1:8899"; sleep 1; tap "فتح" exact || true; sleep 6; shot j6-browser-captcha
-grep -Eq "CAPTCHA|Journey Browser" shots/j6-browser-captcha.xml || echo "J6 captcha web content not in UI tree (screenshot evidence)"
+grep -Eq "CAPTCHA|Journey Browser" shots/j6-browser-captcha.xml || fail "J6 CAPTCHA page absent"
 tap "Download journey" contains || true; sleep 5; shot j6-browser-download
 adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
 grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"

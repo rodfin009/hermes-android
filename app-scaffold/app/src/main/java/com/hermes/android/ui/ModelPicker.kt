@@ -115,7 +115,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     models = merged
                     UiPrefs.putDiscovered(context, provider.id, merged)
                 }
-                .onFailure { e -> if (models.isEmpty()) fetchError = e.message }
+                .onFailure { if (models.isEmpty()) fetchError = "تعذّر جلب النماذج. تحقق من المفتاح والاتصال." }
             fetching = false
         }
     }

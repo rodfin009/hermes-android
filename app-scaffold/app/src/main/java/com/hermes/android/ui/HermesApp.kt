@@ -360,7 +360,11 @@ fun HermesApp(pendingOAuthIntent: android.content.Intent? = null, consumeOAuthIn
 
     fun newChat() {
         if (state.chatBusy) { state.banner = "أوقف الرد الحالي قبل بدء محادثة جديدة."; return }
-        if (!state.debugSeeded) ChatSessions.archive(appContext, state.messages.toList())
+        if (!state.debugSeeded) {
+            val snapshot = state.messages.toList()
+            val sessionId = ChatSessions.currentId(appContext)
+            scope.launch(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot, sessionId) }
+        }
         ChatSessions.rotate(appContext)
         state.newChat()
         state.banner = "بدأت محادثة جديدة."
@@ -373,8 +377,8 @@ fun HermesApp(pendingOAuthIntent: android.content.Intent? = null, consumeOAuthIn
 
     val sessionSize = state.messages.size
     val sessionLastDone = state.messages.lastOrNull()?.done
-    // أرشف دورياً أثناء البث أيضاً حتى لا يضيع الرد الجزئي إن أُغلق التطبيق.
-    val sessionTextBucket = (state.messages.lastOrNull()?.text?.length ?: 0) / 100
+    // أرشف أثناء البث كل 5000 حرف وعند الاكتمال، على IO، حتى لا يضيع الرد الجزئي.
+    val sessionTextBucket = (state.messages.lastOrNull()?.text?.length ?: 0) / 5000
     LaunchedEffect(sessionSize, sessionLastDone, sessionTextBucket, state.debugSeeded) {
         if (sessionSize > 0 && !state.debugSeeded) {
             val snapshot = state.messages.toList()

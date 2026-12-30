@@ -15,7 +15,7 @@ import org.json.JSONObject
 /**
  * تحديث فوري بدون إعادة بناء يدوية:
  * - فحص manifest على GitHub وتنزيل APK الأحدث وفتح مثبّت النظام.
- * - تحديث سكربتات Ubuntu الأربعة مباشرة داخل rootfs بدون APK جديد.
+ * - استعادة سكربتات Ubuntu المضمّنة في APK الموقّع فقط؛ لا سكربتات بعيدة غير موقعة.
  */
 class UpdateManager(private val context: Context) {
 
@@ -126,8 +126,9 @@ class UpdateManager(private val context: Context) {
     }
 
     /**
-     * تحديث السكربتات الأربعة من GitHub إلى rootfs/usr/local/bin.
-     * يعيد تقريراً نصياً لكل سكربت (نجح/فشل + السبب).
+     * يستعيد السكربتات المضمّنة في APK الموقّع إلى rootfs/usr/local/bin.
+     * قرار أمان: لا تُجلب سكربتات قابلة للتنفيذ من فرع بعيد بلا توقيع أو
+     * بصمة مثبتة؛ تحديثها يكون عبر APK موقّع جديد فقط.
      */
     fun updateScripts(): String {
         val binDir = File(context.filesDir, "ubuntu-rootfs/usr/local/bin")
@@ -135,20 +136,22 @@ class UpdateManager(private val context: Context) {
             return "Ubuntu غير مثبّت بعد — ثبّته أولاً ثم حدّث السكربتات."
         }
         binDir.mkdirs()
+        val names = context.assets.list("scripts")?.sorted().orEmpty()
+        if (names.isEmpty()) return "تعذّر تحديث السكربتات."
         val results = mutableListOf<String>()
-        for (name in SCRIPT_NAMES) {
+        for (name in names) {
             try {
-                val text = fetchText("$SCRIPTS_BASE_URL/$name")
-                if (!text.startsWith("#!")) throw IllegalStateException("محتوى غير صالح")
+                val bytes = context.assets.open("scripts/$name").use { it.readBytes() }
+                if (!bytes.decodeToString().startsWith("#!")) throw IllegalStateException("محتوى غير صالح")
                 val target = File(binDir, name)
                 val tmp = File(binDir, "$name.tmp")
-                tmp.writeText(text)
+                tmp.writeBytes(bytes)
+                try { Os.chmod(tmp.absolutePath, 0x1ED) } catch (_: Exception) {
+                    tmp.setExecutable(true, false)
+                }
                 if (!tmp.renameTo(target)) {
                     tmp.delete()
                     throw IllegalStateException("تعذّر تحديث $name")
-                }
-                try { Os.chmod(target.absolutePath, 0x1ED) } catch (_: Exception) {
-                    target.setExecutable(true, false)
                 }
                 results += "✓ $name"
             } catch (e: Exception) {
@@ -183,11 +186,5 @@ class UpdateManager(private val context: Context) {
     companion object {
         const val MANIFEST_URL =
             "https://raw.githubusercontent.com/rodfin009/hermes-android/main/update.json"
-        const val SCRIPTS_BASE_URL =
-            "https://raw.githubusercontent.com/rodfin009/hermes-android/main/app-scaffold/app/src/main/assets/scripts"
-        val SCRIPT_NAMES = listOf(
-            "setup-ubuntu.sh", "install-hermes.sh",
-            "hermes-supervisor.sh", "nextjs-smoke.sh"
-        )
     }
 }

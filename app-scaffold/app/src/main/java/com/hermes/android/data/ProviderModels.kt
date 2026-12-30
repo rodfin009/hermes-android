@@ -262,7 +262,7 @@ class ProviderConfigStore(private val context: Context) {
         } catch (e: ProviderException) {
             Result.failure(e)
         } catch (e: Exception) {
-            Result.failure(ProviderException("تعذّر الحفظ داخل Ubuntu: ${e.message ?: "خطأ غير معروف"}"))
+            Result.failure(ProviderException("تعذّر الحفظ داخل Ubuntu. أعد المحاولة."))
         }
     }
 
@@ -277,7 +277,7 @@ class ProviderConfigStore(private val context: Context) {
             }
             Result.success(Unit)
         } catch (e: Exception) {
-            Result.failure(ProviderException("تعذّر حذف المفتاح: ${e.message ?: "خطأ غير معروف"}"))
+            Result.failure(ProviderException("تعذّر حذف المفتاح. أعد المحاولة."))
         }
     }
 

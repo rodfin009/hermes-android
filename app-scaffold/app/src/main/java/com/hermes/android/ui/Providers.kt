@@ -444,7 +444,7 @@ private fun ProviderEditor(
                 },
                 onFailure = { e ->
                     discovered = emptyList()
-                    error = e.message ?: "تعذّر اكتشاف النماذج."
+                    error = "تعذّر اكتشاف النماذج. تحقق من المفتاح والاتصال ثم أعد المحاولة."
                 }
             )
         }
@@ -485,7 +485,7 @@ private fun ProviderEditor(
             busy = false
             result.fold(
                 onSuccess = { onSave(provider, cleanModel) },
-                onFailure = { e -> error = e.message ?: "تعذّر الحفظ." }
+                onFailure = { error = "تعذّر الحفظ. أعد المحاولة." }
             )
         }
     }
