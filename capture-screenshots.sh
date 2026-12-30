@@ -760,7 +760,7 @@ BROKER_OK=1
 for needle in "read-allow-expired-refresh" "read-second-account" \
   "demo-two" "write-ask-phase2 403" "permission_not_approved" \
   "write-ask-phase3 403" "needs_step_up" "background-deny 403" \
-  "permission_denied" "disconnect-purge-rotate" "secretChanged=true"; do
+  "permission_denied" "endpoint-not-allowed 403" "endpoint_not_allowed" "disconnect-purge-rotate" "secretChanged=true"; do
   grep -q "$needle" shots/broker-proof-logcat.txt || { fail "BROKER PROOF MISSING: $needle"; BROKER_OK=0; LINKS_OK=0; }
 done
 if [ "$BROKER_OK" = "1" ]; then echo "BROKER LIVE PROOF VERIFIED (seeded accounts)"; fi

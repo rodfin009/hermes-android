@@ -52,6 +52,56 @@ object TokenBroker {
         "outlook" to "https://graph.microsoft.com/v1.0"
     )
 
+    // قائمة نقاط نهاية مغلقة لكل خدمة: أي طريقة/مسار خارجها يُرفض
+    // قبل الأذونات والحساب (fail-closed)، فلا يمر مسار مجهول بتصنيف كتابة.
+    private val endpointAllowlist: Map<String, List<Regex>> = mapOf(
+        "github" to listOf(
+            Regex("^(GET|HEAD) /(user|user/repos|user/orgs|repos/[^/]+/[^/]+(/.*)?|orgs/[^/]+(/.*)?|search/(repositories|issues|code|users))$"),
+            Regex("^(POST|PATCH|PUT|DELETE) /(user/repos|repos/[^/]+/[^/]+(/.*)?|orgs/[^/]+/repos)$")
+        ),
+        "gitlab" to listOf(
+            Regex("^(GET|HEAD) /(user|projects(/.*)?|groups(/.*)?)$"),
+            Regex("^(POST|PATCH|PUT|DELETE) /(projects(/.*)?|groups/[^/]+/projects)$")
+        ),
+        "slack" to listOf(
+            Regex("^(GET|HEAD) /(auth\.test|channels\.list|conversations\.(list|history|replies)|users\.(list|info))$"),
+            Regex("^POST /(chat\.postMessage|conversations\.(open|join|leave)|reactions\.add)$")
+        ),
+        "linear" to listOf(Regex("^POST /graphql$")),
+        "gmail" to listOf(
+            Regex("^(GET|HEAD) /gmail/v1/users/me/(messages(/.*)?|labels(/.*)?|profile)$"),
+            Regex("^POST /gmail/v1/users/me/messages/(send|trash|untrash|modify)$")
+        ),
+        "calendar" to listOf(
+            Regex("^(GET|HEAD) /(calendars/[^/]+/events(/.*)?|users/me/calendarList)$"),
+            Regex("^(POST|PATCH|PUT|DELETE) /calendars/[^/]+/events(/.*)?$")
+        ),
+        "drive" to listOf(
+            Regex("^(GET|HEAD) /files(/.*)?$"),
+            Regex("^(POST|PATCH|PUT|DELETE) /files(/.*)?$")
+        ),
+        "docs" to listOf(
+            Regex("^(GET|HEAD) /documents/[^/]+$"),
+            Regex("^POST /documents(/[^/]+:batchUpdate)?$")
+        ),
+        "sheets" to listOf(
+            Regex("^(GET|HEAD) /spreadsheets/[^/]+(/values/.*)?$"),
+            Regex("^(POST|PUT|PATCH) /spreadsheets(/[^/]+(/values/.*|:batchUpdate))?$")
+        ),
+        "contacts" to listOf(
+            Regex("^(GET|HEAD) /people(/.*)?$"),
+            Regex("^(POST|PATCH|PUT|DELETE) /people(/.*)?$")
+        ),
+        "tasks" to listOf(
+            Regex("^(GET|HEAD) /lists(/.*)?$"),
+            Regex("^(POST|PATCH|PUT|DELETE) /lists(/.*)?$")
+        ),
+        "outlook" to listOf(
+            Regex("^(GET|HEAD) /me/(messages(/.*)?|events(/.*)?|contacts(/.*)?|drive(/.*)?)$"),
+            Regex("^(POST|PATCH|PUT|DELETE) /me/(sendMail|messages(/.*)?|events(/.*)?|contacts(/.*)?)$")
+        )
+    )
+
     fun start(ctx: Context) {
         if (!started.compareAndSet(false, true)) return
         val appCtx = ctx.applicationContext
@@ -120,6 +170,13 @@ object TokenBroker {
         if (base == null || !path.startsWith("/") || path.contains("://") || path.contains("..") ||
             lowerPath.contains("%2e") || path.contains("/./") || path.contains("\\") || path.contains("#")) {
             reply(400, JSONObject().put("error", "bad_service_or_path")); return
+        }
+
+        val pathOnlyEarly = path.substringBefore('?')
+        val allowed = endpointAllowlist[serviceId]?.any { it.matches("$method $pathOnlyEarly") } == true
+        if (!allowed) {
+            reply(403, JSONObject().put("error", "endpoint_not_allowed")
+                .put("hint", "نقطة النهاية غير مسموحة لهذه الخدمة")); return
         }
         val account = req.optString("account").takeIf { it.isNotBlank() }
             ?.let { id -> TokenVault.accounts(ctx, serviceId).firstOrNull { it.id == id || it.label == id } }
