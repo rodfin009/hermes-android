@@ -64,8 +64,8 @@ object TokenBroker {
             Regex("^(POST|PATCH|PUT|DELETE) /(projects(/.*)?|groups/[^/]+/projects)$")
         ),
         "slack" to listOf(
-            Regex("^(GET|HEAD) /(auth\.test|channels\.list|conversations\.(list|history|replies)|users\.(list|info))$"),
-            Regex("^POST /(chat\.postMessage|conversations\.(open|join|leave)|reactions\.add)$")
+            Regex("^(GET|HEAD) /(auth\\.test|channels\\.list|conversations\\.(list|history|replies)|users\\.(list|info))$"),
+            Regex("^POST /(chat\\.postMessage|conversations\\.(open|join|leave)|reactions\\.add)$")
         ),
         "linear" to listOf(Regex("^POST /graphql$")),
         "gmail" to listOf(
