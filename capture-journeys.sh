@@ -302,7 +302,7 @@ cmd '{"action":"click","selector":"a"}' > shots/j6-download-click.json; sleep 5;
 adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
 grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/journey-upload.txt >/dev/null 2>&1; sleep 2
-adb shell input keyevent 4; sleep 1; cmd '{"action":"scroll","dy":900}' > shots/j6-upload-scroll.json; sleep 2; adb shell input tap 420 2195; sleep 4; shot j6-browser-upload-picker
+cmd '{"action":"scroll","dy":1600}' > shots/j6-upload-scroll.json; sleep 2; adb shell input tap 420 1450; sleep 4; shot j6-browser-upload-picker
 tap "Show roots" desc || true; sleep 2; tap "Download" contains || true; sleep 3; shot j6-browser-upload-downloads
 python3 - <<'PYEOF'
 import re,subprocess
