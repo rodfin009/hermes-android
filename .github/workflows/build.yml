@@ -16,8 +16,8 @@ jobs:
       - name: Compute version
         id: ver
         run: |
-          echo "code=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_OUTPUT"
-          echo "name=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "code=$(( ${{ github.run_number }} + 146 ))" >> "$GITHUB_OUTPUT"
+          echo "name=1.0.$(( ${{ github.run_number }} + 42 ))" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

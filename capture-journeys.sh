@@ -208,7 +208,11 @@ grep -q "example.com" shots/j6-browser-example.xml || fail "J6 browser example a
 mkdir -p /tmp/journey-web
 cat > /tmp/journey-web/index.html <<'HTML'
 <!doctype html><title>Journey Browser</title><h1>Journey Browser</h1>
-<p>Are you human? CAPTCHA journey visible; user takeover required.</p>
+<p>Are you human? CAPTCHA journey visible.</p>
+<label><input id=captcha type=checkbox onchange="cap.textContent=this.checked?'CAPTCHA checked':'CAPTCHA unchecked'"> I am human</label><p id=cap>CAPTCHA unchecked</p>
+<input id=q placeholder="Search journey"><input id=secret type=password placeholder="Password">
+<button id=tapbox onclick="tapout.textContent='Tap coordinate ok'">Tap box</button><p id=tapout></p>
+<button type=submit>Pay now</button><div style="height:900px"></div><p>Scroll end journey</p>
 <a href="/download.txt" download>Download journey</a>
 <form><label>Upload journey <input id=f type=file></label></form>
 <p id=chosen></p><script>f.onchange=()=>chosen.textContent='Chosen '+f.files[0].name</script>
@@ -236,6 +240,43 @@ if m: subprocess.run(['adb','shell','input','tap',str((int(m[1])+int(m[3]))//2),
 PYEOF
 sleep 4; shot j6-browser-upload-chosen
 grep -q "journey-upload.txt" shots/j6-browser-upload-chosen.xml || fail "J6 upload chosen absent"
+
+# J6 model browser command proof: same one interface the model uses (8766 + token)
+adb forward tcp:8766 tcp:8766 >/dev/null
+adb shell run-as $PKG sh -c 'mkdir -p files/projects && echo model-upload-ok > files/projects/browser-proof.txt' || fail "J6 seed workspace upload failed"
+TOKEN=$(adb shell run-as $PKG cat files/browser-token | tr -d '\r\n')
+[ -n "$TOKEN" ] || fail "J6 browser token absent"
+cmd() { curl -sf -X POST http://127.0.0.1:8766/command -H "Content-Type: application/json" -H "X-Hermes-Browser-Token: $TOKEN" -d "$1"; }
+cmd '{"action":"read"}' > shots/j6-model-read-before.json; cat shots/j6-model-read-before.json
+tap "سماح" exact || true; sleep 2
+python3 - "$TOKEN" <<'PYEOF' || fail "J6 model browser commands failed"
+import json,sys,urllib.request
+tok=sys.argv[1]
+def cmd(a):
+ r=urllib.request.Request('http://127.0.0.1:8766/command',data=json.dumps(a).encode(),headers={'Content-Type':'application/json','X-Hermes-Browser-Token':tok})
+ with urllib.request.urlopen(r,timeout=30) as x: return json.load(x)
+def ok(a,cond,label):
+ r=cmd(a); print(label,json.dumps(r)[:400]); assert cond(r),label; return r
+ok({'action':'state'},lambda r:r.get('active_tab_id') and r.get('tabs'),'state tabs')
+r=ok({'action':'read'},lambda r:r['page']['captcha'] and any(e['id']=='captcha' for e in r['page']['elements']),'read DOM captcha')
+els=r['page']['elements']; vp=r['page']['viewport']
+tap=[e for e in els if e['id']=='tapbox'][0]['bbox']
+ok({'action':'type','selector':'#q','text':'model typed'},lambda r:r['result'].get('typed'),'type')
+ok({'action':'type','selector':'#secret','text':'x'},lambda r:r['result'].get('error')=='sensitive_field_forbidden','sensitive blocked')
+ok({'action':'click','selector':'#captcha'},lambda r:'clicked' in r['result'],'captcha click')
+ok({'action':'tap','x':(tap['x']+tap['w']/2)/vp['w']*1000,'y':(tap['y']+tap['h']/2)/vp['h']*1000},lambda r:r['result'].get('tapped'),'tap coordinate')
+ok({'action':'press','key':'tab'},lambda r:r['result'].get('pressed')=='tab','press')
+ok({'action':'scroll','dy':700},lambda r:True,'scroll')
+ok({'action':'wait','ms':500},lambda r:'progress' in r['result'],'wait')
+ok({'action':'screenshot'},lambda r:len(r.get('screenshot_jpeg_base64',''))>1000,'screenshot')
+ok({'action':'upload','selector':'#f','path':'~/workspace/browser-proof.txt'},lambda r:r['result'].get('uploaded')=='browser-proof.txt','model upload')
+ok({'action':'download','url':'http://127.0.0.1:8899/download.txt'},lambda r:r['result'].get('file'),'model download')
+r=cmd({'action':'read'}); print('final read',r['page']['text'][:500])
+assert 'CAPTCHA checked' in r['page']['text'] and 'Tap coordinate ok' in r['page']['text'] and 'browser-proof.txt' in r['page']['text']
+print('MODEL BROWSER COMMANDS OK')
+PYEOF
+shot j6-model-browser-proof
+grep -Eq "CAPTCHA checked|browser-proof" shots/j6-model-browser-proof.xml || fail "J6 model proof screenshot absent"
 
 # J10 release-signed install-over dry (no publish): same key, data preserved, non-debuggable
 adb install -r app-scaffold/app/build/outputs/apk/release/app-release.apk > shots/j10-release-install.txt 2>&1; cat shots/j10-release-install.txt

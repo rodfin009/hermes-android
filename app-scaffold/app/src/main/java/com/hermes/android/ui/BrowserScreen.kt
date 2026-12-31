@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.URLUtil
@@ -18,6 +21,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -108,6 +112,7 @@ object HermesBrowser {
     private var appContext: Context? = null
     private var serverStarted = false
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingUploadUri: Uri? = null
     var fileChooserLauncher: ((Array<String>) -> Unit)? = null
 
     fun activeTab(): BrowserTab? = tabs.firstOrNull { it.id == activeId }
@@ -312,6 +317,13 @@ object HermesBrowser {
                 filePathCallback: ValueCallback<Array<Uri>>?,
                 fileChooserParams: FileChooserParams?
             ): Boolean {
+                val pending = pendingUploadUri
+                if (pending != null) {
+                    pendingUploadUri = null
+                    filePathCallback?.onReceiveValue(arrayOf(pending))
+                    lastActionAr = "رفع ملفاً من مساحة العمل"
+                    return true
+                }
                 fileChooserCallback?.onReceiveValue(null)
                 fileChooserCallback = filePathCallback
                 val launcher = fileChooserLauncher ?: return false
@@ -463,7 +475,7 @@ object HermesBrowser {
                     activeTab()?.let { checkHostPermission(it)?.let { e -> return e } }
                     onMain { webViews[activeId]?.reload() }
                 }
-                "read", "click", "type", "scroll", "screenshot" -> {
+                "read", "click", "type", "scroll", "screenshot", "tap", "press", "wait", "upload", "download" -> {
                     val tab = activeTab() ?: return out.put("error", "no_active_tab")
                     val host = hostOf(tab.url)
                     if (host.isNotBlank() && !isPreviewLoopback(tab)) {
@@ -477,21 +489,23 @@ object HermesBrowser {
                     }
                     when (action) {
                         "read" -> {
-                            val js = """(function(){var els=[].slice.call(document.querySelectorAll('a,button,input,textarea,select,[role=button]')).slice(0,80).map(function(e,i){return {i:i,tag:e.tagName.toLowerCase(),type:e.type||'',text:(e.innerText||e.placeholder||e.getAttribute('aria-label')||'').trim().slice(0,120),href:e.href||''}});var t=(document.body?document.body.innerText:'').slice(0,8000);return JSON.stringify({title:document.title,url:location.href,text:t,elements:els,captcha:/captcha|are you human|verify you are human/i.test(t)||!!document.querySelector('iframe[src*=captcha],iframe[src*=recaptcha],iframe[src*=hcaptcha]')});})()"""
+                            val js = """(function(){var q='a,button,input,textarea,select,label,iframe,[role=button],[role=checkbox],[contenteditable=true]';var els=[].slice.call(document.querySelectorAll(q)).slice(0,120).map(function(e,i){e.setAttribute('data-hermes-ref',String(i));var r=e.getBoundingClientRect();var ac=(e.getAttribute('autocomplete')||'').toLowerCase();var nm=((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')).toLowerCase();return {ref:i,tag:e.tagName.toLowerCase(),type:e.type||'',id:e.id||'',name:e.name||'',text:(e.innerText||e.placeholder||e.getAttribute('aria-label')||e.value&&e.type!=='password'&&e.type!=='file'?e.innerText||e.placeholder||e.getAttribute('aria-label')||'':'').trim().slice(0,120),href:e.href||e.src||'',checked:!!e.checked,disabled:!!e.disabled,sensitive:e.type==='password'||/cc-|one-time-code|otp|card|cvv|cvc/.test(ac+' '+nm),bbox:{x:r.x,y:r.y,w:r.width,h:r.height}}});var t=(document.body?document.body.innerText:'').slice(0,8000);return JSON.stringify({title:document.title,url:location.href,text:t,elements:els,viewport:{w:innerWidth,h:innerHeight,scrollY:scrollY},captcha:/captcha|are you human|verify you are human/i.test(t)||!!document.querySelector('iframe[src*=captcha],iframe[src*=recaptcha],iframe[src*=hcaptcha]')});})()"""
                             out.put("page", JSONObject(evalJs(tab, js)))
                             lastActionAr = "قرأ الصفحة"
                         }
                         "click" -> {
                             val text = JSONObject.quote(cmd.optString("text"))
                             val selector = JSONObject.quote(cmd.optString("selector"))
-                            val js = """(function(){var sel=$selector,txt=$text.toLowerCase();var e=sel?document.querySelector(sel):[].slice.call(document.querySelectorAll('a,button,[role=button],input[type=submit],input[type=checkbox]')).find(function(x){return ((x.innerText||x.value||x.getAttribute('aria-label')||'').trim().toLowerCase()).indexOf(txt)>=0});if(!e)return JSON.stringify({error:'element_not_found'});var lbl=((e.innerText||e.value||e.getAttribute('aria-label')||'')+'').toLowerCase();if(e.type==='submit'||/pay|checkout|purchase|buy now|place order|شراء|دفع|ادفع|إتمام الشراء|تأكيد الدفع|إتمام الطلب|تأكيد الطلب/.test(lbl))return JSON.stringify({error:'sensitive_click_forbidden',hint:'Riyad confirms payment/submit himself'});e.scrollIntoView({block:'center'});e.click();return JSON.stringify({clicked:(e.innerText||e.value||e.tagName).trim().slice(0,120)});})()"""
+                            val ref = cmd.optInt("ref", -1)
+                            val js = """(function(){var sel=$selector,txt=$text.toLowerCase();var e=sel?document.querySelector(sel):(txt===''?document.querySelector('[data-hermes-ref=\"'+$ref+'\"]'):[].slice.call(document.querySelectorAll('a,button,[role=button],input[type=submit],input[type=checkbox],input[type=radio],label,[role=checkbox]')).find(function(x){return ((x.innerText||x.value||x.getAttribute('aria-label')||'').trim().toLowerCase()).indexOf(txt)>=0});if(!e)return JSON.stringify({error:'element_not_found'});var lbl=((e.innerText||e.value||e.getAttribute('aria-label')||'')+'').toLowerCase();if(e.type==='submit'||/pay|checkout|purchase|buy now|place order|شراء|دفع|ادفع|إتمام الشراء|تأكيد الدفع|إتمام الطلب|تأكيد الطلب/.test(lbl))return JSON.stringify({error:'sensitive_click_forbidden',hint:'Riyad confirms payment/submit himself'});e.scrollIntoView({block:'center'});e.click();return JSON.stringify({clicked:(e.innerText||e.value||e.tagName).trim().slice(0,120)});})()"""
                             out.put("result", JSONObject(evalJs(tab, js)))
                             lastActionAr = "نقر عنصراً"
                         }
                         "type" -> {
                             val selector = JSONObject.quote(cmd.optString("selector"))
                             val text = JSONObject.quote(cmd.optString("text"))
-                            val js = """(function(){var e=document.querySelector($selector);if(!e)return JSON.stringify({error:'element_not_found'});var ac=(e.getAttribute('autocomplete')||'').toLowerCase();var nm=((e.name||'')+' '+(e.id||'')).toLowerCase();if(e.type==='password'||/cc-|one-time-code|otp|card|cvv|cvc/.test(ac+' '+nm))return JSON.stringify({error:'sensitive_field_forbidden',hint:'Riyad types secrets himself'});e.focus();e.value=$text;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({typed:true});})()"""
+                            val ref = cmd.optInt("ref", -1)
+                            val js = """(function(){var e=$selector?document.querySelector($selector):document.querySelector('[data-hermes-ref=\"'+$ref+'\"]');if(!e)return JSON.stringify({error:'element_not_found'});var ac=(e.getAttribute('autocomplete')||'').toLowerCase();var nm=((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')).toLowerCase();if(e.type==='password'||e.type==='file'||/cc-|one-time-code|otp|card|cvv|cvc/.test(ac+' '+nm))return JSON.stringify({error:'sensitive_field_forbidden',hint:'Riyad types secrets himself; use upload for files'});e.focus();if(e.isContentEditable){document.execCommand('selectAll',false,null);document.execCommand('insertText',false,$text)}else{var proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:e.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;var d=Object.getOwnPropertyDescriptor(proto,'value');if(d&&d.set)d.set.call(e,$text);else e.value=$text}['input','change'].forEach(function(n){e.dispatchEvent(new Event(n,{bubbles:true}))});return JSON.stringify({typed:true});})()"""
                             out.put("result", JSONObject(evalJs(tab, js)))
                             lastActionAr = "كتب في حقل"
                         }
@@ -499,6 +513,98 @@ object HermesBrowser {
                             val dy = cmd.optInt("dy", 700)
                             evalJs(tab, "window.scrollBy(0,$dy);'ok'")
                             lastActionAr = "مرّر الصفحة"
+                        }
+                        "tap" -> {
+                            val latch = CountDownLatch(1); var err = ""
+                            onMain {
+                                val wv = webViews[tab.id]
+                                if (wv == null || wv.width == 0) err = "tab_not_open_in_ui" else {
+                                    val x = (cmd.optDouble("x", 500.0).coerceIn(0.0, 1000.0) / 1000.0 * wv.width).toFloat()
+                                    val y = (cmd.optDouble("y", 500.0).coerceIn(0.0, 1000.0) / 1000.0 * wv.height).toFloat()
+                                    val x2 = (cmd.optDouble("x2", cmd.optDouble("x", 500.0)).coerceIn(0.0, 1000.0) / 1000.0 * wv.width).toFloat()
+                                    val y2 = (cmd.optDouble("y2", cmd.optDouble("y", 500.0)).coerceIn(0.0, 1000.0) / 1000.0 * wv.height).toFloat()
+                                    val t = SystemClock.uptimeMillis()
+                                    wv.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0))
+                                    if (x2 != x || y2 != y) wv.dispatchTouchEvent(MotionEvent.obtain(t, t + 120, MotionEvent.ACTION_MOVE, x2, y2, 0))
+                                    wv.dispatchTouchEvent(MotionEvent.obtain(t, t + 180, MotionEvent.ACTION_UP, x2, y2, 0))
+                                }
+                                latch.countDown()
+                            }
+                            latch.await(10, TimeUnit.SECONDS)
+                            if (err.isNotEmpty()) out.put("error", err) else out.put("result", JSONObject().put("tapped", true))
+                            lastActionAr = "نقر موضعاً في الصفحة"
+                        }
+                        "press" -> {
+                            val code = when (cmd.optString("key").lowercase()) {
+                                "enter" -> KeyEvent.KEYCODE_ENTER; "tab" -> KeyEvent.KEYCODE_TAB
+                                "escape", "esc" -> KeyEvent.KEYCODE_ESCAPE; "back" -> KeyEvent.KEYCODE_BACK
+                                "backspace", "delete" -> KeyEvent.KEYCODE_DEL; "space" -> KeyEvent.KEYCODE_SPACE
+                                "up" -> KeyEvent.KEYCODE_DPAD_UP; "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+                                "left" -> KeyEvent.KEYCODE_DPAD_LEFT; "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+                                else -> -1
+                            }
+                            if (code < 0) out.put("error", "unknown_key") else {
+                                onMain { webViews[tab.id]?.let { it.requestFocus(); it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) } }
+                                out.put("result", JSONObject().put("pressed", cmd.optString("key")))
+                            }
+                            lastActionAr = "ضغط مفتاحاً"
+                        }
+                        "wait" -> {
+                            Thread.sleep(cmd.optLong("ms", 1000).coerceIn(0, 10000))
+                            out.put("result", JSONObject().put("url", tab.url).put("title", tab.title).put("progress", tab.progress))
+                            lastActionAr = "انتظر تحميل الصفحة"
+                        }
+                        "upload" -> {
+                            val raw = cmd.optString("path")
+                            val rel = raw.removePrefix("~/workspace/").removePrefix("/root/workspace/").removePrefix("workspace/")
+                            val ctx = appContext
+                            val root = ctx?.let { File(it.filesDir, "projects").canonicalFile }
+                            val file = root?.let { File(it, rel).canonicalFile }
+                            if (ctx == null || root == null || file == null || !file.path.startsWith(root.path + File.separator) || !file.isFile) {
+                                out.put("error", "upload_path_forbidden").put("hint", "path must be an existing file under ~/workspace")
+                            } else {
+                                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+                                val cb = fileChooserCallback
+                                if (cb != null) { fileChooserCallback = null; onMain { cb.onReceiveValue(arrayOf(uri)) } }
+                                else {
+                                    pendingUploadUri = uri
+                                    val selector = JSONObject.quote(cmd.optString("selector", "input[type=file]"))
+                                    val ref = cmd.optInt("ref", -1)
+                                    val js = """(function(){var e=$selector?document.querySelector($selector):document.querySelector('[data-hermes-ref=\"'+$ref+'\"]');if(!e)return JSON.stringify({error:'element_not_found'});e.click();return JSON.stringify({clicked:true})})()"""
+                                    val r = JSONObject(evalJs(tab, js))
+                                    Thread.sleep(500)
+                                    if (r.has("error")) { pendingUploadUri = null; out.put("result", r) }
+                                }
+                                if (!out.has("result")) out.put("result", JSONObject().put("uploaded", file.name))
+                            }
+                            lastActionAr = "رفع ملفاً من مساحة العمل"
+                        }
+                        "download" -> {
+                            var url = cmd.optString("url")
+                            if (url.isBlank()) {
+                                val selector = JSONObject.quote(cmd.optString("selector"))
+                                val ref = cmd.optInt("ref", -1)
+                                val js = """(function(){var e=$selector?document.querySelector($selector):document.querySelector('[data-hermes-ref=\"'+$ref+'\"]');return JSON.stringify({href:e?(e.href||e.src||''):''})})()"""
+                                url = JSONObject(evalJs(tab, js)).optString("href")
+                            }
+                            val dlHost = hostOf(url)
+                            val ctx = appContext
+                            if (ctx == null || (!url.startsWith("https://") && !(url.startsWith("http://") && isLoopbackHost(dlHost)))) {
+                                out.put("error", "download_forbidden")
+                            } else if (!isPreviewLoopback(tab) && permissionForUrl(url) != "allow") {
+                                pendingPermissionHost = originOf(url)
+                                out.put("error", "needs_user_approval").put("host", dlHost)
+                            } else {
+                                val name = URLUtil.guessFileName(url, null, null)
+                                    .replace(Regex("[\\/:*?\"<>|]"), "_").trimStart('.').ifBlank { "download" }
+                                val req = DownloadManager.Request(Uri.parse(url)).setTitle(name).apply {
+                                    CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
+                                }.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Hermes/$name")
+                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                val id = (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                                out.put("result", JSONObject().put("download_id", id).put("file", name))
+                            }
+                            lastActionAr = "بدأ تنزيلاً"
                         }
                         "screenshot" -> {
                             val latch = CountDownLatch(1)
@@ -524,7 +630,7 @@ object HermesBrowser {
                                 latch.countDown()
                             }
                             latch.await(10, TimeUnit.SECONDS)
-                            out.put("screenshot_jpeg_base64", b64)
+                            out.put("screenshot_jpeg_base64", b64).put("screenshot_width", 720)
                             lastActionAr = "التقط صورة للصفحة"
                         }
                     }
