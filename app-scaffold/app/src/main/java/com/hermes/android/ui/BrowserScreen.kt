@@ -703,6 +703,7 @@ object HermesBrowser {
     private fun startServer() {
         if (serverStarted) return
         serverStarted = true
+        runCatching { token() }
         Thread {
             runCatching {
                 val server = ServerSocket(8766, 8, InetAddress.getByName("127.0.0.1"))
