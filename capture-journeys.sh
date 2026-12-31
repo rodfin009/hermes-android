@@ -95,7 +95,7 @@ adb shell run-as $PKG cp /data/local/tmp/SKILL.md files/ubuntu-rootfs/root/.herm
 adb shell run-as $PKG cp /data/local/tmp/jobs.json files/ubuntu-rootfs/root/.hermes/cron/jobs.json
 adb shell run-as $PKG touch files/ubuntu-rootfs/.hermes-installed
 cat > /tmp/prefs.xml <<'XML'
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name="provider">NVIDIA Build</string><string name="model">thinkingmachines/inkling-2-mini</string><string name="themeMode">DARK</string><boolean name="gatewayWanted" value="false" /><boolean name="rtl" value="true" /><boolean name="onboardingDone" value="true" /></map>
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name="provider">NVIDIA Build</string><string name="model">thinkingmachines/inkling-2-mini</string><string name="themeMode">DARK</string><boolean name="gatewayWanted" value="false" /><long name="lastSilentUpdateCheck" value="9999999999999" /><boolean name="rtl" value="true" /><boolean name="onboardingDone" value="true" /></map>
 XML
 grep -R "onboardingDone" -n app-scaffold/app/src/main/java/com/hermes/android/data/Prefs.kt > shots/prefs-keys.txt || true
 adb push /tmp/prefs.xml /data/local/tmp/prefs.xml >/dev/null
@@ -302,7 +302,7 @@ cmd '{"action":"click","selector":"a"}' > shots/j6-download-click.json; sleep 5;
 adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
 grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/journey-upload.txt >/dev/null 2>&1; sleep 2
-cmd '{"action":"click","selector":"#f"}' > shots/j6-upload-click.json; sleep 4; shot j6-browser-upload-picker
+adb shell input keyevent 111; sleep 1; cmd '{"action":"scroll","dy":900}' > shots/j6-upload-scroll.json; sleep 2; adb shell input tap 300 1900; sleep 4; shot j6-browser-upload-picker
 tap "Show roots" desc || true; sleep 2; tap "Download" contains || true; sleep 3; shot j6-browser-upload-downloads
 python3 - <<'PYEOF'
 import re,subprocess

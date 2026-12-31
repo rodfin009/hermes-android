@@ -175,7 +175,7 @@ cat > /tmp/hermes_prefs.xml <<'XML'
     <string name="provider">NVIDIA Build</string>
     <string name="model">thinkingmachines/inkling-2-mini</string>
     <string name="themeMode">DARK</string>
-    <boolean name="gatewayWanted" value="false" />
+    <boolean name="gatewayWanted" value="false" /><long name="lastSilentUpdateCheck" value="9999999999999" />
     <boolean name="rtl" value="true" />
 </map>
 XML
@@ -409,7 +409,7 @@ cat > /tmp/hermes_prefs_light.xml <<'XML'
     <string name="provider">NVIDIA Build</string>
     <string name="model">thinkingmachines/inkling-2-mini</string>
     <string name="themeMode">LIGHT</string>
-    <boolean name="gatewayWanted" value="false" />
+    <boolean name="gatewayWanted" value="false" /><long name="lastSilentUpdateCheck" value="9999999999999" />
     <boolean name="rtl" value="true" />
 </map>
 XML
@@ -598,7 +598,7 @@ for needle in "ابحث عن خدمة" "مربوط" "GitHub" "Gmail" "demo-user"
 done
 grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
 # صفحة خدمة مربوطة: الحسابات والأذونات والفصل
-tap "GitHub" exact || tap "GitHub" contains || adb shell input tap 808 856
+adb shell input tap 174 877
 sleep 2
 shot 19b-link-detail
 for needle in "الحسابات" "demo-user" "إضافة حساب جديد" "الأذونات" "القراءة" "الكتابة" "إجراءات الخلفية" "سماح" "اسأل" "رفض"; do
