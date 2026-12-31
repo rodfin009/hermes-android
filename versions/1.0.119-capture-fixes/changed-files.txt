@@ -1,0 +1,7 @@
+.github/workflows/screenshots.yml
+capture-screenshots.sh
+mock-gateway.py
+app-scaffold/app/src/main/java/com/hermes/android/ui/ModelPicker.kt
+versions/1.0.119-capture-fixes/README.md
+versions/1.0.119-capture-fixes/changed-files.txt
+STATE.md

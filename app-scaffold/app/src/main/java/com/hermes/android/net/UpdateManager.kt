@@ -15,7 +15,7 @@ import org.json.JSONObject
 /**
  * تحديث فوري بدون إعادة بناء يدوية:
  * - فحص manifest على GitHub وتنزيل APK الأحدث وفتح مثبّت النظام.
- * - تحديث سكربتات Ubuntu الأربعة مباشرة داخل rootfs بدون APK جديد.
+ * - استعادة سكربتات Ubuntu المضمّنة في APK الموقّع فقط؛ لا سكربتات بعيدة غير موقعة.
  */
 class UpdateManager(private val context: Context) {
 
@@ -23,7 +23,9 @@ class UpdateManager(private val context: Context) {
         val versionCode: Long,
         val versionName: String,
         val apkUrl: String,
-        val notes: String
+        val notes: String,
+        val sha256: String = "",
+        val sizeBytes: Long = 0
     )
 
     val currentVersionCode: Long
@@ -45,15 +47,22 @@ class UpdateManager(private val context: Context) {
             versionCode = json.optLong("versionCode", 0),
             versionName = json.optString("versionName", "?"),
             apkUrl = json.optString("apkUrl", ""),
-            notes = json.optString("notes", "")
+            notes = json.optString("notes", ""),
+            sha256 = json.optString("sha256", ""),
+            sizeBytes = json.optLong("sizeBytes", 0)
         )
-        return if (info.versionCode > currentVersionCode && info.apkUrl.isNotBlank()) info else null
+        val urlOk = info.apkUrl.startsWith(
+            "https://github.com/rodfin009/hermes-android/releases/download/"
+        )
+        return if (info.versionCode > currentVersionCode && urlOk &&
+            info.sha256.length == 64 && info.sizeBytes > 0) info else null
     }
 
     /** ينزّل APK إلى cacheDir/updates ويعيد الملف. onProgress: 0..1 أو -1 إن غاب الحجم. */
     fun downloadApk(info: UpdateInfo, onProgress: (Float) -> Unit): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val out = File(dir, "hermes-android-${info.versionName}.apk")
+        val safeName = info.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val out = File(dir, "hermes-android-$safeName.apk")
         val conn = open(info.apkUrl)
         try {
             val total = conn.contentLengthLong
@@ -66,6 +75,7 @@ class UpdateManager(private val context: Context) {
                         if (n < 0) break
                         output.write(buf, 0, n)
                         done += n
+                        if (done > 300L * 1024 * 1024) throw IllegalStateException("ملف التحديث غير صالح؛ رُفض التثبيت.")
                         onProgress(if (total > 0) done.toFloat() / total else -1f)
                     }
                 }
@@ -74,6 +84,20 @@ class UpdateManager(private val context: Context) {
             conn.disconnect()
         }
         if (out.length() == 0L) throw IllegalStateException("APK فارغ بعد التنزيل")
+        if (out.length() != info.sizeBytes) {
+            out.delete(); throw IllegalStateException("ملف التحديث غير صالح؛ رُفض التثبيت.")
+        }
+        if (true) {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            out.inputStream().use { ins ->
+                val b = ByteArray(64 * 1024)
+                while (true) { val n = ins.read(b); if (n < 0) break; digest.update(b, 0, n) }
+            }
+            val hex = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!hex.equals(info.sha256, ignoreCase = true)) {
+                out.delete(); throw IllegalStateException("ملف التحديث غير صالح؛ رُفض التثبيت.")
+            }
+        }
         return out
     }
 
@@ -102,8 +126,9 @@ class UpdateManager(private val context: Context) {
     }
 
     /**
-     * تحديث السكربتات الأربعة من GitHub إلى rootfs/usr/local/bin.
-     * يعيد تقريراً نصياً لكل سكربت (نجح/فشل + السبب).
+     * يستعيد السكربتات المضمّنة في APK الموقّع إلى rootfs/usr/local/bin.
+     * قرار أمان: لا تُجلب سكربتات قابلة للتنفيذ من فرع بعيد بلا توقيع أو
+     * بصمة مثبتة؛ تحديثها يكون عبر APK موقّع جديد فقط.
      */
     fun updateScripts(): String {
         val binDir = File(context.filesDir, "ubuntu-rootfs/usr/local/bin")
@@ -111,24 +136,26 @@ class UpdateManager(private val context: Context) {
             return "Ubuntu غير مثبّت بعد — ثبّته أولاً ثم حدّث السكربتات."
         }
         binDir.mkdirs()
+        val names = context.assets.list("scripts")?.filter { it.endsWith(".sh") || it.endsWith(".py") }?.sorted().orEmpty()
+        if (names.isEmpty()) return "تعذّر تحديث السكربتات."
         val results = mutableListOf<String>()
-        for (name in SCRIPT_NAMES) {
+        for (name in names) {
             try {
-                val text = fetchText("$SCRIPTS_BASE_URL/$name")
-                if (!text.startsWith("#!")) throw IllegalStateException("محتوى غير صالح")
+                val bytes = context.assets.open("scripts/$name").use { it.readBytes() }
+                if (!bytes.decodeToString().startsWith("#!")) throw IllegalStateException("محتوى غير صالح")
                 val target = File(binDir, name)
                 val tmp = File(binDir, "$name.tmp")
-                tmp.writeText(text)
-                if (!tmp.renameTo(target)) {
-                    target.writeText(text)
-                    tmp.delete()
+                tmp.writeBytes(bytes)
+                try { Os.chmod(tmp.absolutePath, 0x1ED) } catch (_: Exception) {
+                    tmp.setExecutable(true, false)
                 }
-                try { Os.chmod(target.absolutePath, 0x1ED) } catch (_: Exception) {
-                    target.setExecutable(true, false)
+                if (!tmp.renameTo(target)) {
+                    tmp.delete()
+                    throw IllegalStateException("تعذّر تحديث $name")
                 }
                 results += "✓ $name"
             } catch (e: Exception) {
-                results += "✗ $name: ${e.message}"
+                results += "✗ $name: تعذّر التحديث"
             }
         }
         return "تحديث السكربتات:\n" + results.joinToString("\n")
@@ -159,11 +186,5 @@ class UpdateManager(private val context: Context) {
     companion object {
         const val MANIFEST_URL =
             "https://raw.githubusercontent.com/rodfin009/hermes-android/main/update.json"
-        const val SCRIPTS_BASE_URL =
-            "https://raw.githubusercontent.com/rodfin009/hermes-android/main/app-scaffold/app/src/main/assets/scripts"
-        val SCRIPT_NAMES = listOf(
-            "setup-ubuntu.sh", "install-hermes.sh",
-            "hermes-supervisor.sh", "nextjs-smoke.sh"
-        )
     }
 }

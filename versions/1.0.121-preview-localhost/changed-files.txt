@@ -1,0 +1,7 @@
+.github/workflows/screenshots.yml
+capture-screenshots.sh
+app-scaffold/app/src/main/java/com/hermes/android/ui/BrowserScreen.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/HermesApp.kt
+versions/1.0.121-preview-localhost/README.md
+versions/1.0.121-preview-localhost/changed-files.txt
+STATE.md

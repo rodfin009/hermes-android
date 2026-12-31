@@ -73,7 +73,7 @@ enum class Destination(val label: String, @DrawableRes val icon: Int) {
     MORE("حالة النظام", HermesIcons.More),
     PROVIDERS("المزوّدون والنماذج", HermesIcons.Providers),
     SKILLS("المهارات والذاكرة", HermesIcons.Skills),
-    GATEWAYS("بوابات", HermesIcons.Gateways),
+    GATEWAYS("Gateway", HermesIcons.Gateways),
     SETTINGS("إعدادات", HermesIcons.Settings)
 }
 
@@ -177,11 +177,11 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
-        ScreenTitle("حالة النظام", "كل ما يعمل في الخلفية داخل Ubuntu، في مكان واحد.")
+        ScreenTitle("حالة النظام", "حالة النظام والخدمات")
         SectionCard("الحالة") {
             StatusLine("Ubuntu", state.ubuntuState)
-            StatusLine("مساعد Hermes", state.hermesState)
-            StatusLine("Gateway (المراسلة والمهام)", state.gatewayState)
+            StatusLine("وكيل Hermes", state.hermesState)
+            StatusLine("Gateway", state.gatewayState)
             StatusLine("خدمة الخلفية", state.serviceState)
             AnimatedVisibility(state.gatewayState == RunState.STARTING) { LoadingRow("جارٍ إقلاع Gateway…") }
             AnimatedVisibility(state.ubuntuState == RunState.NOT_INSTALLED || state.installing) {
@@ -223,9 +223,9 @@ fun HermesScreen(state: HermesUiState, go: (Destination) -> Unit, onAskAgent: (S
             QuickAction(HermesIcons.Backup, "نسخ احتياطي", "تصدير بيانات Hermes", Modifier.weight(1f).fillMaxHeight()) { state.backup() }
             QuickAction(HermesIcons.HealthCheck, "فحص صحي", "تشخيص وإصلاح تلقائي", Modifier.weight(1f).fillMaxHeight()) { state.healthCheck() }
         }
-        SectionCard("ما يعمل الآن") {
+        SectionCard("الخدمات الجارية") {
             val labels = listOf(
-                "مساعد Hermes" to "المحادثة والمهام في الخلفية",
+                "وكيل Hermes" to "المحادثة والمهام في الخلفية",
                 "خادم المعاينة" to "مشروع الويب على المنفذ ${state.previewPort}",
                 "الطرفية" to "جلسة أوامر داخل Ubuntu"
             )
@@ -324,7 +324,7 @@ fun TerminalScreen(state: HermesUiState) {
             .padding(HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        ScreenTitle("الطرفية", "bash وhermes داخل Ubuntu. الجلسة تعيش خارج الواجهة.")
+        ScreenTitle("الطرفية", "طرفية Ubuntu. تستمر الجلسة عند مغادرة الشاشة.")
         ChipRow(
             listOf("جلسة 1", "جلسة 2", "Hermes TUI"),
             if (state.terminalSession == 3) "Hermes TUI" else "جلسة ${state.terminalSession}"

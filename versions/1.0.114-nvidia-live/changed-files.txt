@@ -1,0 +1,16 @@
+app-scaffold/app/src/main/java/com/hermes/android/oauth/OAuthEngine.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/UiState.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/LinksScreen.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/ChatScreen.kt
+app-scaffold/app/src/main/java/com/hermes/android/net/HermesApiClient.kt
+app-scaffold/app/build.gradle.kts
+capture-screenshots.sh
+mock-gateway.py
+.github/workflows/screenshots.yml
+OAUTH-REGISTRATION.md
+STATE.md
+consultants/chat-ux-live/audit.md
+versions/1.0.113-google-authorization/README.md
+versions/1.0.113-google-authorization/changed-files.txt
+versions/1.0.114-nvidia-live/README.md
+versions/1.0.114-nvidia-live/changed-files.txt

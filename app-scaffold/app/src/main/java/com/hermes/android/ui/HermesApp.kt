@@ -1,5 +1,7 @@
 package com.hermes.android.ui
 
+import com.hermes.android.BuildConfig
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -34,7 +36,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -55,6 +62,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -69,16 +78,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class HermesRoute {
-    CHAT, PREVIEW, TASKS, SKILLS, MORE, SETTINGS, PROVIDERS, GATEWAYS, LINKS, TERMINAL
+    CHAT, PREVIEW, BROWSER, TASKS, SKILLS, MORE, SETTINGS, PROVIDERS, GATEWAYS, LINKS, TERMINAL
 }
 
 fun HermesRoute.iconRes(): Int = when (this) {
     HermesRoute.CHAT -> HermesIcons.Chat
     HermesRoute.PREVIEW -> HermesIcons.Preview
+    HermesRoute.BROWSER -> HermesIcons.Globe
     HermesRoute.TASKS -> HermesIcons.Tasks
     HermesRoute.SKILLS -> HermesIcons.Skills
     HermesRoute.MORE -> HermesIcons.System
@@ -92,12 +103,13 @@ fun HermesRoute.iconRes(): Int = when (this) {
 fun HermesRoute.labelAr(): String = when (this) {
     HermesRoute.CHAT -> "المحادثة"
     HermesRoute.PREVIEW -> "المعاينة"
+    HermesRoute.BROWSER -> "المتصفح"
     HermesRoute.TASKS -> "المهام"
     HermesRoute.SKILLS -> "المهارات"
     HermesRoute.MORE -> "حالة النظام"
     HermesRoute.SETTINGS -> "الإعدادات"
     HermesRoute.PROVIDERS -> "المزوّدون والنماذج"
-    HermesRoute.GATEWAYS -> "البوابات"
+    HermesRoute.GATEWAYS -> "Gateway"
     HermesRoute.LINKS -> "الروابط"
     HermesRoute.TERMINAL -> "الطرفية"
 }
@@ -107,7 +119,7 @@ private const val ACCENT_KEY = "accent_color"
 private const val DIRECTION_KEY = "visual_direction"
 
 @Composable
-fun HermesApp() {
+fun HermesApp(pendingOAuthIntent: android.content.Intent? = null, consumeOAuthIntent: () -> Unit = {}) {
     val appContext = LocalContext.current.applicationContext
     val activity = LocalContext.current as? ComponentActivity
     val state = remember(activity) {
@@ -133,57 +145,69 @@ fun HermesApp() {
     // مسار التحقق التجريبي: extras من الـIntent (بدون مفتاح API).
     LaunchedEffect(Unit) {
         val intent = activity?.intent
-        if (intent?.getBooleanExtra("hermes_seed_thinking", false) == true ||
+        val seedsAllowed = BuildConfig.DEBUG
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_thinking", false) == true ||
             intent?.getBooleanExtra("seedDebugThinking", false) == true
-        ) {
+        ) ) {
             state.seedDebugThinking()
             state.seedDebugReasoning("medium")
         }
-        if (intent?.getBooleanExtra("hermes_seed_discovery", false) == true) {
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_discovery", false) == true) ) {
             state.seedDebugDiscovery()
         }
-        if (intent?.getBooleanExtra("seedDebugModels", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("seedDebugModels", false) == true ||
             intent?.getBooleanExtra("hermes_seed_models", false) == true
-        ) {
+        ) ) {
             state.seedDebugModels()
         }
-        if (intent?.getBooleanExtra("hermes_seed_streaming", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_streaming", false) == true ||
             intent?.getBooleanExtra("seedDebugStreaming", false) == true
-        ) {
+        ) ) {
             state.seedDebugStreaming()
             state.seedDebugReasoning("medium")
         }
-        if (intent?.getBooleanExtra("hermes_seed_tools", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_tools", false) == true ||
             intent?.getBooleanExtra("seedDebugTools", false) == true
-        ) {
+        ) ) {
             state.seedDebugTools()
         }
-        if (intent?.getBooleanExtra("hermes_seed_memory_saved", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_memory_saved", false) == true ||
             intent?.getBooleanExtra("seedDebugMemorySaved", false) == true
-        ) {
+        ) ) {
             state.seedDebugMemorySaved()
         }
-        if (intent?.getBooleanExtra("seedDebugAttachments", false) == true) {
+        if (seedsAllowed && (intent?.getBooleanExtra("seedDebugAttachments", false) == true) ) {
             state.seedDebugAttachments()
         }
-        if (intent?.getBooleanExtra("seedDebugLinks", false) == true ||
+        if (seedsAllowed && intent?.getBooleanExtra("seedDebugAttachmentCancel", false) == true) {
+            state.seedDebugAttachmentCancel()
+        }
+        if (seedsAllowed && (intent?.getBooleanExtra("seedDebugLinks", false) == true ||
             intent?.getBooleanExtra("hermes_seed_links", false) == true
-        ) {
+        ) ) {
             state.seedDebugLinks()
         }
         intent?.data?.takeIf { it.scheme == "hermes" && it.host == "oauth" }
             ?.let { state.handleOAuthRedirect(it) }
-        if (intent?.getBooleanExtra("seedDebugLongConversation", false) == true ||
+        if (seedsAllowed) {
+            val brokerPhase = intent?.getIntExtra("seedDebugBrokerProof", 0) ?: 0
+            if (brokerPhase in 1..5) state.seedDebugBrokerProof(brokerPhase)
+        }
+        if (seedsAllowed && (intent?.getBooleanExtra("seedDebugLongConversation", false) == true ||
             intent?.getBooleanExtra("hermes_seed_long_conversation", false) == true
-        ) {
+        ) ) {
             state.seedDebugLongConversation()
             state.seedDebugReasoning("medium")
         }
-        if (intent?.getBooleanExtra("hermes_seed_session_restore", false) == true ||
+        if (seedsAllowed && (intent?.getBooleanExtra("hermes_seed_session_restore", false) == true ||
             intent?.getBooleanExtra("seedDebugSessionArchiveRestore", false) == true
-        ) {
+        ) ) {
             state.seedDebugSessionArchiveRestore()
         }
+    }
+    LaunchedEffect(pendingOAuthIntent) {
+        pendingOAuthIntent?.data?.takeIf { it.scheme == "hermes" && it.host == "oauth" }
+            ?.let { state.handleOAuthRedirect(it); consumeOAuthIntent() }
     }
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
     var backStack by rememberSaveable(
@@ -336,7 +360,12 @@ fun HermesApp() {
     }
 
     fun newChat() {
-        if (!state.debugSeeded) ChatSessions.archive(appContext, state.messages.toList())
+        if (state.chatBusy) { state.banner = "أوقف الرد الحالي قبل بدء محادثة جديدة."; return }
+        if (!state.debugSeeded) {
+            val snapshot = state.messages.toList()
+            val sessionId = ChatSessions.currentId(appContext)
+            scope.launch(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot, sessionId) }
+        }
         ChatSessions.rotate(appContext)
         state.newChat()
         state.banner = "بدأت محادثة جديدة."
@@ -349,8 +378,17 @@ fun HermesApp() {
 
     val sessionSize = state.messages.size
     val sessionLastDone = state.messages.lastOrNull()?.done
-    LaunchedEffect(sessionSize, sessionLastDone, state.debugSeeded) {
+    // أرشف أثناء البث كل 5000 حرف وعند الاكتمال، على IO، حتى لا يضيع الرد الجزئي.
+    val sessionTextBucket = (state.messages.lastOrNull()?.text?.length ?: 0) / 5000
+    LaunchedEffect(sessionSize, sessionLastDone, sessionTextBucket, state.debugSeeded) {
         if (sessionSize > 0 && !state.debugSeeded) {
+            val snapshot = state.messages.toList()
+            withContext(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot) }
+        }
+    }
+    LaunchedEffect(state.chatBusy, state.debugSeeded) {
+        while (state.chatBusy && !state.debugSeeded) {
+            delay(5_000)
             val snapshot = state.messages.toList()
             withContext(Dispatchers.IO) { ChatSessions.archive(appContext, snapshot) }
         }
@@ -383,6 +421,15 @@ fun HermesApp() {
             val contentDirection = if (state.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalHermesAccent provides accent) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    if (state.onboardingNeeded) {
+                        OnboardingWizard(
+                            state = state,
+                            onOpenProviders = {
+                                providerAutoEdit = true
+                                push(HermesRoute.PROVIDERS)
+                            }
+                        )
+                    }
                     ModalNavigationDrawer(
                         drawerState = drawerState,
                         drawerContent = {
@@ -416,6 +463,29 @@ fun HermesApp() {
                                         .padding(padding)
                                 ) {
                                     Banner(state.banner) { state.banner = null }
+                                    state.pendingLinkApproval?.let { req ->
+                                        AlertDialog(
+                                            onDismissRequest = { state.resolveLinkApproval(false) },
+                                            title = { Text("إذن إجراء على ${req.serviceName}") },
+                                            text = {
+                                                Text(
+                                                    "يطلب الوكيل ${if (req.kind == "write") "كتابة" else "قراءة"} " +
+                                                        "بحساب ${req.accountLabel}: ${req.method} ${req.path}" +
+                                                        if (req.bodyPreview.isNotBlank()) "\nالمحتوى: ${req.bodyPreview}" else ""
+                                                )
+                                            },
+                                            confirmButton = {
+                                                TextButton(onClick = { state.resolveLinkApproval(true) }) {
+                                                    Text("سماح مرة واحدة")
+                                                }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { state.resolveLinkApproval(false) }) {
+                                                    Text("رفض")
+                                                }
+                                            }
+                                        )
+                                    }
                                     AnimatedContent(
                                         targetState = route,
                                         transitionSpec = {
@@ -439,7 +509,9 @@ fun HermesApp() {
                                                 }
                                             )
                                             HermesRoute.PREVIEW ->
-                                                PreviewScreen(state, ::goBack, ::askAndGo)
+                                                BrowserScreen(state, ::goBack, preview = true)
+                                            HermesRoute.BROWSER ->
+                                                BrowserScreen(state, ::goBack)
                                             HermesRoute.TASKS ->
                                                 TasksScreen(state, ::askAndGo)
                                             HermesRoute.SKILLS ->
@@ -571,6 +643,23 @@ private fun HermesHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Box(
+                        Modifier.size(8.dp).clip(CircleShape).background(
+                            when (state.gatewayState) {
+                                RunState.RUNNING -> MaterialTheme.semanticColors.success
+                                RunState.STARTING -> MaterialTheme.semanticColors.warning
+                                else -> MaterialTheme.colorScheme.error
+                            }
+                        )
+                    )
+                    if (state.gatewayState != RunState.RUNNING) {
+                        Text(
+                            statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                     Text(
                         shortName,
                         style = MaterialTheme.typography.titleMedium,
@@ -616,3 +705,93 @@ private fun HermesHeader(
         )
     }
 }
+
+/** معالج أول تشغيل: تثبيت ثم مزوّد ثم مساحة عمل ثم أذونات. كل خطوة قابلة للتخطي. */
+@Composable
+private fun OnboardingWizard(state: HermesUiState, onOpenProviders: () -> Unit) {
+    val step = state.onboardingStep.coerceIn(0, 3)
+    var projectName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { /* لا إغلاق بالخارج: التخطي صريح */ },
+        title = {
+            Text(
+                when (step) {
+                    0 -> "تثبيت Hermes"
+                    1 -> "اختر المزوّد والنموذج"
+                    2 -> "مساحة عملك"
+                    else -> "الأذونات"
+                }
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
+                Text("الخطوة ${step + 1} من 4",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                when (step) {
+                    0 -> {
+                        Text("يُثبَّت Ubuntu وHermes داخل التطبيق (نحو 6 غيغابايت). " +
+                            "يستمر التثبيت في الخلفية.")
+                        if (state.installing || state.ubuntuState == RunState.STARTING) {
+                            LinearProgressIndicator(
+                                progress = { state.installProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(state.installLog.ifBlank { "جارٍ التثبيت…" },
+                                style = MaterialTheme.typography.bodySmall)
+                        } else if (state.ubuntuState == RunState.RUNNING) {
+                            Text("اكتمل التثبيت")
+                        } else {
+                            if (state.installLog.isNotBlank()) {
+                                Text(state.installLog,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("لم يبدأ التثبيت بعد أو توقف.")
+                            Button(onClick = { state.startInstall() }) { Text("بدء التثبيت") }
+                        }
+                    }
+                    1 -> {
+                        Text("المزوّد الحالي: ${state.provider}" +
+                            if (state.modelName.isBlank()) " · لم يُختر نموذج بعد"
+                            else " · النموذج: ${state.modelName}")
+                        if (state.providerMissingKey) {
+                            Text("مفتاح API غير مُدخل",
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                        Button(onClick = onOpenProviders) { Text("فتح المزوّدين والنماذج") }
+                    }
+                    2 -> {
+                        Text("تُحفظ المشاريع في مساحة العمل: ${state.workspacePath}. " +
+                            "سمِّ مشروعك الأول أو اتركه فارغاً.")
+                        OutlinedTextField(
+                            value = projectName,
+                            onValueChange = { projectName = it },
+                            label = { Text("اسم المشروع (عربي مسموح)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    else -> {
+                        Text("الإشعارات: ${if (state.notificationsGranted) "مسموحة" else "غير مسموحة"} · " +
+                            "استثناء البطارية: ${if (state.batteryExempt) "مفعّل" else "غير مفعّل"}. " +
+                            "يمكن ضبطهما لاحقاً من الإعدادات.")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (step == 2 && projectName.isNotBlank()) {
+                    state.setWorkspaceProject(projectName, true)
+                }
+                if (step >= 3) state.finishOnboarding()
+                else state.updateOnboardingStep(step + 1)
+            }) { Text(if (step >= 3) "إنهاء" else "التالي") }
+        },
+        dismissButton = {
+            TextButton(onClick = { state.finishOnboarding() }) { Text("تخطي الكل") }
+        }
+    )
+}
+

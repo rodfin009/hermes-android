@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Installs Hermes Agent INSIDE Ubuntu as a normal Linux install, then
 # enables its OpenAI-compatible API server on 127.0.0.1:8642 for the app UI.
-# Official installer: curl -fsSL https://hermesagent.com/install.sh | bash
-# (downloaded to a file first so the app can log/hash it before running).
+# Official installer scripts/install.sh at pinned commit, SHA-256 verified before execution.
 # API server config per https://hermesagent.com/docs/user-guide/features/api-server
-# TODO(release): pin a Hermes version; updates stay optional (hermes update).
+# Pinned: Hermes v1.1.2 commit d8778557d325ba4ad5c7da02ec9717c7e7b72e66
+# (latest stable release 2026-12-28). Updates stay optional (hermes update).
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 export HOME="${HOME:-/root}"
@@ -21,11 +21,17 @@ if command -v hermes >/dev/null 2>&1; then
 else
   tmp="$(mktemp)"
   trap 'rm -f "$tmp"' EXIT
-  curl -fsSL https://hermesagent.com/install.sh -o "$tmp"
+  curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/scripts/install.sh -o "$tmp"
   # The official installer can fail at its final "app products or command
   # publication" step inside PRoot even when Hermes itself installed fine.
   # Tolerate that: success is decided by `hermes --version` below.
-  bash "$tmp" || echo "official installer exited non-zero; verifying hermes binary..."
+  actual="$(sha256sum "$tmp" | cut -d' ' -f1)"
+  echo "installer sha256: $actual"
+  [ "$actual" = "3ed57075cda8a8301b3f39347852db0dbaad6fdd9c2f3c92c8719fd7b93cb084" ] || { echo "installer sha256 mismatch; refusing to execute" >&2; exit 1; }
+  bash "$tmp" --commit d8778557d325ba4ad5c7da02ec9717c7e7b72e66 \
+    --non-interactive --skip-browser --skip-computer-use \
+    --no-gateway-service \
+    || echo "official installer exited non-zero; verifying hermes binary..."
   hash -r
 fi
 command -v hermes >/dev/null 2>&1 || { echo "hermes not on PATH after install" >&2; exit 1; }

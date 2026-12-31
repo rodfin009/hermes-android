@@ -34,16 +34,28 @@ Copy Client ID → LINEAR_CLIENT_ID. Do not copy the secret anywhere.
 Needs a Google Cloud project + OAuth consent screen (External; while in
 Testing only listed test users can connect; publishing needs Google
 verification for sensitive/restricted scopes like gmail).
-Current code uses loopback `http://127.0.0.1:8765/oauth2redirect`, which
-only a **Desktop app** client supports — and Google requires that
-client's secret at token exchange, which must not ship in the APK.
-Secretless options: (a) iOS-type client, bundle ID `com.hermes.android`,
-redirect = reversed client ID scheme (needs manifest intent-filter with
-that scheme added after registration, unverified on Android), or
-(b) Android-type client (package `com.hermes.android`, SHA-1
-`09:8B:0B:8A:73:73:52:6D:ED:BA:ED:38:A0:B8:C5:4B:1C:0D:81:4E`) +
-Play services AuthorizationClient in code (no browser redirect).
-Until one is implemented/verified, Google stays unconfigured honestly.
+Registered 2026-12-28: project `hermes-android-links`, consent screen in
+Testing (owner is a test user; public release still needs Google
+verification for sensitive/restricted scopes, and Testing refresh tokens
+typically expire in 7 days), Android-type client (package
+`com.hermes.android`, SHA-1
+`09:8B:0B:8A:73:73:52:6D:ED:BA:ED:38:A0:B8:C5:4B:1C:0D:81:4E`), APIs
+enabled: Gmail/Calendar/Drive/Docs/Sheets/Contacts/Tasks. Client ID is
+`GOOGLE_ANDROID_CLIENT_ID` in HermesOAuthClients (public value).
+Implemented 2026-12-29 (internal 1.0.113, emulator only, NOT published):
+Connect for each Google service runs Play services AuthorizationClient
+(`GoogleAuthorization` in oauth/OAuthEngine.kt) with that service's
+scopes plus userinfo.email; consent/account UI is Google's own, result
+(approve/deny/cancel) handled in UiState/LinksScreen, access token saved
+to `~/.hermes/.env` like other links, account verified via userinfo,
+Connect becomes View. AuthorizationClient returns a short-lived access
+token only (no refresh token): on 401 the app silently re-authorizes
+once while consent stands, else asks the user to tap Connect again.
+Disconnect clears the cached token and deletes it locally; the grant
+itself remains removable only in the Google account. Emulator APKs in
+the screenshots workflow are signed with the Hermes key so the SHA-1
+matches the registered Android client. Real-account consent and
+real-device behavior remain unverified until tested on Riyad's phone.
 
 ## Outlook / Microsoft (public client PKCE, no secret)
 entra.microsoft.com → App registrations → New registration.

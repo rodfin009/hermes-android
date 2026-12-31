@@ -25,6 +25,25 @@ object Prefs {
     fun setTaskNotifications(context: Context, v: Boolean) =
         prefs(context).edit().putBoolean("taskNotifications", v).apply()
 
+    fun workspacePath(context: Context): String =
+        prefs(context).getString("workspacePath", "~/workspace") ?: "~/workspace"
+    fun setWorkspacePath(context: Context, v: String) =
+        prefs(context).edit().putString("workspacePath", v).apply()
+
+    fun gitName(context: Context): String = prefs(context).getString("gitName", "") ?: ""
+    fun gitEmail(context: Context): String = prefs(context).getString("gitEmail", "") ?: ""
+    fun setGitIdentity(context: Context, name: String, email: String) =
+        prefs(context).edit().putString("gitName", name).putString("gitEmail", email).apply()
+
+    fun onboardingDone(context: Context): Boolean =
+        prefs(context).getBoolean("onboardingDone", false)
+    fun setOnboardingDone(context: Context, v: Boolean) =
+        prefs(context).edit().putBoolean("onboardingDone", v).apply()
+    fun onboardingStep(context: Context): Int =
+        prefs(context).getInt("onboardingStep", 0)
+    fun setOnboardingStep(context: Context, v: Int) =
+        prefs(context).edit().putInt("onboardingStep", v).apply()
+
     fun provider(context: Context): String =
         prefs(context).getString("provider", "OpenRouter") ?: "OpenRouter"
     fun setProvider(context: Context, v: String) =

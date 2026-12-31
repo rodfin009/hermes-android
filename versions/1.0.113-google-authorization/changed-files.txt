@@ -1,0 +1,10 @@
+app-scaffold/app/src/main/java/com/hermes/android/oauth/OAuthEngine.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/UiState.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/LinksScreen.kt
+app-scaffold/app/build.gradle.kts
+capture-screenshots.sh
+.github/workflows/screenshots.yml
+OAUTH-REGISTRATION.md
+STATE.md
+versions/1.0.113-google-authorization/README.md
+versions/1.0.113-google-authorization/changed-files.txt

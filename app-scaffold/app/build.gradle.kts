@@ -46,7 +46,11 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    lint {
+        // Detector crashes with IncompatibleClassChangeError on current Kotlin/lifecycle combo.
+        disable += setOf("NullSafeMutableLiveData", "ExpiredTargetSdkVersion") // targetSdk 28 intentional for PRoot exec, direct distribution not Play
+    }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"; jniLibs { useLegacyPackaging = true } }
 }
 configurations.all {
@@ -65,6 +69,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    // Google ربط عبر AuthorizationClient (Play services Identity)
+    implementation("com.google.android.gms:play-services-auth:21.5.1")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Professional UI libraries (research/ui-libraries.md)
     // Single icon set: Lucide (drawable resources, referenced only via

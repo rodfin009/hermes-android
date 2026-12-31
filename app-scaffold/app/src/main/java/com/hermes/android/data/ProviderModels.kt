@@ -42,7 +42,7 @@ object HermesProviders {
     private fun oauth(id: String, name: String) = HermesProvider(
         id, name, ProviderAuth.OAUTH, null, null,
         noteAr = "هذا المزوّد يعتمد تسجيل دخول OAuth لا مفتاح API. " +
-            "يمكنك اختيار النموذج وحفظه هنا، ويُكمل Hermes تسجيل الدخول عند أول استخدام."
+            "اختر النموذج واحفظه هنا، ويُكمل Hermes تسجيل الدخول عند أول استخدام."
     )
 
     /** الـ41 مزوّداً الأصليين بنفس الأسماء والترتيب — لا يُحذف أحد. */
@@ -57,7 +57,7 @@ object HermesProviders {
         apiKey("openrouter", "OpenRouter", "OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"),
         apiKey(
             "ramp-router", "Ramp Router", "RAMP_API_KEY", null,
-            noteAr = "أدخل Base URL الخاص بحسابك لاكتشاف النماذج، أو اكتب النموذج يدوياً."
+            noteAr = "أدخل عنوان الخادم (Base URL) لاكتشاف النماذج، أو اكتب النموذج يدوياً."
         ),
         apiKey("fireworks", "Fireworks AI", "FIREWORKS_API_KEY", "https://api.fireworks.ai/inference/v1"),
         apiKey("novita", "NovitaAI", "NOVITA_API_KEY", "https://api.novita.ai/openai/v1"),
@@ -77,7 +77,7 @@ object HermesProviders {
         ),
         apiKey(
             "actual-computer", "Actual Computer", "ACTUAL_API_KEY", null,
-            noteAr = "أدخل Base URL الخاص بحسابك لاكتشاف النماذج، أو اكتب النموذج يدوياً."
+            noteAr = "أدخل عنوان الخادم (Base URL) لاكتشاف النماذج، أو اكتب النموذج يدوياً."
         ),
         apiKey("minimax", "MiniMax", "MINIMAX_API_KEY", "https://api.minimax.io/v1"),
         apiKey(
@@ -103,16 +103,16 @@ object HermesProviders {
         apiKey("xiaomi-mimo", "Xiaomi MiMo", "MIMO_API_KEY", "https://api.xiaomimimo.com/v1"),
         apiKey(
             "tencent-tokenhub", "Tencent TokenHub", "TENCENT_API_KEY", null,
-            noteAr = "أدخل Base URL الخاص بحسابك لاكتشاف النماذج، أو اكتب النموذج يدوياً."
+            noteAr = "أدخل عنوان الخادم (Base URL) لاكتشاف النماذج، أو اكتب النموذج يدوياً."
         ),
         apiKey(
             "tencent-tokenplan", "Tencent TokenPlan", "TENCENT_API_KEY", null,
-            noteAr = "أدخل Base URL الخاص بحسابك لاكتشاف النماذج، أو اكتب النموذج يدوياً."
+            noteAr = "أدخل عنوان الخادم (Base URL) لاكتشاف النماذج، أو اكتب النموذج يدوياً."
         ),
         apiKey("opencode-zen", "OpenCode Zen", "OPENCODE_API_KEY", "https://opencode.ai/zen/v1"),
         apiKey(
             "commandcode", "CommandCode", "COMMANDCODE_API_KEY", null,
-            noteAr = "أدخل Base URL الخاص بحسابك لاكتشاف النماذج، أو اكتب النموذج يدوياً."
+            noteAr = "أدخل عنوان الخادم (Base URL) لاكتشاف النماذج، أو اكتب النموذج يدوياً."
         ),
         apiKey("opencode-go", "OpenCode Go", "OPENCODE_API_KEY", "https://opencode.ai/zen/go/v1"),
         apiKey("deepseek", "DeepSeek", "DEEPSEEK_API_KEY", "https://api.deepseek.com/v1"),
@@ -124,19 +124,19 @@ object HermesProviders {
         HermesProvider(
             "vertex-ai", "Google Vertex AI", ProviderAuth.CLOUD, null, null,
             noteAr = "Vertex AI يعتمد بيانات اعتماد Google Cloud (مشروع/منطقة/ADC) لا مفتاح API واحداً. " +
-                "يمكنك حفظ النموذج هنا، وتُضبط بيانات الاعتماد في بيئة Hermes."
+                "احفظ النموذج هنا، وتُضبط بيانات الاعتماد في بيئة Hermes."
         ),
         apiKey("openai", "OpenAI API", "OPENAI_API_KEY", "https://api.openai.com/v1"),
         apiKey(
             "azure-ai-foundry", "Azure AI Foundry", "AZURE_API_KEY", null,
-            noteAr = "أدخل Endpoint مورد Azure الخاص بك، مثال: " +
+            noteAr = "أدخل عنوان مورد Azure، مثال: " +
                 "https://<resource>.openai.azure.com/openai/v1",
             headerStyle = ApiKeyHeaderStyle.AZURE_API_KEY
         ),
         HermesProvider(
             "aws-bedrock", "AWS Bedrock", ProviderAuth.CLOUD, null, null,
             noteAr = "Bedrock يعتمد بيانات اعتماد AWS (Access Key/Secret/Region) لا مفتاح API واحداً. " +
-                "يمكنك حفظ النموذج هنا، وتُضبط بيانات الاعتماد في بيئة Hermes."
+                "احفظ النموذج هنا، وتُضبط بيانات الاعتماد في بيئة Hermes."
         ),
         apiKey("nvidia", "NVIDIA Build", "NVIDIA_API_KEY", "https://integrate.api.nvidia.com/v1"),
         apiKey("ollama-cloud", "Ollama Cloud", "OLLAMA_API_KEY", "https://ollama.com/v1"),
@@ -153,7 +153,7 @@ object HermesProviders {
     val custom: HermesProvider = HermesProvider(
         "custom", "Custom", ProviderAuth.CUSTOM,
         "CUSTOM_API_KEY", null,
-        noteAr = "أي نقطة OpenAI-compatible: أدخل Base URL (مثال https://example.com/v1) " +
+        noteAr = "أي خادم متوافق مع OpenAI: أدخل عنوان الخادم (مثال https://example.com/v1) " +
             "ومفتاحاً إن طلبته النقطة، ثم اكتشف النماذج أو اكتب النموذج يدوياً."
     )
 
@@ -247,7 +247,7 @@ class ProviderConfigStore(private val context: Context) {
                 validateBaseUrl(cleanBase)
             }
             if (provider.isCustom && cleanBase == null) {
-                throw ProviderException("المزوّد Custom يحتاج Base URL، مثال: https://example.com/v1")
+                throw ProviderException("المزوّد Custom يحتاج عنوان خادم، مثال: https://example.com/v1")
             }
             val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
             if (cleanKey != null) {
@@ -262,7 +262,7 @@ class ProviderConfigStore(private val context: Context) {
         } catch (e: ProviderException) {
             Result.failure(e)
         } catch (e: Exception) {
-            Result.failure(ProviderException("تعذّر الحفظ داخل Ubuntu: ${e.message ?: "خطأ غير معروف"}"))
+            Result.failure(ProviderException("تعذّر الحفظ داخل Ubuntu. أعد المحاولة."))
         }
     }
 
@@ -277,7 +277,7 @@ class ProviderConfigStore(private val context: Context) {
             }
             Result.success(Unit)
         } catch (e: Exception) {
-            Result.failure(ProviderException("تعذّر حذف المفتاح: ${e.message ?: "خطأ غير معروف"}"))
+            Result.failure(ProviderException("تعذّر حذف المفتاح. أعد المحاولة."))
         }
     }
 
@@ -390,13 +390,12 @@ class ProviderConfigStore(private val context: Context) {
 
     private fun validateBaseUrl(baseUrl: String) {
         val url = try { URL(baseUrl) } catch (_: Exception) {
-            throw ProviderException("Base URL غير صالح: اكتبه كاملاً، مثال https://example.com/v1")
+            throw ProviderException("عنوان الخادم غير صالح: اكتبه كاملاً، مثال https://example.com/v1")
         }
-        if (url.protocol != "https" && url.protocol != "http") {
-            throw ProviderException("Base URL يجب أن يبدأ بـ https:// (أو http:// لخادم محلي).")
-        }
-        if (url.host.isNullOrBlank()) {
-            throw ProviderException("Base URL بلا اسم مضيف؛ راجعه ثم حاول مجدداً.")
+        val isLoopback = url.host.equals("localhost", true) || url.host == "::1" || url.host == "[::1]" || url.host.matches(Regex("""127\.\d{1,3}\.\d{1,3}\.\d{1,3}"""))
+        if ((url.protocol != "https" && !(url.protocol == "http" && isLoopback)) || url.host.isNullOrBlank() ||
+            !url.userInfo.isNullOrBlank() || !url.query.isNullOrBlank() || !url.ref.isNullOrBlank()) {
+            throw ProviderException("عنوان الخادم يجب أن يبدأ بـ https:// (أو http:// لخادم محلي) وبلا بيانات دخول أو استعلام.")
         }
     }
 }
@@ -409,7 +408,7 @@ object ModelDiscovery {
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         val base = normalizeBaseUrl(baseUrl)
             ?: return@withContext Result.failure(
-                ProviderException("أدخل Base URL صالحاً أولاً، مثال: https://example.com/v1")
+                ProviderException("أدخل عنوان خادم صالحاً أولاً، مثال: https://example.com/v1")
             )
         var conn: HttpURLConnection? = null
         try {
@@ -439,15 +438,15 @@ object ModelDiscovery {
             val models = parseModels(body)
             if (models.isEmpty()) {
                 Result.failure(
-                    ProviderException("ردّت النقطة لكن بلا نماذج في القائمة. جرّب Base URL آخر أو اكتب النموذج يدوياً.")
+                    ProviderException("لم يُرجع الخادم نماذج. تحقق من العنوان أو اكتب النموذج يدوياً.")
                 )
             } else Result.success(models)
         } catch (e: SocketTimeoutException) {
             Result.failure(ProviderException("انتهت مهلة الاتصال بالمزوّد. تحقق من الشبكة وحاول مجدداً، أو اكتب النموذج يدوياً."))
         } catch (e: UnknownHostException) {
-            Result.failure(ProviderException("تعذّر الوصول إلى مضيف المزوّد. راجع Base URL واتصال الإنترنت."))
+            Result.failure(ProviderException("تعذّر الوصول إلى خادم المزوّد. تحقق من العنوان والشبكة."))
         } catch (e: SSLException) {
-            Result.failure(ProviderException("فشل اتصال HTTPS بالمزوّد (شهادة/تشفير). راجع Base URL."))
+            Result.failure(ProviderException("تعذّر الاتصال الآمن بالمزوّد. تحقق من عنوان الخادم."))
         } catch (e: IOException) {
             val msg = e.message ?: ""
             if (msg.contains("cleartext", ignoreCase = true)) {
@@ -455,10 +454,10 @@ object ModelDiscovery {
                     ProviderException("HTTP غير المشفّر مسموح لـ127.0.0.1/localhost فقط. استخدم https:// أو خادماً محلياً.")
                 )
             } else {
-                Result.failure(ProviderException("تعذّر الاتصال بالمزوّد: ${msg.ifBlank { "خطأ شبكة" }}"))
+                Result.failure(ProviderException("تعذّر الاتصال بالمزوّد. تحقق من الشبكة وحاول مجدداً."))
             }
         } catch (e: Exception) {
-            Result.failure(ProviderException("تعذّر اكتشاف النماذج: ${e.message ?: "خطأ غير معروف"}"))
+            Result.failure(ProviderException("تعذّر اكتشاف النماذج. تحقق من العنوان وحاول مجدداً."))
         } finally {
             conn?.disconnect()
         }
@@ -473,17 +472,19 @@ object ModelDiscovery {
             }
         }
         val url = try { URL(base) } catch (_: Exception) { return null }
-        if ((url.protocol != "https" && url.protocol != "http") || url.host.isNullOrBlank()) return null
+        val isLoopback = url.host.equals("localhost", true) || url.host == "::1" || url.host == "[::1]" || url.host.matches(Regex("""127\.\d{1,3}\.\d{1,3}\.\d{1,3}"""))
+        if ((url.protocol != "https" && !(url.protocol == "http" && isLoopback)) || url.host.isNullOrBlank() ||
+            !url.userInfo.isNullOrBlank() || !url.query.isNullOrBlank() || !url.ref.isNullOrBlank()) return null
         return base
     }
 
     private fun httpErrorAr(code: Int): String = when (code) {
-        400 -> "رفض المزوّد الطلب (HTTP 400). راجع Base URL، أو اكتب النموذج يدوياً."
-        401, 403 -> "المفتاح مرفوض (HTTP $code). تأكد أن مفتاح API صحيح وله صلاحية، ثم حاول مجدداً."
-        404 -> "هذه النقطة لا تعرض قائمة نماذج (HTTP 404). راجع Base URL أو اكتب النموذج يدوياً."
+        400 -> "رفض المزوّد الطلب (400). تحقق من عنوان الخادم."
+        401, 403 -> "المفتاح مرفوض (HTTP $code). تأكد أن مفتاح API صحيح ومصرّح له، ثم حاول مجدداً."
+        404 -> "لا قائمة نماذج على هذا العنوان (404). تحقق من عنوان الخادم."
         429 -> "تجاوزت حد الطلبات لدى المزوّد (HTTP 429). انتظر قليلاً ثم حاول مجدداً."
         in 500..599 -> "خطأ من خادم المزوّد (HTTP $code). حاول لاحقاً أو اكتب النموذج يدوياً."
-        else -> "أعاد المزوّد HTTP $code عند طلب النماذج. راجع Base URL والمفتاح."
+        else -> "رفض المزوّد الطلب ($code). تحقق من عنوان الخادم والمفتاح."
     }
 
     private fun parseModels(body: String): List<String> {

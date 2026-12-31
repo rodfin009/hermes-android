@@ -157,7 +157,7 @@ fun inferToolFailure(preview: String): Boolean {
     return listOf(
         "traceback (most recent call last)", "exception:", "error:", "failed:",
         "command not found", "permission denied", "no such file or directory",
-        "خطأ:", "فشل:", "تعذّر", "تعذر"
+        "خطأ:", "فشل:", "تعذّر", "تعذّر"
     ).any { t.startsWith(it) || t.contains("\n$it") }
 }
 
@@ -166,6 +166,16 @@ fun MutableList<ChatActivityStep>.closeRunningTools(exceptId: String? = null) {
     for (i in indices) {
         val step = this[i]
         if (step.kind == ChatActivityStep.Kind.TOOL && step.running && step.id != exceptId) {
+            this[i] = step.copy(running = false)
+        }
+    }
+}
+
+/** بدء نص الرد يعني انتهاء التفكير: أغلقه حتى لا يبقى «يفكّر…» أثناء الكتابة. */
+fun MutableList<ChatActivityStep>.closeRunningReasoning() {
+    for (i in indices) {
+        val step = this[i]
+        if (step.kind == ChatActivityStep.Kind.REASONING && step.running) {
             this[i] = step.copy(running = false)
         }
     }
@@ -509,7 +519,9 @@ fun ChatScreen(
         providerMissingKey = state.providerMissingKey,
         onOpenProviders = onOpenProviders,
         pendingAttachments = state.pendingAttachments,
-        onRemoveAttachment = { state.removeAttachment(it) }
+        onRemoveAttachment = { state.removeAttachment(it) },
+        queuedText = state.queuedPromptText,
+        onCancelQueued = { state.cancelQueuedPrompt() }
     )
 }
 
@@ -551,7 +563,9 @@ fun ChatPanel(
     providerMissingKey: Boolean = false,
     onOpenProviders: () -> Unit = {},
     pendingAttachments: List<PendingAttachment> = emptyList(),
-    onRemoveAttachment: (String) -> Unit = {}
+    onRemoveAttachment: (String) -> Unit = {},
+    queuedText: String? = null,
+    onCancelQueued: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -591,6 +605,15 @@ fun ChatPanel(
         }
         stale.forEach { expandedStates.remove(it) }
     }
+    // إرسال رسالة جديدة ينزل دائماً إلى الأسفل حتى لو كان المستخدم
+    // صاعداً لقراءة جزء سابق؛ وإلا يبقى الرد الجديد خارج الشاشة.
+    val lastUserMessageId = messages.lastOrNull { it.fromUser }?.id
+    LaunchedEffect(lastUserMessageId) {
+        if (lastUserMessageId != null) {
+            stickToBottom = true
+            listState.scrollToTrueBottom()
+        }
+    }
     val lastMsg = messages.lastOrNull()
     val lastTextLength = lastMsg?.text?.length ?: 0
     val lastStepsSize = lastMsg?.steps?.size ?: 0
@@ -614,7 +637,7 @@ fun ChatPanel(
             } else {
                 LazyColumn(
                     state = listState, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 64.dp)
                 ) {
                     itemsIndexed(messages, key = { _, m -> m.id }, contentType = { _, m -> if (m.fromUser) "user" else "assistant" }) { index, msg ->
                         val prev = messages.getOrNull(index - 1)
@@ -625,7 +648,8 @@ fun ChatPanel(
                             if (msg.fromUser) UserBubble(msg)
                             else AssistantTurn(
                                 msg, showHeader = prev?.fromUser != false,
-                                onRetry = onRetry, expandedStates = expandedStates
+                                onRetry = onRetry, expandedStates = expandedStates,
+                                isLast = index == messages.lastIndex && !busy
                             )
                         }
                     }
@@ -640,7 +664,7 @@ fun ChatPanel(
                     }
                 }
                 if (!atBottom && messages.isNotEmpty()) {
-                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
+                    Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 12.dp, end = 12.dp)) {
                         Surface(
                             onClick = {
                                 stickToBottom = true
@@ -649,7 +673,7 @@ fun ChatPanel(
                             shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                             shadowElevation = 4.dp,
-                            modifier = Modifier.size(38.dp).semantics { contentDescription = "النزول إلى آخر رسالة" }
+                            modifier = Modifier.size(36.dp).semantics { contentDescription = "النزول إلى آخر رسالة" }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 HermesIcon(HermesIcons.ScrollBottom, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -659,7 +683,10 @@ fun ChatPanel(
                 }
             }
         }
-        ChatInputBar(busy, onSend, onStop, onOpenOptions, pendingAttachments, onRemoveAttachment)
+        ChatInputBar(
+            busy, onSend, onStop, onOpenOptions, pendingAttachments,
+            onRemoveAttachment, queuedText, onCancelQueued
+        )
     }
 }
 
@@ -696,7 +723,7 @@ private fun WelcomeEmpty(
                 Spacer(Modifier.height(16.dp))
                 Appear(60) {
                     Text(
-                        "مرحباً، أنا Hermes",
+                        "بمَ أبدأ؟",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
@@ -747,7 +774,7 @@ private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit)
         color = warning.copy(alpha = 0.12f),
         border = BorderStroke(1.dp, warning.copy(alpha = 0.4f)),
         modifier = Modifier.semantics {
-            contentDescription = "مفتاح API مطلوب للمزوّد $providerName"
+            contentDescription = "أدخل مفتاح API لـ$providerName للمتابعة"
         }
     ) {
         Row(
@@ -757,7 +784,7 @@ private fun MissingKeyWarning(providerName: String, onOpenProviders: () -> Unit)
         ) {
             HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(16.dp), tint = warning)
             Text(
-                "مفتاح API مطلوب",
+                "أدخل مفتاح API",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -990,19 +1017,42 @@ private fun ChatInputBar(
     onStop: (() -> Unit)?,
     onOpenOptions: () -> Unit,
     pendingAttachments: List<PendingAttachment> = emptyList(),
-    onRemoveAttachment: (String) -> Unit = {}
+    onRemoveAttachment: (String) -> Unit = {},
+    queuedText: String? = null,
+    onCancelQueued: () -> Unit = {}
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val canSend = input.isNotBlank() || pendingAttachments.isNotEmpty()
     fun submit() {
         val t = input.trim()
-        if ((t.isNotEmpty() || pendingAttachments.isNotEmpty()) && !busy) {
+        if (t.isNotEmpty() || pendingAttachments.isNotEmpty()) {
+            // أثناء الرد تُحجز الرسالة في قائمة الانتظار بدل ابتلاع الضغطة.
             onSend(t)
             input = ""
         }
     }
     Column(Modifier.fillMaxWidth()) {
+        if (queuedText != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "في الانتظار: $queuedText",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onCancelQueued,
+                    modifier = Modifier.semantics {
+                        contentDescription = "إلغاء الرسالة المحجوزة"; role = Role.Button
+                    }
+                ) { Text("إلغاء الحجز") }
+            }
+        }
         AnimatedVisibility(
             visible = pendingAttachments.isNotEmpty(),
             enter = expandVertically(tween(180)) + fadeIn(tween(180)),
@@ -1052,7 +1102,12 @@ private fun ChatInputBar(
                             .onPreviewKeyEvent { e ->
                                 if (e.key == Key.Enter && e.type == KeyEventType.KeyDown && !e.isShiftPressed) { submit(); true } else false
                             },
-                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp),
+                        textStyle = TextStyle(
+                            color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 22.sp,
+                            textAlign = if (input.firstOrNull { it.isLetter() }?.let {
+                                    it in 'a'..'z' || it in 'A'..'Z'
+                                } == true) TextAlign.Left else TextAlign.Right
+                        ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
@@ -1061,8 +1116,30 @@ private fun ChatInputBar(
                         keyboardActions = KeyboardActions(onSend = { submit() })
                     )
                 }
+                if (busy && canSend) {
+                    FilledIconButton(
+                        onClick = { submit() }, modifier = Modifier.size(40.dp), shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        HermesIcon(
+                            HermesIcons.SendUp, "حجز الرسالة بعد الرد الحالي",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 SendStopButton(busy, canSend, { submit() }, onStop)
             }
+        }
+        if (busy && canSend) {
+            Text(
+                "ستُرسل بعد انتهاء الرد الحالي",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)
+            )
         }
     }
 }
@@ -1092,7 +1169,7 @@ private fun SendStopButton(busy: Boolean, canSend: Boolean, onSend: () -> Unit, 
     ) { current ->
         when (current) {
             SendButtonState.STOP -> FilledIconButton(
-                onClick = { if (busy) onStop?.invoke() }, modifier = Modifier.size(40.dp), shape = CircleShape,
+                onClick = { onStop?.invoke() }, modifier = Modifier.size(40.dp), shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1142,11 +1219,20 @@ private fun UserBubble(msg: ChatMessage) {
                     .background(hermesUserBubbleBrush())
             ) {
                 SelectionContainer {
-                    Text(
-                        msg.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                        color = bubbleContent
-                    )
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(
+                            msg.displayText.ifBlank { msg.text },
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                            color = bubbleContent
+                        )
+                        if (msg.attachmentCount > 0) {
+                            Text(
+                                "مرفقات: ${msg.attachmentCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = bubbleContent.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1157,13 +1243,45 @@ private fun UserBubble(msg: ChatMessage) {
 private fun AssistantTurn(
     msg: ChatMessage, showHeader: Boolean,
     onRetry: (Long) -> Unit,
-    expandedStates: MutableMap<String, Boolean>
+    expandedStates: MutableMap<String, Boolean>,
+    isLast: Boolean = false
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (showHeader) HermesMark(size = 20.dp)
+        if (msg.segments.isNotEmpty()) {
+            // ترتيب زمني حرفي: تفكير ثم كلام ثم تفكير جديد أسفله وهكذا.
+            msg.segments.forEachIndexed { segIndex, seg ->
+                if (seg.isText) {
+                    if (seg.text.isNotBlank()) {
+                        if (!msg.done && segIndex == msg.segments.lastIndex) {
+                            SelectionContainer {
+                                Text(
+                                    seg.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        } else MarkdownText(seg.text)
+                    }
+                } else if (seg.steps.isNotEmpty()) {
+                    ThinkingPanel(
+                        msg.copy(steps = seg.steps), expandedStates,
+                        keySuffix = ":seg$segIndex"
+                    )
+                }
+            }
+            if (msg.incompleteReason.isNotBlank()) IncompleteTurn(msg, onRetry, isLast)
+            if (!msg.done && msg.text.isBlank() &&
+                msg.segments.none { !it.isText && it.steps.any { s -> s.running } }
+            ) WaitingForReply(msg)
+        } else {
         if (msg.steps.isNotEmpty()) ThinkingPanel(msg, expandedStates)
         when {
-            msg.isError -> ErrorTurn(msg, onRetry)
+            msg.incompleteReason.isNotBlank() && msg.text.isNotBlank() -> {
+                MarkdownText(msg.text)
+                IncompleteTurn(msg, onRetry, isLast)
+            }
+            msg.isError -> ErrorTurn(msg, onRetry, isLast)
             // أثناء البث: نص عادي فقط. إعادة تحليل Markdown كاملاً مع
             // كل رمز O(n²) وهي سبب رئيسي لبطء ظهور النص؛ التنسيق
             // الكامل يظهر مرة واحدة عند اكتمال الرد.
@@ -1175,14 +1293,71 @@ private fun AssistantTurn(
                 )
             }
             msg.text.isNotBlank() -> MarkdownText(msg.text)
-            !msg.done && msg.steps.isEmpty() -> TypingDots()
+            !msg.done && msg.steps.isEmpty() -> WaitingForReply(msg)
         }
-        if (msg.done && msg.text.isNotBlank() && !msg.isError) MessageActions(msg)
+        }
+        if (msg.done && msg.text.isNotBlank() && !msg.isError) {
+            MessageActions(msg, onRegenerate = if (isLast) onRetry else null)
+        }
     }
 }
 
 @Composable
-private fun ErrorTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
+private fun IncompleteTurn(msg: ChatMessage, onRetry: (Long) -> Unit, isLast: Boolean = true) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(HermesRadius.lg),
+        color = c.errorContainer.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, c.error.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(start = HermesSpacing.md, end = HermesSpacing.xs, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+        ) {
+            HermesIcon(HermesIcons.Warning, null, modifier = Modifier.size(16.dp), tint = c.error)
+            Text(
+                msg.incompleteReason,
+                style = MaterialTheme.typography.labelMedium, color = c.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (isLast) TextButton(
+                onClick = { onRetry(msg.id) },
+                modifier = Modifier.heightIn(min = 40.dp)
+                    .semantics { contentDescription = "إعادة توليد الرد"; role = Role.Button }
+            ) {
+                HermesIcon(HermesIcons.Retry, null, modifier = Modifier.size(15.dp), tint = c.error)
+                Spacer(Modifier.width(5.dp))
+                Text("إعادة توليد", color = c.error, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WaitingForReply(msg: ChatMessage) {
+    var elapsed by remember(msg.id) { mutableStateOf(0) }
+    LaunchedEffect(msg.id) {
+        while (true) {
+            elapsed = ((System.currentTimeMillis() - msg.at) / 1000L).toInt().coerceAtLeast(0)
+            delay(1_000L)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TypingDots()
+        if (elapsed >= 3) {
+            Text(
+                "بانتظار الرد… ${elapsed}ث",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ErrorTurn(msg: ChatMessage, onRetry: (Long) -> Unit, isLast: Boolean = true) {
     val c = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(HermesRadius.lg),
@@ -1198,7 +1373,7 @@ private fun ErrorTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
             SelectionContainer {
                 Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
             }
-            TextButton(
+            if (isLast) TextButton(
                 onClick = { onRetry(msg.id) },
                 modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = "إعادة محاولة الرد"; role = Role.Button }
             ) {
@@ -1211,7 +1386,7 @@ private fun ErrorTurn(msg: ChatMessage, onRetry: (Long) -> Unit) {
 }
 
 @Composable
-private fun MessageActions(msg: ChatMessage) {
+private fun MessageActions(msg: ChatMessage, onRegenerate: ((Long) -> Unit)? = null) {
     val context = LocalContext.current
     var copied by remember(msg.id) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1600); copied = false } }
@@ -1237,6 +1412,24 @@ private fun MessageActions(msg: ChatMessage) {
                 color = if (copied) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (onRegenerate != null) {
+            TextButton(
+                onClick = { onRegenerate(msg.id) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 36.dp)
+                    .semantics { contentDescription = "إعادة توليد الرد" }
+            ) {
+                HermesIcon(
+                    HermesIcons.Retry, null, modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "إعادة توليد", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         if (msg.stopped) {
             Surface(shape = CircleShape, color = Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                 Text(
@@ -1251,10 +1444,14 @@ private fun MessageActions(msg: ChatMessage) {
 }
 
 @Composable
-private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, Boolean>) {
+private fun ThinkingPanel(
+    msg: ChatMessage,
+    expandedStates: MutableMap<String, Boolean>,
+    keySuffix: String = ""
+) {
     val steps = msg.steps
-    val running = !msg.done
-    val thinkKey = "${msg.id}:thinking"
+    val running = !msg.done && steps.any { it.running }
+    val thinkKey = "${msg.id}:thinking$keySuffix"
     val expanded = expandedStates[thinkKey] ?: (running && steps.any { it.running })
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(200), label = "thinkChevron")
     val toolCount = steps.count { it.kind == ChatActivityStep.Kind.TOOL }
@@ -1265,11 +1462,11 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
         running && runningStep != null ->
             if (runningStep.kind == ChatActivityStep.Kind.TOOL) "يشغّل ${hermesToolSpec(runningStep.title).titleAr}…"
             else "يشغّل ${runningStep.title}…"
-        running -> "يعمل…"
+        running -> "جارٍ التنفيذ…"
         else -> buildString {
             if (hasReasoning) {
                 append("فكّر")
-                if (msg.thinkingMs > 0) append(" لمدة ${secondsLabel((msg.thinkingMs / 1000).toInt().coerceAtLeast(1))}")
+                if (msg.thinkingMs > 0 && (keySuffix.isEmpty() || keySuffix == ":0")) append(" لمدة ${secondsLabel((msg.thinkingMs / 1000).toInt().coerceAtLeast(1))}")
             }
             if (toolCount > 0) {
                 if (isNotEmpty()) append(" · ")
@@ -1335,14 +1532,31 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
                     }
                     when (step.kind) {
                         ChatActivityStep.Kind.REASONING -> SelectionContainer {
-                            Text(
-                                if (step.detail.length > 1200) "…" + step.detail.takeLast(1200) else step.detail,
-                                modifier = Modifier.padding(start = 36.dp),
-                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            // تفكير Nemotron طويل وإنجليزي غالباً: أثناء الجريان اعرض
+                            // الذيل فقط حتى لا يبتلع الشاشة، وبعد الانتهاء النص الأوسع
+                            // عند فتح المستخدم. الاتجاه بحسب لغة التفكير نفسه.
+                            val cap = if (step.running && !msg.done) 420 else 1200
+                            val shown = if (step.detail.length > cap)
+                                "…" + step.detail.takeLast(cap) else step.detail
+                            val latin = shown.count { it in 'a'..'z' || it in 'A'..'Z' }
+                            val arabic = shown.count { it in '\u0600'..'\u06FF' }
+                            val ltr = latin > arabic
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides
+                                    if (ltr) LayoutDirection.Ltr else LayoutDirection.Rtl
+                            ) {
+                                Text(
+                                    shown,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(start = 36.dp),
+                                    style = MaterialTheme.typography.bodySmall
+                                        .copy(lineHeight = 20.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = if (ltr) TextAlign.Left else TextAlign.Right
+                                )
+                            }
                         }
-                        ChatActivityStep.Kind.TOOL -> ToolStepRow(step, msg.id, expandedStates, messageDone = msg.done)
+                        ChatActivityStep.Kind.TOOL -> ToolStepRow(step, msg.id, expandedStates, messageDone = msg.done, messageStopped = msg.stopped)
                         ChatActivityStep.Kind.STATUS -> Text(
                             step.title + if (step.detail.isNotBlank()) " — ${step.detail}" else "",
                             modifier = Modifier.padding(start = 36.dp),
@@ -1362,7 +1576,8 @@ private fun ThinkingPanel(msg: ChatMessage, expandedStates: MutableMap<String, B
 private fun ToolStepRow(
     step: ChatActivityStep, messageId: Long,
     expandedStates: MutableMap<String, Boolean>,
-    messageDone: Boolean = false
+    messageDone: Boolean = false,
+    messageStopped: Boolean = false
 ) {
     val isRunning = step.running && !messageDone && step.result.isBlank() && !step.failed
     val openKey = "$messageId:${step.id}:open"
@@ -1407,6 +1622,10 @@ private fun ToolStepRow(
                 step.failed -> HermesIcon(
                     HermesIcons.Warning, "فشلت",
                     modifier = Modifier.size(16.dp), tint = MaterialTheme.semanticColors.warning
+                )
+                messageStopped && step.result.isBlank() -> HermesIcon(
+                    HermesIcons.Stop, "أُوقفت",
+                    modifier = Modifier.size(14.dp), tint = c.onSurfaceVariant
                 )
                 else -> SuccessCheck(contentDescription = "اكتملت", modifier = Modifier.size(16.dp))
             }
@@ -1522,6 +1741,17 @@ private fun TypingDots() {
 private sealed interface MdSegment {
     data class Text(val markdown: String) : MdSegment
     data class Code(val language: String, val code: String) : MdSegment
+    data class Table(val rows: List<List<String>>) : MdSegment
+}
+
+private fun parseTableRow(line: String): List<String> =
+    line.trim().trim('|').split('|').map { it.trim() }
+
+private fun isTableSeparator(line: String): Boolean {
+    val cells = parseTableRow(line)
+    return cells.isNotEmpty() && cells.all { cell ->
+        cell.isNotEmpty() && cell.all { it == '-' || it == ':' || it == ' ' }
+    }
 }
 
 private fun splitFencedCode(source: String): List<MdSegment> {
@@ -1535,7 +1765,14 @@ private fun splitFencedCode(source: String): List<MdSegment> {
     val lines = source.lines(); var i = 0
     while (i < lines.size) {
         val trimmed = lines[i].trim()
-        if (trimmed.startsWith("```")) {
+        if (trimmed.startsWith("|") && i + 1 < lines.size && isTableSeparator(lines[i + 1])) {
+            flushText()
+            val rows = mutableListOf(parseTableRow(lines[i])); i += 2
+            while (i < lines.size && lines[i].trim().startsWith("|")) {
+                rows += parseTableRow(lines[i]); i++
+            }
+            segments += MdSegment.Table(rows)
+        } else if (trimmed.startsWith("```")) {
             flushText()
             val language = trimmed.removePrefix("```").trim()
             val code = StringBuilder(); i++
@@ -1545,6 +1782,45 @@ private fun splitFencedCode(source: String): List<MdSegment> {
         } else { text.appendLine(lines[i]); i++ }
     }
     flushText(); return segments
+}
+
+/** عزل اتجاه الكود داخل سطر عربي حتى لا تنعكس الأقواس حوله. */
+private fun isolateInlineCode(markdown: String): String =
+    Regex("`([^`\n]+)`").replace(markdown) { m -> "`\u2066${m.groupValues[1]}\u2069`" }
+
+@Composable
+private fun MarkdownTable(rows: List<List<String>>) {
+    if (rows.isEmpty()) return
+    val cols = rows.maxOf { it.size }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            rows.forEachIndexed { r, row ->
+                Row {
+                    for (c in 0 until cols) {
+                        Text(
+                            row.getOrElse(c) { "" },
+                            modifier = Modifier.width(if (cols <= 3) 118.dp else 150.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (r == 0) FontWeight.Bold else FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                if (r < rows.lastIndex) {
+                    Box(
+                        Modifier.width(((if (cols <= 3) 118 else 150) * cols).dp).height(1.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1571,7 +1847,11 @@ private fun MarkdownText(source: String) {
                 key(index, segment is MdSegment.Code) {
                     when (segment) {
                         is MdSegment.Code -> CodeBlock(segment.language, segment.code)
-                        is MdSegment.Text -> Markdown(segment.markdown, colors = colors, typography = typography)
+                        is MdSegment.Table -> MarkdownTable(segment.rows)
+                        is MdSegment.Text -> Markdown(
+                            isolateInlineCode(segment.markdown),
+                            colors = colors, typography = typography
+                        )
                     }
                 }
             }

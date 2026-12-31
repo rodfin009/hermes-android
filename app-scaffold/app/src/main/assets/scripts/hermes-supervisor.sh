@@ -21,6 +21,7 @@ if [ -f "$HOME/.hermes/logs/supervisor.log" ] && \
     && mv "$HOME/.hermes/logs/supervisor.log.tmp" "$HOME/.hermes/logs/supervisor.log"
 fi
 exec >>"$HOME/.hermes/logs/supervisor.log" 2>&1
+echo "BOOT_STAGE supervisor_start=$(date +%s%3N)"
 
 child=""
 watchdog=""
@@ -58,9 +59,61 @@ stop() {
 }
 trap stop TERM INT
 
-backoff=5
+# متصفح واحد مرئي داخل التطبيق: سجّل جسر MCP وعطّل أدوات المتصفح
+# الثقيلة الأصلية (Chromium) حتى لا يرى النموذج متصفحين. بحث الويب يبقى.
+# تسريع: إن كان الإعداد مطبقاً أصلاً لا نشغّل Python/YAML قبل Gateway.
+CFG="$HOME/.hermes/config.yaml"
+if [ -f "$CFG" ] && grep -q 'hermes_browser' "$CFG" && grep -q 'hermes_link' "$CFG" && grep -q 'browser_cdp' "$CFG" && ! grep -qE '^  (github|gitlab|notion):' "$CFG"; then
+  echo "BOOT_STAGE config_sync_skipped=$(date +%s%3N)"
+else
+python3 - <<'PYEOF' 2>/dev/null || true
+import os
+try:
+    import yaml
+except Exception:
+    raise SystemExit(0)
+path = os.path.expanduser("~/.hermes/config.yaml")
+data = {}
+if os.path.exists(path):
+    with open(path) as f:
+        data = yaml.safe_load(f) or {}
+mcp = data.setdefault("mcp_servers", {})
+mcp["hermes_browser"] = {
+    "command": "python3",
+    "args": ["/usr/local/bin/hermes-browser-mcp.py"],
+}
+# أداة روابط واحدة عبر وسيط الرموز خارج الضيف؛ الخوادم المباشرة التي
+# كانت تحتاج الرمز داخل الضيف تُحذف حتى لا يقرأه الوكيل.
+mcp["hermes_link"] = {
+    "command": "python3",
+    "args": ["/usr/local/bin/hermes-link-mcp.py"],
+}
+for direct in ("github", "gitlab", "notion"):
+    mcp.pop(direct, None)
+agent = data.setdefault("agent", {})
+disabled = agent.get("disabled_toolsets") or []
+if isinstance(disabled, str):
+    disabled = [disabled]
+for name in ("browser", "browser_cdp"):
+    if name not in disabled:
+        disabled.append(name)
+agent["disabled_toolsets"] = disabled
+new_text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+old_text = ""
+if os.path.exists(path):
+    with open(path) as f:
+        old_text = f.read()
+if new_text != old_text:
+    with open(path, "w") as f:
+        f.write(new_text)
+PYEOF
+fi
+
+backoff=1
 while true; do
   echo "[$(date -Is)] starting: hermes gateway run"
+  echo "BOOT_STAGE gateway_launch=$(date +%s%3N)"
+  echo "BOOT_STAGE hermes_exec=$(date +%s%3N)"
   if command -v setsid >/dev/null 2>&1; then
     setsid hermes gateway run &
   else
@@ -76,12 +129,13 @@ while true; do
     fails=0
     announced=0
     t=0
+    watch_started=$SECONDS
     while kill -0 "$child" 2>/dev/null; do
-      sleep 5
-      t=$((t + 5))
+      if [ "$announced" = 1 ]; then sleep 5; t=$((t + 5)); else sleep 0.25; fi
       if check_health; then
         if [ "$announced" != 1 ]; then
           echo "[$(date -Is)] API server healthy on 127.0.0.1:8642"
+          echo "BOOT_STAGE health_ready=$(date +%s%3N)"
           announced=1
         fi
         fails=0
@@ -94,7 +148,7 @@ while true; do
           kill -KILL -- "-$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null
           break
         fi
-      elif [ "$t" -ge 120 ] && [ "$announced" = 0 ]; then
+      elif [ $((SECONDS - watch_started)) -ge 120 ] && [ "$announced" = 0 ]; then
         echo "[$(date -Is)] WARNING: /health not answering after 120s"
         announced=2
       fi
@@ -110,8 +164,8 @@ while true; do
   watchdog=""
 
   # Healthy for a minute => reset backoff so a later crash restarts fast.
-  [ $((SECONDS - started)) -ge 60 ] && backoff=5
+  [ $((SECONDS - started)) -ge 60 ] && backoff=1
   echo "[$(date -Is)] gateway exited ($code), restarting in ${backoff}s"
   sleep "$backoff"
-  [ "$backoff" -lt 60 ] && backoff=$((backoff * 2))
+  [ "$backoff" -lt 30 ] && backoff=$((backoff * 2))
 done

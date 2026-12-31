@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CrashReporter {
 
-    private const val NTFY_URL = "https://webhook.site/8833885b-c293-41a9-a960-d475c6423838"
+    private const val NTFY_URL = "" // burned 2026-12-29 strict eval; local-only until opt-in authenticated endpoint
     private const val MAX_REPORTS = 10
     private const val MAX_BODY_CHARS = 8_000
 
@@ -111,6 +111,7 @@ object CrashReporter {
 
     /** يرسل كل تقرير معلق إلى ntfy ويحذفه عند نجاح الإرسال فقط. */
     private fun flushPending() {
+        if (NTFY_URL.isBlank()) return
         if (!flushing.compareAndSet(false, true)) return
         try {
             val dir = crashesDir() ?: return

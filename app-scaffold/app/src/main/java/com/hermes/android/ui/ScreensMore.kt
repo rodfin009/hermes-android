@@ -149,6 +149,11 @@ fun TasksScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             .padding(top = HermesSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(HermesSpacing.section)
     ) {
+            Text(
+                "الجدولة بتوقيت الجهاز: ${java.util.TimeZone.getDefault().id}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             PlainSection("المهام المجدولة") {
                 if (state.cronTasks.isEmpty()) {
                     EmptyState(
@@ -454,7 +459,7 @@ fun SkillsScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             )
             val memoryStatus = when {
                 state.memorySaving -> "جارٍ حفظ الذاكرة…"
-                state.memoryError != null -> "فشل الحفظ: ${state.memoryError}"
+                state.memoryError != null -> "تعذّر الحفظ. أعد المحاولة."
                 state.memoryDirty -> "توجد تغييرات غير محفوظة."
                 state.memorySaved -> "✓ تم حفظ الذاكرة."
                 else -> null
@@ -656,21 +661,12 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             )
         }
 
-        PlainSection("بوابات المراسلة") {
+        PlainSection("منصات Gateway") {
             Text(
-                "أدخل التوكن أو بيانات المنصة واضغط حفظ وتفعيل؛ تُخزَّن الأسرار محلياً بصلاحية 600 في:",
+                "أدخل بيانات المنصة ثم احفظ. تُخزَّن محلياً.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            // مسار تقني في سطر LTR مستقل حتى لا ينعكس داخل النص العربي.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    "~/.hermes/.env",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
 
             state.gateways.forEach { platform ->
                 val spec = HermesGatewayCatalog.byId(platform.id)
@@ -780,8 +776,8 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
             if (state.mcpServers.isEmpty()) {
                 EmptyState(
                     HermesIcons.Webhook,
-                    "لا خوادم MCP مضافة",
-                    "أضف خادماً محلياً (stdio) أو بعيداً (HTTP) من الواجهة مباشرة."
+                    "لا خوادم بعد",
+                    "أضف خادماً محلياً أو بعيداً."
                 )
             } else {
                 state.mcpServers.forEach { server ->
@@ -813,7 +809,7 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     pendingClearSpec?.let { spec ->
         ConfirmDialog(
             title = "مسح بيانات ${spec.displayName}؟",
-            text = "ستُحذف مفاتيح المنصة من \u2066~/.hermes/.env\u2069 وتُعطَّل في config.yaml. لن تتأثر بقية المنصات أو مفاتيح المزوّدين.",
+            text = "ستُحذف بيانات المنصة وتُعطَّل. لا تتأثر بقية المنصات.",
             confirmLabel = "مسح",
             onConfirm = {
                 state.clearGatewayConfig(spec)
@@ -826,7 +822,7 @@ fun GatewaysScreen(state: HermesUiState, onAskAgent: (String) -> Unit) {
     pendingDeleteMcp?.let { server ->
         ConfirmDialog(
             title = "حذف خادم MCP؟",
-            text = "سيُزال «${server.name}» من إعدادات ~/.hermes/config.yaml نهائياً.",
+            text = "سيُزال «${server.name}» نهائياً.",
             confirmLabel = "حذف",
             onConfirm = {
                 state.deleteMcpServer(server.name)

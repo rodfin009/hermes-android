@@ -1,0 +1,17 @@
+.github/workflows/screenshots.yml
+STATE.md
+app-scaffold/app/src/main/assets/scripts/install-hermes.sh
+app-scaffold/app/src/main/assets/scripts/hermes-supervisor.sh
+app-scaffold/app/src/main/java/com/hermes/android/data/Prefs.kt
+app-scaffold/app/src/main/java/com/hermes/android/linux/ProotRunner.kt
+app-scaffold/app/src/main/java/com/hermes/android/oauth/OAuthEngine.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/AppDrawer.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/HermesApp.kt
+app-scaffold/app/src/main/java/com/hermes/android/ui/UiState.kt
+consultants/strict-evaluation/briefs/README.md
+consultants/strict-evaluation/briefs/deepseek.md
+consultants/strict-evaluation/briefs/gemini-helium.md
+consultants/strict-evaluation/briefs/qwen.md
+versions/1.0.118-workspace-wizard/README.md
+versions/1.0.118-workspace-wizard/changed-files.txt
+capture-screenshots.sh

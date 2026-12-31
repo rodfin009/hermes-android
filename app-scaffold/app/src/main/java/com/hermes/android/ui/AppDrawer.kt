@@ -23,6 +23,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -67,8 +75,8 @@ object ChatSessions {
     private const val INDEX_KEY = "sessions_index"
     private const val CURRENT_KEY = "sessions_current"
     private const val MAX_SESSIONS = 6
-    private const val MAX_MESSAGES = 40
-    private const val MAX_TEXT = 2000
+    private const val MAX_MESSAGES = 200
+    private const val MAX_TEXT = 20000
 
     data class Recent(val id: String, val title: String, val at: Long, val count: Int)
 
@@ -123,10 +131,12 @@ object ChatSessions {
         }
     }
 
-    fun archive(c: Context, messages: List<ChatMessage>) {
+    fun archive(c: Context, messages: List<ChatMessage>, sessionId: String? = null) {
         val firstUser = messages.firstOrNull { it.fromUser && it.text.isNotBlank() } ?: return
-        val id = currentId(c)
-        val kept = messages.filter { it.text.isNotBlank() }.takeLast(MAX_MESSAGES)
+        val id = sessionId ?: currentId(c)
+        val kept = messages.filter {
+            it.text.isNotBlank() || it.steps.isNotEmpty() || it.segments.isNotEmpty()
+        }.takeLast(MAX_MESSAGES)
         if (kept.isEmpty()) return
         val body = JSONArray()
         kept.forEach { m ->
@@ -136,9 +146,23 @@ object ChatSessions {
                     .put("t", m.text.take(MAX_TEXT))
                     .put("at", m.at)
                     .put("err", m.isError)
+                    .put("done", m.done)
                     .put("stop", m.stopped)
+                    .put("inc", m.incompleteReason)
+                    .put("disp", m.displayText)
+                    .put("atts", m.attachmentCount)
                     .put("think", m.thinkingMs)
                     .put("steps", stepsToJson(m.steps))
+                    .put("segments", JSONArray().apply {
+                        m.segments.forEach { seg ->
+                            put(
+                                JSONObject()
+                                    .put("text", seg.isText)
+                                    .put("t", seg.text.take(MAX_TEXT))
+                                    .put("steps", stepsToJson(seg.steps))
+                            )
+                        }
+                    })
             )
         }
         val index = readIndex(c).toMutableList()
@@ -155,7 +179,7 @@ object ChatSessions {
                 JSONObject().put("id", s.id).put("title", s.title).put("at", s.at).put("count", s.count)
             )
         }
-        editor.putString(INDEX_KEY, arr.toString()).putString("session_$id", body.toString()).apply()
+        editor.putString(INDEX_KEY, arr.toString()).putString("session_$id", body.toString()).commit()
     }
 
     fun recent(c: Context): List<Recent> = readIndex(c)
@@ -190,10 +214,26 @@ object ChatSessions {
                     text = o.getString("t"),
                     done = true,
                     isError = o.optBoolean("err", false),
-                    stopped = o.optBoolean("stop", false),
+                    stopped = o.optBoolean("stop", false) || !o.optBoolean("done", true),
+                    incompleteReason = o.optString("inc", "").ifBlank {
+                        if (!o.optBoolean("done", true) && !o.getBoolean("u"))
+                            "انقطع الرد بإغلاق التطبيق" else ""
+                    },
+                    displayText = o.optString("disp", ""),
+                    attachmentCount = o.optInt("atts", 0),
                     at = o.optLong("at", base),
                     thinkingMs = o.optLong("think", 0L),
-                    steps = stepsFromJson(o.optJSONArray("steps"))
+                    steps = stepsFromJson(o.optJSONArray("steps")),
+                    segments = o.optJSONArray("segments")?.let { segs ->
+                        (0 until segs.length()).mapNotNull { j ->
+                            val so = segs.optJSONObject(j) ?: return@mapNotNull null
+                            ChatSegment(
+                                isText = so.optBoolean("text", true),
+                                text = so.optString("t", ""),
+                                steps = stepsFromJson(so.optJSONArray("steps"))
+                            )
+                        }
+                    } ?: emptyList()
                 )
             }
             if (restored.isEmpty()) return false
@@ -213,7 +253,7 @@ private data class DrawerEntrySpec(
 
 private val MAIN_ENTRIES = listOf(HermesRoute.CHAT, HermesRoute.TASKS, HermesRoute.SKILLS)
 private val TOOL_ENTRIES = listOf(
-    HermesRoute.PROVIDERS, HermesRoute.GATEWAYS, HermesRoute.LINKS, HermesRoute.TERMINAL,
+    HermesRoute.BROWSER, HermesRoute.PROVIDERS, HermesRoute.GATEWAYS, HermesRoute.LINKS, HermesRoute.TERMINAL,
     HermesRoute.MORE, HermesRoute.SETTINGS
 )
 
@@ -259,9 +299,14 @@ fun AppDrawerContent(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drawerShape = if (rtl) RoundedCornerShape(topEnd = HermesRadius.drawer, bottomEnd = HermesRadius.drawer)
     else RoundedCornerShape(topStart = HermesRadius.drawer, bottomStart = HermesRadius.drawer)
-    // تحليل JSON الجلسات مرة عند تركيب الدرج لا مع كل recomposition.
-    val recentSessions = remember(context) { ChatSessions.recent(context) }
-    val currentSessionId = remember(context) { ChatSessions.currentId(context) }
+    // تُعاد قراءة الجلسات عند تغيّر المحادثة؛ تثبيتها عند أول تركيب
+    // كان يبقي الدرج فارغاً/قديماً طوال عمر العملية.
+    val recentSessions = remember(context, state.messages.size, state.chatBusy) {
+        ChatSessions.recent(context)
+    }
+    val currentSessionId = remember(context, state.messages.size) {
+        ChatSessions.currentId(context)
+    }
     ModalDrawerSheet(
         modifier = Modifier.fillMaxWidth(HermesLayout.DRAWER_WIDTH_FRACTION),
         drawerShape = drawerShape,
@@ -306,6 +351,8 @@ fun AppDrawerContent(
                     )
                 }
             }
+            Spacer(Modifier.height(HermesSpacing.sm))
+            WorkspaceCard(state)
             Spacer(Modifier.height(HermesSpacing.sm))
             Column(
                 Modifier.weight(1f).fillMaxWidth()
@@ -477,5 +524,133 @@ private fun RecentSessionRow(session: ChatSessions.Recent, isCurrent: Boolean, o
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WorkspaceCard(state: HermesUiState) {
+    var dialogOpen by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var initGit by remember { mutableStateOf(true) }
+    var gitName by remember { mutableStateOf(state.gitIdentity().first) }
+    var gitEmail by remember { mutableStateOf(state.gitIdentity().second) }
+    LaunchedEffect(state.workspacePath) { state.refreshWorkspace() }
+    Surface(
+        onClick = { state.refreshWorkspace(); dialogOpen = true },
+        shape = RoundedCornerShape(HermesRadius.md),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = HermesSpacing.lg)
+            .semantics { contentDescription = "مساحة العمل ${state.workspacePath}"; role = Role.Button }
+    ) {
+        Row(
+            Modifier.padding(horizontal = HermesSpacing.md, vertical = HermesSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HermesSpacing.sm)
+        ) {
+            HermesIcon(HermesIcons.Folder, null, modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text("مساحة العمل", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(state.workspacePath, style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                Text(state.workspaceRepoStatus, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            Text("تغيير", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    if (dialogOpen) {
+        AlertDialog(
+            onDismissRequest = { dialogOpen = false },
+            title = { Text("مجلد المشروع") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text("تُحفظ ملفات كل مشروع في مجلده داخل مساحة العمل. " +
+                        "الحالي: ${state.workspacePath} · ${state.workspaceRepoStatus}")
+                    if (state.workspaceProjects.isNotEmpty()) {
+                        Text("مشاريع موجودة", style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        state.workspaceProjects.forEach { project ->
+                            val current = state.workspacePath == "~/workspace/${project.name}"
+                            Surface(
+                                onClick = {
+                                    if (state.setWorkspaceProject(project.name, false)) {
+                                        dialogOpen = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(HermesRadius.sm),
+                                color = if (current)
+                                    MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                                    .semantics { contentDescription = "مشروع ${project.name}" }
+                            ) {
+                                Row(
+                                    Modifier.padding(
+                                        horizontal = HermesSpacing.md,
+                                        vertical = HermesSpacing.sm
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    HermesIcon(HermesIcons.Folder, null,
+                                        modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(HermesSpacing.sm))
+                                    Text(project.name, Modifier.weight(1f),
+                                        style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        project.branch?.let { "Git · $it" } ?: "بلا مستودع",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("اسم مجلد جديد (عربي مسموح)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = initGit, onCheckedChange = { initGit = it })
+                        Text("إنشاء مستودع Git")
+                    }
+                    OutlinedTextField(
+                        value = gitName, onValueChange = { gitName = it },
+                        label = { Text("اسم Git") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = gitEmail, onValueChange = { gitEmail = it },
+                        label = { Text("بريد Git") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (gitName.isNotBlank() || gitEmail.isNotBlank()) {
+                        state.saveGitIdentity(gitName, gitEmail)
+                    }
+                    if (name.isBlank()) {
+                        dialogOpen = false
+                    } else if (state.setWorkspaceProject(name, initGit)) {
+                        dialogOpen = false
+                    }
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialogOpen = false }) { Text("إلغاء") }
+            }
+        )
     }
 }

@@ -13,7 +13,7 @@ health_ok() { curl -sf --max-time 2 http://127.0.0.1:8642/health >/dev/null 2>&1
 
 measure() {
   local label="$1"
-  for run in 1 2 3 4; do
+  for run in $(seq 1 "${2:-4}"); do
     adb shell am force-stop $PKG
     sleep 3
     local down=0
@@ -54,6 +54,7 @@ measure() {
       sleep 0.5
     done
     log "$label run$run gateway_health_s=$elapsed ok=$ok max_guest_procs=$maxproc $total $bootms"
+    adb logcat -d 2>/dev/null | grep "BOOT_STAGE" | tail -6 | while read -r l; do log "$label run$run stage $l"; done
     sleep 25
   done
 }
@@ -83,16 +84,24 @@ for i in $(seq 1 36); do health_ok && break; sleep 10; done
 health_ok && log "initial health OK" || log "initial health NOT OK"
 sleep 30
 
-log "=== BEFORE measurements ==="
-measure BEFORE
-
-log "=== install AFTER apk over BEFORE (data preserved) ==="
-adb shell am force-stop $PKG; sleep 3
-adb install -r after.apk || { log "AFTER INSTALL FAILED"; exit 1; }
-adb forward tcp:8642 tcp:8642
-
-log "=== AFTER measurements ==="
-measure AFTER
+log "=== ABAB measurements (alternating installs, data preserved, n=5 pairs) ==="
+for pair in 1 2 3 4 5; do
+  adb shell am force-stop $PKG; sleep 3
+  adb install -r -d before.apk >/dev/null 2>&1 || log "pair$pair BEFORE reinstall failed"
+  measure BEFORE 1
+  adb shell am force-stop $PKG; sleep 3
+  adb install -r -d after.apk >/dev/null 2>&1 || log "pair$pair AFTER reinstall failed"
+  measure AFTER 1
+done
+python3 - <<'PYEOF' >> "$RESULTS" 2>/dev/null || true
+import re, statistics
+vals={"BEFORE":[],"AFTER":[]}
+for line in open("boot-results.txt"):
+    m=re.match(r"(BEFORE|AFTER) run\d+ gateway_health_s=([0-9.]+) ok=1",line)
+    if m: vals[m.group(1)].append(float(m.group(2)))
+for k,v in vals.items():
+    if v: print(f"SUMMARY {k} n={len(v)} median={statistics.median(v):.1f} min={min(v):.1f} max={max(v):.1f} values={v}")
+PYEOF
 
 log "=== links screenshots (part2 capture on AFTER) ==="
 cp after.apk app-scaffold/app/build/outputs/apk/debug/app-debug.apk 2>/dev/null || {
@@ -104,6 +113,10 @@ log "capture exit=$?"
 adb shell run-as $PKG cat files/ubuntu-rootfs/root/.hermes/logs/supervisor.log \
   > shots/supervisor.log 2>/dev/null || true
 tail -40 shots/supervisor.log >> "$RESULTS" 2>/dev/null || true
+log "=== BOOT_STAGE lines (supervisor) ==="
+grep "BOOT_STAGE" shots/supervisor.log >> "$RESULTS" 2>/dev/null || true
+log "=== BOOT_STAGE lines (logcat) ==="
+adb logcat -d 2>/dev/null | grep -E "BOOT_STAGE|HERMES_BOOT_MS" | tail -40 >> "$RESULTS" || true
 adb logcat -d > shots/boot-logcat.txt
 log "DONE"
 cat "$RESULTS"

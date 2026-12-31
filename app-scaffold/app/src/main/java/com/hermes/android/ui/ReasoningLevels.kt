@@ -155,7 +155,7 @@ object HermesReasoning {
                     runner.runShellCapture(
                         "mkdir -p /root/.hermes && printf %s ${q(level)} > /root/.hermes/reasoning_effort"
                     )
-                    throw IllegalStateException(res.output.take(200).ifBlank { "فشل hermes config set" })
+                    throw IllegalStateException("تعذّر حفظ مستوى التفكير (رمز ${res.exitCode})")
                 }
             }
         }
@@ -373,7 +373,7 @@ fun ReasoningOptionsSection(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        "هذا النموذج لا يتيح تعديل مستوى التفكير بعد — تُجلب المستويات تلقائياً عند توفرها، ويمكنك تشغيل التفكير أو إيقافه فقط.",
+                        "لا مستويات تفكير لهذا النموذج؛ التشغيل والإيقاف فقط.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                         textAlign = TextAlign.Center,

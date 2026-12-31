@@ -57,26 +57,51 @@ class RootfsInstaller(private val context: Context) {
             // rootfs مستخرج بمعمارية خاطئة (مثلاً ARM64 على محاكي x86_64 من
             // محاولة سابقة) لا يمكن تشغيله؛ امسحه وأعد التنزيل بالصحيحة.
             if (isRootfsExtracted && !rootfsArchMatches(spec)) {
-                onProgress(Progress.Log("rootfs بمعمارية غير مناسبة لهذا الجهاز؛ إعادة التنزيل…"))
+                onProgress(Progress.Log("ملف التثبيت غير مناسب لهذا الجهاز؛ إعادة التنزيل…"))
                 rootfsDir.deleteRecursively()
                 rootfsDir.mkdirs()
             }
 
             if (!isRootfsExtracted) {
+                val free = context.filesDir.usableSpace
+                check(free > 6L * 1024 * 1024 * 1024) {
+                    "مساحة غير كافية: يلزم نحو 6 غيغابايت حرة، المتاح ${free / (1024 * 1024)} ميغابايت"
+                }
                 val tarball = File(context.cacheDir, "ubuntu-base-${spec.arch}.tar.gz")
                 download(tarball, spec) { pct -> onProgress(Progress.Downloading(pct)) }
                 onProgress(Progress.Log("التحقق من بصمة SHA-256…"))
                 val actual = sha256(tarball)
-                check(actual == spec.sha256) {
-                    "بصمة rootfs غير مطابقة (متوقع ${spec.sha256}، فعلي $actual)"
+                if (actual != spec.sha256) {
+                    tarball.delete() // لا تحتفظ بملف فاسد يعيد الفشل للأبد
+                    error("ملف التثبيت تالف؛ حُذف، أعد المحاولة")
                 }
                 onProgress(Progress.Extracting)
+                val backup = File(context.filesDir, "ubuntu-rootfs.backup")
+                if (!rootfsDir.exists() && backup.exists()) check(backup.renameTo(rootfsDir)) { "تعذّر استعادة ملفات النظام السابقة." }
+                val staging = File(context.filesDir, "ubuntu-rootfs.staging")
+                staging.deleteRecursively(); staging.mkdirs()
                 var count = 0
-                TarExtractor.extractGzip(tarball, rootfsDir) {
-                    if (++count % 500 == 0) onProgress(Progress.Log("استخراج… $count ملف"))
+                try {
+                    TarExtractor.extractGzip(tarball, staging) {
+                        if (++count % 500 == 0) onProgress(Progress.Log("استخراج… $count ملف"))
+                    }
+                    check(File(staging, "bin/bash").exists()) { "تعذّر استخراج ملفات النظام." }
+                    File(staging, ".rootfs-manifest").writeText(
+                        "arch=${spec.arch}\nsha256=${spec.sha256}\nfiles=$count\n")
+                    backup.deleteRecursively()
+                    if (rootfsDir.exists()) check(rootfsDir.renameTo(backup)) { "تعذّر تجهيز تحديث ملفات النظام." }
+                    try {
+                        check(staging.renameTo(rootfsDir)) { "تعذّر تثبيت ملفات النظام المستخرجة." }
+                    } catch (e: Exception) {
+                        if (!rootfsDir.exists() && backup.exists()) check(backup.renameTo(rootfsDir)) { "تعذّر استعادة ملفات النظام السابقة." }
+                        throw e
+                    }
+                    backup.deleteRecursively()
+                } catch (e: Exception) {
+                    staging.deleteRecursively()
+                    throw e
                 }
                 tarball.delete()
-                check(isRootfsExtracted) { "الاستخراج لم ينتج bin/bash" }
             }
 
             writeResolvConf()
@@ -90,7 +115,7 @@ class RootfsInstaller(private val context: Context) {
             val setupCode = runner.runStreaming(runner.execScript("setup-ubuntu.sh")) {
                 onProgress(Progress.Log(it))
             }
-            check(setupCode == 0) { "setup-ubuntu.sh فشل بكود $setupCode" }
+            check(setupCode == 0) { "تعذّر إعداد Ubuntu (رمز $setupCode)" }
 
             onProgress(Progress.InstallingHermes)
             val hermesCode = runner.runStreaming(runner.execScript("install-hermes.sh")) {
@@ -103,7 +128,7 @@ class RootfsInstaller(private val context: Context) {
             )
             onProgress(Progress.Done)
         } catch (e: Exception) {
-            onProgress(Progress.Failed(e.message ?: e.javaClass.simpleName))
+            onProgress(Progress.Failed(e.message?.takeIf { it.any { ch -> ch in '\u0600'..'\u06FF' } } ?: "تعذّر إتمام التثبيت. أعد المحاولة."))
         }
     }
 
@@ -119,7 +144,8 @@ class RootfsInstaller(private val context: Context) {
         when (conn.responseCode) {
             HttpURLConnection.HTTP_OK -> existing = 0L // الخادم تجاهل Range
             HttpURLConnection.HTTP_PARTIAL -> Unit
-            else -> error("تنزيل rootfs فشل: HTTP ${conn.responseCode}")
+            416 -> { dest.delete(); error("ملف تنزيل قديم غير صالح حُذف؛ أعد المحاولة") }
+            else -> error("تعذّر تنزيل ملف التثبيت (${conn.responseCode}). أعد المحاولة.")
         }
         val total = existing + conn.contentLengthLong.coerceAtLeast(0)
         conn.inputStream.buffered(64 * 1024).use { input ->
@@ -160,15 +186,17 @@ class RootfsInstaller(private val context: Context) {
     fun refreshScriptsIfChanged() {
         if (!isInstalled) return
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
-        val names = context.assets.list("scripts") ?: return
+        val names = context.assets.list("scripts")?.filter { it.endsWith(".sh") || it.endsWith(".py") } ?: return
         for (name in names) {
             try {
                 val bundled = context.assets.open("scripts/$name").use { it.readBytes() }
                 val out = File(binDir, name)
                 val current = if (out.exists()) out.readBytes() else null
                 if (current == null || !current.contentEquals(bundled)) {
-                    out.writeBytes(bundled)
-                    try { Os.chmod(out.absolutePath, 0x1ED) } catch (_: Exception) { }
+                    val tmp = File(binDir, "$name.tmp")
+                    tmp.writeBytes(bundled)
+                    try { Os.chmod(tmp.absolutePath, 0x1ED) } catch (_: Exception) { }
+                    if (!tmp.renameTo(out)) { tmp.delete(); error("تعذّر تحديث $name") }
                 }
             } catch (_: Exception) { }
         }
@@ -176,13 +204,15 @@ class RootfsInstaller(private val context: Context) {
 
     private fun copyScripts() {
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
-        val names = context.assets.list("scripts") ?: emptyArray()
+        val names = context.assets.list("scripts")?.filter { it.endsWith(".sh") || it.endsWith(".py") }?.toTypedArray() ?: emptyArray()
         for (name in names) {
             val out = File(binDir, name)
+            val tmp = File(binDir, "$name.tmp")
             context.assets.open("scripts/$name").use { input ->
-                out.outputStream().use { input.copyTo(it) }
+                tmp.outputStream().use { input.copyTo(it) }
             }
-            try { Os.chmod(out.absolutePath, 0x1ED) } catch (_: Exception) { } // 0755
+            try { Os.chmod(tmp.absolutePath, 0x1ED) } catch (_: Exception) { } // 0755
+            if (!tmp.renameTo(out)) { tmp.delete(); error("تعذّر تثبيت $name") }
         }
     }
 

@@ -2,6 +2,9 @@ package com.hermes.android.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -66,9 +69,9 @@ import com.hermes.android.oauth.OAuthUiState
 
 /**
  * صفحة الروابط مثل Muse: قائمة نظيفة ببحث، كل خدمة صف واحد بأيقونتها الأصلية
- * واسمها و«التوصيل» بالجهة المقابلة تتحول «عرض» عند التوصيل. «عرض» تفتح صفحة
+ * واسمها و«ربط» بالجهة المقابلة تتحول «عرض» عند ربط. «عرض» تفتح صفحة
  * الخدمة: الحسابات وإضافة حساب، أذونات قراءة/كتابة/خلفية سماح/اسأل/رفض مطبقة
- * فعلياً، إعدادات بحسب موضوع الخدمة، وإلغاء الربط.
+ * فعلياً، إعدادات بحسب موضوع الخدمة، وفصل.
  */
 @Composable
 fun LinksScreen(state: HermesUiState) {
@@ -79,6 +82,23 @@ fun LinksScreen(state: HermesUiState) {
     }
     LaunchedEffect(Unit) { state.loadLinksStatus() }
 
+    // واجهة موافقة Google الحقيقية (AuthorizationClient) تُفتح من هنا لأنها
+    // تحتاج Activity؛ النتيجة (موافقة/رفض/إلغاء) ترجع إلى UiState.
+    val activityContext = LocalContext.current
+    val googleAuthLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result -> state.handleGoogleAuthIntent(result.data, result.resultCode) }
+    fun connect(spec: LinkServiceSpec, write: Boolean = false) {
+        oauthSpec = spec
+        state.startOAuth(spec, activityContext, write = write) { pending ->
+            runCatching {
+                googleAuthLauncher.launch(
+                    IntentSenderRequest.Builder(pending.intentSender).build()
+                )
+            }.onFailure { state.onGoogleLaunchFailed() }
+        }
+    }
+
     val selected = selectedId?.let { HermesLinksCatalog.byId(it) }
     if (selected != null) {
         androidx.activity.compose.BackHandler { selectedId = null }
@@ -86,14 +106,15 @@ fun LinksScreen(state: HermesUiState) {
             state = state,
             spec = selected,
             onBack = { selectedId = null },
-            onConnect = { oauthSpec = selected; state.startOAuth(selected) },
+            onConnect = { connect(selected) },
+            onStepUp = { connect(selected, write = true) },
             onDisconnect = { pendingDisconnect = selected }
         )
     } else {
         LinksListScreen(
             state = state,
             onView = { selectedId = it.id },
-            onConnect = { oauthSpec = it; state.startOAuth(it) }
+            onConnect = { connect(it) }
         )
     }
 
@@ -104,12 +125,12 @@ fun LinksScreen(state: HermesUiState) {
     }
     pendingDisconnect?.let { spec ->
         ConfirmDialog(
-            title = "إلغاء ربط ${spec.displayName}؟",
+            title = "فصل ${spec.displayName}؟",
             text = (if (spec.mcp != null)
                 "سيُحذف رمز الوصول من الجهاز وتُعطَّل الأدوات المرتبطة بهذه الخدمة. "
             else "سيُحذف رمز الوصول المحفوظ من الجهاز. ") +
                 "لإبطال الوصول نهائياً احذف التطبيق من حساب المزوّد أيضاً.",
-            confirmLabel = "إلغاء الربط",
+            confirmLabel = "فصل",
             onConfirm = {
                 state.disconnectLink(spec)
                 pendingDisconnect = null
@@ -158,7 +179,7 @@ private fun LinksListScreen(
         item {
             if (query.isEmpty()) {
                 Text(
-                    "اربط حساباتك أو اختر خدمة لإدارة أذوناتها.",
+                    "اختر خدمة لربطها أو إدارة أذوناتها.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.onSurfaceVariant
                 )
@@ -220,7 +241,7 @@ private fun LinksListScreen(
             }
         }
         listOf(
-            "متصلة" to connected,
+            "مربوط" to connected,
             "متاحة للربط" to available,
             "غير متاحة حالياً" to unavailable
         ).forEach { (title, specs) ->
@@ -344,7 +365,7 @@ private fun LinkRow(
                 BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.55f)), onView)
             isError -> PillAction("إعادة", c.error.copy(alpha = 0.14f), c.error,
                 BorderStroke(1.dp, c.error.copy(alpha = 0.35f)), onConnect)
-            else -> PillAction("التوصيل", c.primary, c.onPrimary, null, onConnect)
+            else -> PillAction("ربط", c.primary, c.onPrimary, null, onConnect)
         }
     }
 }
@@ -378,6 +399,7 @@ private fun LinkDetailScreen(
     spec: LinkServiceSpec,
     onBack: () -> Unit,
     onConnect: () -> Unit,
+    onStepUp: () -> Unit = {},
     onDisconnect: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
@@ -386,10 +408,11 @@ private fun LinkDetailScreen(
     val busy = state.linksBusyId == spec.id || link.status == LinkStatus.CHECKING ||
         link.mcpInstallStatus == McpInstallStatus.INSTALLING ||
         link.mcpInstallStatus == McpInstallStatus.CHECKING
-    val accounts = buildList {
-        addAll(state.linkAccounts[spec.id].orEmpty())
-        if (link.account.isNotBlank() && link.account !in this) add(link.account)
-    }
+    val vaultAccounts = state.vaultAccounts(spec)
+    val activeAccount = state.activeVaultAccount(spec)
+    val accounts = vaultAccounts.map { it.label }
+        .ifEmpty { state.linkAccounts[spec.id].orEmpty() }
+        .ifEmpty { listOfNotNull(link.account?.takeIf { it.isNotBlank() }) }
     val perms = state.linkPermissions[spec.id] ?: LinkPermissions()
 
     Column(
@@ -408,7 +431,12 @@ private fun LinkDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            HermesIcon(HermesIcons.ChevronRight, "رجوع إلى الروابط", Modifier.size(22.dp))
+            HermesIcon(
+                if (androidx.compose.ui.platform.LocalLayoutDirection.current ==
+                    androidx.compose.ui.unit.LayoutDirection.Rtl
+                ) HermesIcons.ChevronRight else HermesIcons.ChevronLeft,
+                "رجوع إلى الروابط", Modifier.size(22.dp)
+            )
             Text("الروابط", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
 
@@ -465,7 +493,12 @@ private fun LinkDetailScreen(
                     style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant
                 )
             } else {
-                accounts.forEachIndexed { index, account ->
+                val displayAccounts = if (vaultAccounts.isNotEmpty()) vaultAccounts
+                    else accounts.map {
+                        com.hermes.android.oauth.VaultAccount(id = it, label = it, accessToken = "")
+                    }
+                displayAccounts.forEachIndexed { index, vaultAccount ->
+                    val account = vaultAccount.label
                     if (index > 0) Hairline()
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -490,7 +523,7 @@ private fun LinkDetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        if (connected) {
+                        if (vaultAccount.id == activeAccount?.id) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -504,7 +537,14 @@ private fun LinkDetailScreen(
                                     color = MaterialTheme.semanticColors.success
                                 )
                             }
+                        } else {
+                            TextButton(onClick = {
+                                state.selectLinkAccount(spec, vaultAccount.id)
+                            }) { Text("تفعيل") }
                         }
+                        TextButton(onClick = {
+                            state.disconnectLink(spec, vaultAccount.id)
+                        }) { Text("فصل", color = c.error) }
                     }
                 }
             }
@@ -519,7 +559,7 @@ private fun LinkDetailScreen(
                 ) {
                     HermesIcon(HermesIcons.Add, null, Modifier.size(18.dp), tint = c.primary)
                     Text(
-                        if (connected) "إضافة حساب جديد" else "التوصيل عبر المتصفح",
+                        if (connected) "إضافة حساب جديد" else "ربط عبر المتصفح",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold, color = c.primary
                     )
@@ -552,10 +592,18 @@ private fun LinkDetailScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                "تُحفظ الأذونات وتُكتب للوكيل في ملف أذونات؛ رفض القراءة والكتابة معاً يعطّل أداة الخدمة فعلياً، و«اسأل» تعني أن يطلب موافقتك قبل الإجراء.",
+                "رموز الوصول في خزنة الجهاز، وكل طلب يمر بوسيط الأذونات. الربط قراءة فقط؛ الكتابة بموافقة إضافية.",
                 Modifier.padding(HermesSpacing.md),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant
             )
+        }
+
+        if (connected && activeAccount?.writeGranted != true) {
+            OutlinedButton(
+                onClick = onStepUp, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(HermesRadius.md)
+            ) { Text("موافقة إضافية: منح نطاق الكتابة", fontWeight = FontWeight.SemiBold) }
         }
 
         // إعدادات بحسب موضوع الخدمة + النطاقات + حالة الأداة
@@ -646,7 +694,7 @@ private fun LinkDetailScreen(
                 shape = RoundedCornerShape(HermesRadius.md),
                 border = BorderStroke(1.dp, c.error.copy(alpha = 0.35f))
             ) {
-                Text("إلغاء الربط", color = c.error, fontWeight = FontWeight.SemiBold)
+                Text("فصل", color = c.error, fontWeight = FontWeight.SemiBold)
             }
         }
         Spacer(Modifier.height(HermesSpacing.lg))
@@ -667,7 +715,7 @@ private fun mcpStatusText(link: LinkConnectionState): String = when {
     link.mcpInstallStatus == McpInstallStatus.CHECKING -> "جارٍ فحص الأداة…"
     link.mcpInstallStatus == McpInstallStatus.FAILED -> "تعذّر تجهيز الأداة"
     link.status == LinkStatus.CONNECTED && link.mcpEnabled &&
-        link.mcpInstallStatus == McpInstallStatus.READY -> "الأدوات جاهزة ومفعّلة"
+        link.mcpInstallStatus == McpInstallStatus.READY -> "الأدوات مفعّلة"
     link.status == LinkStatus.CONNECTED && link.mcpEnabled -> "بانتظار فحص الأداة"
     link.status == LinkStatus.CONNECTED -> "الأدوات غير مفعّلة"
     else -> "تُجهَّز عند الربط"
@@ -677,11 +725,11 @@ private fun mcpStatusText(link: LinkConnectionState): String = when {
 private fun StatusDot(status: LinkStatus, available: Boolean) {
     val c = MaterialTheme.colorScheme
     val (label, color) = when {
-        status == LinkStatus.CONNECTED -> "متصل" to MaterialTheme.semanticColors.success
+        status == LinkStatus.CONNECTED -> "مربوط" to MaterialTheme.semanticColors.success
         status == LinkStatus.CHECKING -> "جارٍ التحقق" to MaterialTheme.semanticColors.warning
         status == LinkStatus.ERROR && available -> "خطأ في الربط" to c.error
         !available -> "غير متاح بعد" to c.onSurfaceVariant
-        else -> "غير متصل" to c.onSurfaceVariant
+        else -> "غير مربوط" to c.onSurfaceVariant
     }
     Surface(
         shape = RoundedCornerShape(999.dp),
@@ -807,6 +855,9 @@ private fun PermissionSegmented(
     }
 }
 
+private val GOOGLE_LINK_IDS =
+    setOf("gmail", "calendar", "drive", "docs", "sheets", "contacts", "tasks")
+
 @Composable
 private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -815,7 +866,12 @@ private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss:
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(HermesRadius.xl),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text("ربط ${spec.displayName} عبر المتصفح") },
+        title = {
+            Text(
+                if (spec.id in GOOGLE_LINK_IDS) "ربط ${spec.displayName} بحساب Google"
+                else "ربط ${spec.displayName} عبر المتصفح"
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(HermesSpacing.sm)) {
                 when (uiState) {
@@ -871,7 +927,7 @@ private fun OAuthDialog(spec: LinkServiceSpec, uiState: OAuthUiState, onDismiss:
                         style = MaterialTheme.typography.bodySmall
                     )
                     is OAuthUiState.Success -> Text(
-                        "تم الربط بنجاح.", style = MaterialTheme.typography.bodyMedium
+                        "رُبط الحساب", style = MaterialTheme.typography.bodyMedium
                     )
                 }
             }

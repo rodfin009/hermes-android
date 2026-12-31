@@ -71,7 +71,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -470,7 +472,11 @@ private fun balancedBannerText(
 @Composable
 fun Banner(message: String?, onDismiss: () -> Unit) {
     var lastMessage by remember { mutableStateOf(message) }
-    LaunchedEffect(message) { if (message != null) lastMessage = message }
+    LaunchedEffect(message) {
+        if (message != null) {
+            lastMessage = message
+        }
+    }
     AnimatedVisibility(
         visible = message != null,
         enter = fadeIn(tween(HermesMotion.ENTER_MS)) +
@@ -509,7 +515,7 @@ fun Banner(message: String?, onDismiss: () -> Unit) {
                         val balanced = remember(shown, constraints.maxWidth, bannerStyle) {
                             balancedBannerText(shown, bannerStyle, measurer, constraints.maxWidth)
                         }
-                        Text(balanced, style = bannerStyle, color = content)
+                        Text(balanced, style = bannerStyle, color = content, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                     HermesIconButton(
                         HermesIcons.Close, "إغلاق التنبيه", onDismiss,
@@ -622,7 +628,7 @@ fun ConfirmDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel) } }
     )
 }
-/** قرص نجاح أخضر واحد بلغة لونية واحدة (semantic success) — أدوات مكتملة وروابط متصلة. */
+/** قرص نجاح أخضر واحد بلغة لونية واحدة (semantic success) — أدوات مكتملة وروابط مربوط. */
 @Composable
 fun SuccessCheck(contentDescription: String, modifier: Modifier = Modifier) {
     val success = MaterialTheme.semanticColors.success

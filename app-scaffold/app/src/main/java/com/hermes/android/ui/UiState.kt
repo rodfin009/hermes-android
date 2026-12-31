@@ -39,15 +39,23 @@ import com.hermes.android.net.ChatActivity
 import com.hermes.android.net.CrashReporter
 import com.hermes.android.net.HermesApiClient
 import com.hermes.android.net.UpdateManager
+import android.app.Activity
+import android.app.PendingIntent
+import com.hermes.android.oauth.GoogleAuthorization
 import com.hermes.android.oauth.HermesOAuthServices
 import com.hermes.android.oauth.OAuthEngine
 import com.hermes.android.oauth.OAuthFlowType
 import com.hermes.android.oauth.OAuthUiState
+import com.hermes.android.oauth.TokenBroker
+import com.hermes.android.oauth.TokenVault
+import com.hermes.android.oauth.VaultAccount
+import com.hermes.android.oauth.VaultPermissions
 import com.hermes.android.service.HermesForegroundService
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -69,6 +77,13 @@ data class PendingAttachment(
     val thumbnail: ImageBitmap? = null
 )
 
+/** مقطع زمني داخل رد الوكيل: تفكير/أدوات أو كلام، بترتيب حدوثه الحقيقي. */
+data class ChatSegment(
+    val isText: Boolean,
+    val text: String = "",
+    val steps: List<ChatActivityStep> = emptyList()
+)
+
 data class ChatMessage(
     val id: Long,
     val fromUser: Boolean,
@@ -79,7 +94,14 @@ data class ChatMessage(
     val isError: Boolean = false,
     val stopped: Boolean = false,
     val at: Long = System.currentTimeMillis(),
-    val imageDataUris: List<String> = emptyList()
+    val imageDataUris: List<String> = emptyList(),
+    /** سبب عدم اكتمال الرد (انقطاع/حد رموز)؛ النص الجزئي يبقى ظاهراً ولا يبدو مكتملاً. */
+    val incompleteReason: String = "",
+    /** ما يراه المستخدم في فقاعته؛ يختلف عن نص الطلب عند وجود مرفقات ومسارات داخلية. */
+    val displayText: String = "",
+    val attachmentCount: Int = 0,
+    /** مقاطع الرد بترتيبها الزمني؛ فارغة للرسائل القديمة/المستعادة بلا مقاطع. */
+    val segments: List<ChatSegment> = emptyList()
 )
 
 data class CronTask(
@@ -136,17 +158,17 @@ object HermesGatewayCatalog {
             displayName = "Telegram",
             tag = "بعيد",
             fields = listOf(
-                GatewayFieldSpec("TELEGRAM_BOT_TOKEN", "توكن البوت", "123456:ABC-DEF…", secret = true, required = true),
+                GatewayFieldSpec("TELEGRAM_BOT_TOKEN", "رمز البوت", "123456:ABC-DEF…", secret = true, required = true),
                 GatewayFieldSpec("TELEGRAM_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "12345678,87654321", secret = false, required = false)
             ),
-            noteAr = "احصل على التوكن من @BotFather ثم أعد تشغيل Gateway لتفعيل الربط."
+            noteAr = "احصل على الرمز من @BotFather ثم أعد تشغيل Gateway لتفعيل الربط."
         ),
         GatewayPlatformSpec(
             id = "discord",
             displayName = "Discord",
             tag = "بعيد",
             fields = listOf(
-                GatewayFieldSpec("DISCORD_BOT_TOKEN", "توكن البوت", "MTE…", secret = true, required = true),
+                GatewayFieldSpec("DISCORD_BOT_TOKEN", "رمز البوت", "MTE…", secret = true, required = true),
                 GatewayFieldSpec("DISCORD_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "معرّفات مفصولة بفاصلة", secret = false, required = false)
             )
         ),
@@ -155,8 +177,8 @@ object HermesGatewayCatalog {
             displayName = "Slack",
             tag = "بعيد",
             fields = listOf(
-                GatewayFieldSpec("SLACK_BOT_TOKEN", "توكن البوت (xoxb)", "xoxb-…", secret = true, required = true),
-                GatewayFieldSpec("SLACK_APP_TOKEN", "توكن التطبيق (xapp)", "xapp-…", secret = true, required = true),
+                GatewayFieldSpec("SLACK_BOT_TOKEN", "رمز البوت (xoxb)", "xoxb-…", secret = true, required = true),
+                GatewayFieldSpec("SLACK_APP_TOKEN", "رمز التطبيق (xapp)", "xapp-…", secret = true, required = true),
                 GatewayFieldSpec("SLACK_ALLOWED_USERS", "المستخدمون المسموحون (اختياري)", "U01…,U02…", secret = false, required = false)
             )
         ),
@@ -165,11 +187,11 @@ object HermesGatewayCatalog {
             displayName = "WhatsApp",
             tag = "بعيد",
             fields = listOf(
-                GatewayFieldSpec("WHATSAPP_CLOUD_TOKEN", "توكن Cloud API (اختياري)", "EAA…", secret = true, required = false),
+                GatewayFieldSpec("WHATSAPP_CLOUD_TOKEN", "رمز Cloud API (اختياري)", "EAA…", secret = true, required = false),
                 GatewayFieldSpec("WHATSAPP_PHONE_NUMBER_ID", "معرّف رقم الهاتف (اختياري)", "109876543210", secret = false, required = false),
                 GatewayFieldSpec("WHATSAPP_ALLOWED_USERS", "الأرقام المسموحة (اختياري)", "+9665…", secret = false, required = false)
             ),
-            noteAr = "اترك التوكن فارغاً إذا كنت تستخدم ربط WhatsApp المحلي عبر الجسر."
+            noteAr = "اترك الرمز فارغاً إذا كنت تستخدم ربط WhatsApp المحلي عبر الجسر."
         ),
         GatewayPlatformSpec(
             id = "email",
@@ -276,54 +298,54 @@ object HermesLinksCatalog {
             id = "github", displayName = "GitHub",
             descriptionAr = "المستودعات والقضايا وطلبات السحب",
             envKey = "GITHUB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("repo", "read:org"),
+            scopes = listOf("read:org", "كتابة: repo بموافقة إضافية"),
             mcp = LinkMcpTemplate(
                 serverName = "github", command = "/usr/local/bin/github-mcp-server",
                 args = listOf("stdio"),
                 env = mapOf("GITHUB_PERSONAL_ACCESS_TOKEN" to "\${GITHUB_PERSONAL_ACCESS_TOKEN}"),
                 installKind = "github_release"
             ),
-            noteAr = "تُثبَّت أداة الربط تلقائياً داخل التطبيق عند توصيل الحساب.",
+            noteAr = "تُجهَّز الأداة تلقائياً عند الربط.",
             settingsAr = listOf("المستودعات المسموحة", "إنشاء قضايا وطلبات سحب", "مراجعة الكود")
         ),
         LinkServiceSpec(
             id = "gmail", displayName = "Gmail",
             descriptionAr = "قراءة البريد والبحث فيه وإرساله",
             envKey = "GOOGLE_GMAIL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("gmail.readonly", "gmail.send"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            scopes = listOf("gmail.readonly", "كتابة: gmail.send بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("التصنيفات المسموحة", "إرسال البريد", "المسودات")
         ),
         LinkServiceSpec(
             id = "calendar", displayName = "Google Calendar",
             descriptionAr = "الأحداث والمواعيد والتذكيرات",
             envKey = "GOOGLE_CALENDAR_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("calendar.readonly", "calendar.events"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            scopes = listOf("calendar.readonly", "كتابة: calendar.events بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("التقاويم المسموحة", "إنشاء أحداث", "دعوة الحضور")
         ),
         LinkServiceSpec(
             id = "drive", displayName = "Google Drive",
             descriptionAr = "الملفات والمستندات",
             envKey = "GOOGLE_DRIVE_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("drive.file"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            scopes = listOf("drive.metadata.readonly", "كتابة: drive.file بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("المجلدات المسموحة", "رفع الملفات", "المشاركة")
         ),
         LinkServiceSpec(
             id = "docs", displayName = "Google Docs",
             descriptionAr = "قراءة المستندات وتحريرها",
             envKey = "GOOGLE_DOCS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("documents.readonly", "documents"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            scopes = listOf("documents.readonly", "كتابة: documents بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("المستندات المسموحة", "التحرير", "التعليقات")
         ),
         LinkServiceSpec(
             id = "sheets", displayName = "Google Sheets",
             descriptionAr = "جداول البيانات وقيم الخلايا",
             envKey = "GOOGLE_SHEETS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("spreadsheets.readonly", "spreadsheets"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            scopes = listOf("spreadsheets.readonly", "كتابة: spreadsheets بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("الجداول المسموحة", "تعديل القيم", "إنشاء جداول")
         ),
         LinkServiceSpec(
@@ -331,30 +353,30 @@ object HermesLinksCatalog {
             descriptionAr = "جهات الاتصال وأرقامها وبريدها",
             envKey = "GOOGLE_CONTACTS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
             scopes = listOf("contacts.readonly"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("البحث في الجهات", "إضافة جهات")
         ),
         LinkServiceSpec(
             id = "tasks", displayName = "Google Tasks",
             descriptionAr = "قوائم المهام ومواعيدها",
             envKey = "GOOGLE_TASKS_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("tasks.readonly", "tasks"),
-            noteAr = "ربط عبر المتصفح بحساب Google، بلا رمز شخصي.",
+            scopes = listOf("tasks.readonly", "كتابة: tasks بموافقة إضافية"),
+            noteAr = "ربط عبر موافقة Google على الجهاز.",
             settingsAr = listOf("القوائم المسموحة", "إكمال المهام", "المواعيد")
         ),
         LinkServiceSpec(
             id = "outlook", displayName = "Outlook",
             descriptionAr = "بريد Microsoft وتقويمه",
             envKey = "OUTLOOK_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("Mail.Read", "Mail.Send", "Calendars.ReadWrite"),
-            noteAr = "ربط عبر المتصفح بحساب Microsoft، بلا رمز شخصي.",
+            scopes = listOf("Mail.Read", "Calendars.Read", "كتابة بموافقة إضافية"),
+            noteAr = "ربط عبر المتصفح بحساب Microsoft.",
             settingsAr = listOf("مجلدات البريد", "إرسال البريد", "أحداث التقويم")
         ),
         LinkServiceSpec(
             id = "metaai", displayName = "Meta AI",
             descriptionAr = "محادثات Meta AI",
             envKey = "META_AI_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            noteAr = "Meta لا توفّر ربطاً عاماً عبر المتصفح للتطبيقات الخارجية بعد — غير متاح حالياً بصدق، ولا يوجد رمز شخصي بديل.",
+            noteAr = "غير متاح: Meta لا توفّر ربطاً عاماً للتطبيقات.",
             available = false,
             settingsAr = listOf("المحادثات")
         ),
@@ -362,14 +384,14 @@ object HermesLinksCatalog {
             id = "gitlab", displayName = "GitLab",
             descriptionAr = "المشاريع والقضايا وطلبات الدمج",
             envKey = "GITLAB_PERSONAL_ACCESS_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("api", "read_repository"),
+            scopes = listOf("read_api", "read_repository", "كتابة: api بموافقة إضافية"),
             mcp = LinkMcpTemplate(
                 serverName = "gitlab", command = "npx",
                 args = listOf("-y", "@zereight/mcp-gitlab"),
                 env = mapOf("GITLAB_PERSONAL_ACCESS_TOKEN" to "\${GITLAB_PERSONAL_ACCESS_TOKEN}"),
                 installKind = "npx", npmPackage = "@zereight/mcp-gitlab"
             ),
-            noteAr = "تُجهَّز الأداة تلقائياً عند الربط وتُفحَص جاهزيتها قبل التفعيل.",
+            noteAr = "تُجهَّز الأداة عند الربط وتُفحص قبل التفعيل.",
             settingsAr = listOf("المشاريع المسموحة", "طلبات الدمج")
         ),
         LinkServiceSpec(
@@ -391,15 +413,15 @@ object HermesLinksCatalog {
             id = "slack", displayName = "Slack",
             descriptionAr = "القنوات ورسائل مساحة العمل",
             envKey = "LINK_SLACK_TOKEN", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("channels:read", "chat:write"),
-            noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم «البوابات».",
+            scopes = listOf("channels:read", "كتابة: chat:write بموافقة إضافية"),
+            noteAr = "ربط عبر المتصفح فقط. لإدارة مراسلة الفريق استخدم قسم Gateway.",
             settingsAr = listOf("القنوات المسموحة", "إرسال الرسائل")
         ),
         LinkServiceSpec(
             id = "linear", displayName = "Linear",
             descriptionAr = "القضايا والمشاريع ودورات العمل",
             envKey = "LINEAR_API_KEY", tokenLabelAr = "", placeholder = "",
-            scopes = listOf("read", "write"),
+            scopes = listOf("read", "كتابة: write بموافقة إضافية"),
             noteAr = "ربط عبر المتصفح فقط، بلا مفتاح شخصي.",
             settingsAr = listOf("الفرق المسموحة", "إنشاء قضايا")
         )
@@ -460,6 +482,24 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     var installProgress by mutableStateOf(0f)
     var installing by mutableStateOf(false)
     var installLog by mutableStateOf("")
+
+    /** معالج أول تشغيل: يُتخطى للمستخدم الحالي (مثبّت + نموذج مختار). */
+    var onboardingStep by mutableStateOf(Prefs.onboardingStep(appContext))
+        private set
+    val onboardingNeeded: Boolean
+        get() = !Prefs.onboardingDone(appContext) &&
+            !(installer.isInstalled && modelName.isNotBlank())
+
+    fun updateOnboardingStep(step: Int) {
+        onboardingStep = step
+        Prefs.setOnboardingStep(appContext, step)
+    }
+
+    fun finishOnboarding() {
+        Prefs.setOnboardingDone(appContext, true)
+        Prefs.setOnboardingStep(appContext, 0)
+        onboardingStep = 0
+    }
     var banner by mutableStateOf<String?>(null)
     var chatBusy by mutableStateOf(false)
     private var chatJob: Job? = null
@@ -469,13 +509,73 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     @Volatile private var emergencyHalted = false
 
-    fun stopChat() { chatJob?.cancel(); chatBusy = false }
+    private var queuedPrompt: String? = null
+    var queuedPromptText by mutableStateOf<String?>(null)
+        private set
+
+    fun cancelQueuedPrompt() {
+        queuedPrompt = null
+        queuedPromptText = null
+        queuedAttachments = emptyList()
+        banner = "أُلغيت الرسالة المحجوزة."
+    }
+    private var queuedAttachments: List<PendingAttachment> = emptyList()
+
+    @Volatile private var pendingTailFlush: (() -> Unit)? = null
+    private var attachmentJob: Job? = null
+    private var preparingAttachments: List<PendingAttachment> = emptyList()
+
+    fun stopChat() {
+        if (attachmentJob?.isActive == true) {
+            attachmentJob?.cancel(); attachmentJob = null
+            pendingAttachments.clear(); pendingAttachments.addAll(preparingAttachments)
+            preparingAttachments = emptyList(); chatBusy = false
+            banner = "أُلغي تجهيز المرفقات وبقيت في المعاينة."
+            return
+        }
+        if (!chatBusy) return
+        // ادفع ذيل البث المجمّع قبل رفع الجيل حتى لا يضيع آخر جزء.
+        pendingTailFlush?.invoke()
+        // أنهِ الرد الظاهر فوراً قبل إلغاء المهمة: إرسال رسالة جديدة مباشرة
+        // بعد الإيقاف كان قد يترك الرد القديم «قيد البث» إلى الأبد لأن
+        // finally القديم يتجاهل نفسه عند تغيّر الجيل.
+        chatGeneration++
+        val i = messages.indexOfLast { !it.fromUser && !it.done }
+        if (i >= 0) {
+            val m = messages[i]
+            messages[i] = m.copy(
+                text = if (m.text.isBlank() || m.text.startsWith("أُقلع Gateway")) "أُوقف الرد." else m.text,
+                steps = m.steps.map { if (it.running) it.copy(running = false) else it },
+                segments = m.segments.map { seg ->
+                    seg.copy(steps = seg.steps.map {
+                        if (it.running) it.copy(running = false) else it
+                    })
+                },
+                done = true, stopped = true
+            )
+        }
+        chatJob?.cancel(); chatJob = null; chatBusy = false
+        // الإيقاف لا يرسل المحجوز تلقائياً؛ يبقى ظاهراً للإلغاء أو الإرسال اليدوي.
+        if (queuedPrompt != null) banner = "أُوقف الرد. رسالتك المحجوزة لم تُرسل."
+    }
+
+    private fun drainQueuedPrompt() {
+        val q = queuedPrompt ?: return
+        queuedPrompt = null
+        queuedPromptText = null
+        val atts = queuedAttachments; queuedAttachments = emptyList()
+        if (atts.isNotEmpty()) {
+            pendingAttachments.clear(); pendingAttachments.addAll(atts)
+        }
+        sendChatWithAttachments(q)
+    }
 
     fun newChat() {
         chatGeneration++
         chatJob?.cancel()
         chatJob = null
         chatBusy = false
+        queuedPrompt = null; queuedPromptText = null; queuedAttachments = emptyList()
         messages.clear()
         clearAttachments()
         dismissedPreviewPort = null
@@ -619,7 +719,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
                     reasoningNote = if (enabled) "فُعّل التفكير." else "أُوقف التفكير."
                 }.onFailure {
-                    reasoningError = it.message ?: "تعذّر حفظ حالة التفكير"
+                    reasoningError = "تعذّر حفظ حالة التفكير"
                 }
             }
         }
@@ -644,7 +744,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     reasoningProvenance = ReasoningProvenance.HERMES_CONFIG
                     reasoningNote = "حُفظ مستوى التفكير."
                 }.onFailure {
-                    reasoningError = it.message ?: "تعذّر حفظ مستوى التفكير"
+                    reasoningError = "تعذّر حفظ مستوى التفكير"
                 }
             }
         }
@@ -807,13 +907,121 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         banner = "حالة تجريبية: قائمة نماذج مزروعة (${debugModels.size}) — بدون مفتاح"
     }
 
+    var workspacePath by mutableStateOf(Prefs.workspacePath(appContext))
+        private set
+    var workspaceRepoStatus by mutableStateOf("لم تُفحص بعد")
+        private set
+
+    data class WorkspaceProject(val name: String, val branch: String?)
+
+    var workspaceProjects by mutableStateOf<List<WorkspaceProject>>(emptyList())
+        private set
+
+    /** قائمة المشاريع من المضيف مباشرة (بلا PRoot): مجلدات filesDir/projects. */
+    fun refreshWorkspaceList() {
+        scope.launch(Dispatchers.IO) {
+            val dirs = File(appContext.filesDir, "projects").listFiles()
+                ?.filter { it.isDirectory && it.name !in setOf("uploads", "backups") }
+                ?.sortedBy { it.name.lowercase() } ?: emptyList()
+            val list = dirs.map { dir ->
+                val head = File(dir, ".git/HEAD").takeIf { it.isFile }
+                    ?.readText()?.trim()?.removePrefix("ref: refs/heads/")
+                WorkspaceProject(dir.name, head?.takeIf { it.isNotBlank() })
+            }
+            withContext(Dispatchers.Main) { workspaceProjects = list }
+        }
+    }
+
+    fun refreshWorkspace() {
+        refreshWorkspaceList()
+        scope.launch {
+            val guest = workspacePath.replaceFirst("~", "/root")
+            val out = withContext(Dispatchers.IO) {
+                runCatching {
+                    runner.runShellCapture(
+                        "cd ${shq(guest)} 2>/dev/null && pwd && " +
+                            "(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo NO_GIT) && " +
+                            "(git status --porcelain 2>/dev/null | wc -l) && ls -1 | wc -l"
+                    ).output
+                }.getOrDefault("")
+            }
+            val lines = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            workspaceRepoStatus = when {
+                lines.size >= 4 && lines[1] != "NO_GIT" -> {
+                    val dirty = lines[2].toIntOrNull() ?: 0
+                    "مستودع Git · فرع ${lines[1]} · ${lines[3]} عنصر" +
+                        if (dirty > 0) " · $dirty تغيير غير محفوظ" else " · نظيف"
+                }
+                lines.size >= 4 -> "بلا مستودع Git · ${lines[3]} عنصر"
+                else -> "تعذّر فحص المجلد. تحقق من اكتمال التثبيت."
+            }
+        }
+    }
+
+    /**
+     * تغيير مجلد العمل: اسم مشروع واحد تحت ~/workspace (عربي مسموح)،
+     * وGit اختياري صريح مع هوية محفوظة حتى يعمل أول commit فعلاً.
+     * يرجع false عند اسم غير صالح حتى يبقى الحوار مفتوحاً.
+     */
+    fun setWorkspaceProject(name: String, initGit: Boolean): Boolean {
+        val clean = name.trim().replace(Regex("[^\\p{L}\\p{N}._-]"), "-")
+            .trim('-', '.')
+        if (clean.isBlank()) {
+            banner = "اكتب اسم مجلد صالحاً."
+            return false
+        }
+        val path = "~/workspace/$clean"
+        workspacePath = path
+        Prefs.setWorkspacePath(appContext, path)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val guest = "/root/workspace/$clean"
+                    val gitName = Prefs.gitName(appContext)
+                    val gitEmail = Prefs.gitEmail(appContext)
+                    val identity = if (gitName.isNotBlank() && gitEmail.isNotBlank())
+                        " && git config user.name ${shq(gitName)}" +
+                            " && git config user.email ${shq(gitEmail)}" else ""
+                    val cmd = "mkdir -p ${shq(guest)}" +
+                        if (initGit)
+                            " && cd ${shq(guest)} && git init -q -b main 2>/dev/null || true" +
+                                " && cd ${shq(guest)} && git config --global --add safe.directory '*'" +
+                                identity
+                        else ""
+                    runner.runShellCapture(cmd)
+                }.getOrNull()
+            }
+            banner = if (result != null && result.exitCode == 0)
+                "مساحة العمل: $path"
+            else "حُفظ المسار $path لكن إنشاء المجلد لم يكتمل (Ubuntu غير جاهز؟)"
+            refreshWorkspace()
+        }
+        return true
+    }
+
+    fun saveGitIdentity(name: String, email: String) {
+        Prefs.setGitIdentity(appContext, name.trim(), email.trim())
+        banner = "حُفظت هوية Git."
+    }
+
+    fun gitIdentity(): Pair<String, String> =
+        Prefs.gitName(appContext) to Prefs.gitEmail(appContext)
+
     private fun sessionDirectives(): List<HermesApiClient.ChatTurn> {
-        val parts = mutableListOf<String>()
+        val parts = mutableListOf(
+            "Working directory for all file/project work: $workspacePath " +
+                "(canonical workspace; /root/projects is the same folder). " +
+                "Your shell cwd starts at /root, so cd to $workspacePath first. " +
+                "Create projects inside it, state the exact folder you used, " +
+                "commit with git when asked and report the commit hash, " +
+                "and when serving a preview state the localhost port. " +
+                "Use web search for discovery/information; use the browser " +
+                "tool only for login, clicking, typing or real interaction."
+        )
         if (subagentLimit.roundToInt() != 3) {
             parts += "Limit concurrent subagents to ${subagentLimit.roundToInt()}."
         }
-        return if (parts.isEmpty()) emptyList()
-        else listOf(HermesApiClient.ChatTurn("system", parts.joinToString(" ")))
+        return listOf(HermesApiClient.ChatTurn("system", parts.joinToString(" ")))
     }
 
     val toolToggles = mutableStateListOf(
@@ -918,36 +1126,58 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     val linkPermissions = mutableStateMapOf<String, LinkPermissions>().apply {
         HermesLinksCatalog.all.forEach { spec ->
-            val raw = linksPrefs.getString("perm_" + spec.id, "") ?: ""
-            val parts = raw.split(",")
-            fun at(i: Int, d: LinkPermission) =
-                parts.getOrNull(i)?.let { runCatching { LinkPermission.valueOf(it) }.getOrNull() } ?: d
+            val v = TokenVault.permissions(appContext, spec.id)
+            fun at(name: String, d: LinkPermission) =
+                runCatching { LinkPermission.valueOf(name) }.getOrNull() ?: d
             put(spec.id, LinkPermissions(
-                at(0, LinkPermission.ALLOW), at(1, LinkPermission.ASK), at(2, LinkPermission.ASK)
+                at(v.read, LinkPermission.ALLOW), at(v.write, LinkPermission.ASK),
+                at(v.background, LinkPermission.ASK)
             ))
         }
+    }
+
+    /** طلب موافقة Ask معلّق من وسيط الأذونات يعرضه الحوار. */
+    var pendingLinkApproval by mutableStateOf<TokenBroker.ApprovalRequest?>(null)
+        private set
+    private var approvalCallback: ((Boolean) -> Unit)? = null
+
+    fun resolveLinkApproval(approved: Boolean) {
+        val cb = approvalCallback
+        approvalCallback = null
+        pendingLinkApproval = null
+        cb?.invoke(approved)
+    }
+
+    /** حسابات الخزنة لكل خدمة (مصدر الحقيقة؛ أسماء فقط للواجهة). */
+    fun vaultAccounts(spec: LinkServiceSpec): List<VaultAccount> =
+        TokenVault.accounts(appContext, spec.id)
+
+    fun activeVaultAccount(spec: LinkServiceSpec): VaultAccount? =
+        TokenVault.activeAccount(appContext, spec.id)
+
+    fun selectLinkAccount(spec: LinkServiceSpec, accountId: String) {
+        TokenVault.setActive(appContext, spec.id, accountId)
+        val acct = TokenVault.activeAccount(appContext, spec.id)
+        linkAccounts[spec.id] = TokenVault.accounts(appContext, spec.id).map { it.label }
+        setLinkState(spec) { it.copy(account = acct?.label ?: "") }
+        banner = "الحساب النشط لـ${spec.displayName}: ${acct?.label ?: ""}"
     }
 
     /** حسابات كل خدمة (أسماء الحسابات المرتبطة؛ الرمز نفسه في .env). */
     val linkAccounts = mutableStateMapOf<String, List<String>>().apply {
         HermesLinksCatalog.all.forEach { spec ->
-            val raw = linksPrefs.getString("accounts_" + spec.id, "") ?: ""
-            put(spec.id, raw.split("\n").filter { it.isNotBlank() })
+            put(spec.id, TokenVault.accounts(appContext, spec.id).map { it.label })
         }
     }
 
     fun rememberLinkAccount(spec: LinkServiceSpec, account: String) {
         if (account.isBlank()) return
-        val cur = linkAccounts[spec.id].orEmpty()
-        if (account in cur) return
-        val next = cur + account
-        linkAccounts[spec.id] = next
-        linksPrefs.edit().putString("accounts_" + spec.id, next.joinToString("\n")).apply()
+        linkAccounts[spec.id] = TokenVault.accounts(appContext, spec.id).map { it.label }
+            .ifEmpty { listOf(account) }
     }
 
     fun forgetLinkAccounts(spec: LinkServiceSpec) {
-        linkAccounts[spec.id] = emptyList()
-        linksPrefs.edit().remove("accounts_" + spec.id).apply()
+        linkAccounts[spec.id] = TokenVault.accounts(appContext, spec.id).map { it.label }
     }
 
     /** إعدادات كل خدمة بحسب موضوعها (قيم نصية يحررها المستخدم، تُكتب للوكيل). */
@@ -966,20 +1196,15 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         writeLinksPolicyFile()
     }
 
-    /** يكتب الأذونات والإعدادات وخريطة الأدوات إلى ملف يقرأه الوكيل. */
+    /** الإعدادات فقط للوكيل؛ الأذونات يفرضها الوسيط خارج الضيف. */
     internal fun writeLinksPolicyFile() {
         if (debugLinksSeeded || !installer.isInstalled) return
         val all = JSONObject()
         HermesLinksCatalog.all.forEach { sp ->
             val pm = linkPermissions[sp.id] ?: LinkPermissions()
             all.put(sp.id, JSONObject()
-                .put("read", pm.read.name.lowercase())
-                .put("write", pm.write.name.lowercase())
-                .put("background", pm.background.name.lowercase())
                 .put("settings", JSONObject(linkSettings[sp.id] ?: emptyMap<String, String>()))
-                .put("toolMap", JSONObject()
-                    .put("read", JSONArray(listOf("*get*", "*list*", "*search*", "*read*")))
-                    .put("write", JSONArray(listOf("*create*", "*update*", "*delete*", "*send*", "*post*")))))
+                .put("permissionsEnforcedBy", "token-broker-outside-guest"))
         }
         scope.launch(Dispatchers.IO) {
             runPythonJson(
@@ -1001,40 +1226,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             else -> cur.copy(background = value)
         }
         linkPermissions[spec.id] = next
-        linksPrefs.edit().putString(
-            "perm_" + spec.id, "${next.read},${next.write},${next.background}"
-        ).apply()
-        if (debugLinksSeeded || !installer.isInstalled) return
-        writeLinksPolicyFile()
-        val mcp = spec.mcp
-        val fullyDenied = next.read == LinkPermission.DENY && next.write == LinkPermission.DENY
-        scope.launch(Dispatchers.IO) {
-            if (mcp != null) {
-                runPythonJson(
-                    configScript,
-                    JSONObject().put("cfg_path", "~/.hermes/config.yaml")
-                        .put("op", "toggle_mcp").put("name", mcp.serverName)
-                        .put("enabled", !fullyDenied)
-                )
-            }
-            withContext(Dispatchers.Main) {
-                if (mcp != null) {
-                    setLinkState(spec) {
-                        it.copy(mcpEnabled = !fullyDenied &&
-                            (it.mcpEnabled || it.status == LinkStatus.CONNECTED))
-                    }
-                    loadMcpServers()
-                }
-                banner = if (fullyDenied && mcp != null)
-                    "عُطّلت أداة ${spec.displayName} فعلياً لرفض القراءة والكتابة."
-                else "حُفظ إذن ${spec.displayName} وطُبّق."
-            }
-        }
+        TokenVault.setPermissions(appContext, spec.id, VaultPermissions(
+            next.read.name, next.write.name, next.background.name))
+        banner = "حُفظ الإذن"
     }
 
     private val linksPermissionsScript get() = """
         import base64, json, os, sys, tempfile
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['path'])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
@@ -1050,7 +1249,105 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     """.trimIndent()
 
     fun seedDebugLinks() { DebugVerification.seedLinks(this) }
+
+    /**
+     * إثبات وسيط حي (debug فقط، حسابات مزروعة موسومة): ينادي الوسيط
+     * الحقيقي 127.0.0.1:8767 ويسجل BROKER_PROOF لكل سيناريو.
+     * 1 قراءة سماح+حسابان+تجديد منتهي، 2 كتابة اسأل، 3 كتابة اسأل،
+     * 4 خلفية رفض، 5 فصل/تدوير سر.
+     */
+    fun seedDebugBrokerProof(phase: Int) {
+        markDebugSeeded()
+        scope.launch(Dispatchers.IO) {
+            fun call(method: String, path: String, account: String? = null): String {
+                val body = JSONObject().put("service", "github").put("method", method)
+                    .put("path", path)
+                if (account != null) body.put("account", account)
+                val c = java.net.URL("http://127.0.0.1:${TokenBroker.PORT}/api")
+                    .openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"; c.doOutput = true
+                c.connectTimeout = 20000; c.readTimeout = 60000
+                c.setRequestProperty("X-Hermes-Broker-Token", TokenVault.brokerSecret(appContext))
+                // إثبات تجريبي لا يجوز أن يُسقط التطبيق عند انقطاع الشبكة/الوسيط.
+                return runCatching {
+                    c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = c.responseCode
+                    val text = runCatching {
+                        (if (code in 200..299) c.inputStream else c.errorStream)
+                            ?.bufferedReader()?.readText().orEmpty()
+                    }.getOrDefault("")
+                    "$code $text"
+                }.getOrElse { e -> "0 broker_call_failed:${e.javaClass.simpleName}" }
+            }
+            fun log(tag: String, v: String) {
+                android.util.Log.i("HermesBrokerProof", "BROKER_PROOF $tag $v")
+            }
+            when (phase) {
+                1 -> {
+                    TokenVault.putAccount(appContext, "github", VaultAccount(
+                        "demo-user", "demo-user", "seeded-invalid-token",
+                        refreshToken = "seeded-invalid-refresh",
+                        expiresAtMs = System.currentTimeMillis() - 1000,
+                        scopes = listOf("read:org")), makeActive = true)
+                    TokenVault.putAccount(appContext, "github", VaultAccount(
+                        "demo-two", "demo-two", "seeded-invalid-token-2",
+                        scopes = listOf("read:org")), makeActive = false)
+                    TokenVault.setPermissions(appContext, "github",
+                        VaultPermissions("ALLOW", "ASK", "DENY"))
+                    TokenBroker.appForeground = true
+                    TokenBroker.chatTurnActive = true
+                    chatBusy = true
+                    log("seeded", "accounts=" + TokenVault.accounts(appContext, "github").map { it.label })
+                    log("read-allow-expired-refresh", call("GET", "/user"))
+                    log("read-second-account", call("GET", "/user", "demo-two"))
+                    TokenVault.setActive(appContext, "github", "demo-two")
+                    log("read-active-switched", call("GET", "/user"))
+                    TokenVault.setActive(appContext, "github", "demo-user")
+                    log("endpoint-not-allowed", call("GET", "/admin/keys"))
+                    log("bad-secret-check", "skipped-labelled")
+                }
+                2, 3 -> {
+                    if (phase == 2) TokenVault.putAccount(appContext, "github", VaultAccount(
+                        "demo-user", "demo-user", "seeded-invalid-token",
+                        scopes = listOf("read:org", "repo"), writeGranted = true), makeActive = true)
+                    else TokenVault.putAccount(appContext, "github", VaultAccount(
+                        "demo-user", "demo-user", "seeded-invalid-token",
+                        scopes = listOf("read:org"), writeGranted = false), makeActive = true)
+                    TokenBroker.appForeground = true
+                    TokenBroker.chatTurnActive = true
+                    chatBusy = true
+                    log("write-ask-phase$phase", call("POST", "/user/repos"))
+                }
+                4 -> {
+                    chatBusy = false
+                    TokenBroker.chatTurnActive = false
+                    log("background-deny", call("GET", "/user"))
+                }
+                5 -> {
+                    val before = TokenVault.brokerSecret(appContext)
+                    TokenVault.removeAccount(appContext, "github", "demo-two")
+                    val after = TokenVault.rotateBrokerSecret(appContext)
+                    log("disconnect-purge-rotate",
+                        "accounts=" + TokenVault.accounts(appContext, "github").map { it.label } +
+                        " secretChanged=" + (before != after))
+                    TokenBroker.chatTurnActive = true; chatBusy = true
+                    log("read-after-purge", call("GET", "/user", "demo-two"))
+                }
+            }
+            withContext(Dispatchers.Main) {
+                banner = "حالة تجريبية: إثبات وسيط مرحلة $phase (حسابات مزروعة)"
+            }
+        }
+    }
     fun seedDebugAttachments() { DebugVerification.seedAttachments(this) }
+    fun seedDebugAttachmentCancel() {
+        markDebugSeeded()
+        val f = File(appContext.cacheDir, "journey-large.bin")
+        java.io.RandomAccessFile(f, "rw").use { it.setLength(1536L * 1024 * 1024) }
+        pendingAttachments.clear()
+        pendingAttachments.add(PendingAttachment("seed-large", Uri.fromFile(f), "journey-large.bin", f.length(), "application/octet-stream", false))
+        banner = "حالة تجريبية: مرفق كبير لإثبات الإلغاء"
+    }
     fun seedDebugLongConversation() { DebugVerification.seedLongConversation(this) }
 
     internal fun applySeededLinks(states: Map<String, LinkConnectionState>) {
@@ -1078,6 +1375,35 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         get() = "الإصدار الحالي: ${updater.currentVersionName} (${updater.currentVersionCode})"
 
     init {
+        // وسيط الأذونات خارج الضيف + حوار موافقة Ask + سر الوسيط للضيف.
+        TokenBroker.start(appContext)
+        TokenBroker.approvalHandler = { req ->
+            TokenBroker.awaitApproval(req) { r, cb ->
+                scope.launch {
+                    approvalCallback = cb
+                    pendingLinkApproval = r
+                    banner = "يطلب الوكيل إذن ${r.kind} في ${r.serviceName}"
+                }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val dir = File(installer.rootfsDir, "root/.hermes")
+                if (dir.exists()) {
+                    val f = File(dir, "broker-token"); val tmp = File(dir, "broker-token.tmp")
+                    tmp.delete(); tmp.writeText(TokenVault.brokerSecret(appContext))
+                    runCatching { android.system.Os.chmod(tmp.absolutePath, 0x180) }
+                    if (!tmp.renameTo(f)) tmp.delete()
+                }
+            }
+            migrateLinkTokensFromEnv()
+        }
+        scope.launch {
+            while (true) {
+                TokenBroker.chatTurnActive = chatBusy
+                delay(1000)
+            }
+        }
         themeMode = HermesThemeMode.entries.firstOrNull {
             it.name == Prefs.themeModeName(appContext)
         } ?: HermesThemeMode.SYSTEM
@@ -1094,8 +1420,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         refreshReasoningSpec(fetchCli = false)
         refreshStatus()
         refreshProviderKeyState()
-        if (!installer.isInstalled) {
-            banner = "بدأ تثبيت Ubuntu وHermes تلقائياً — تابع التقدم هنا وفي الإشعارات."
+        if (!installer.isInstalled && Prefs.onboardingDone(appContext)) {
+            // استئناف تثبيت سابق فقط؛ أول تشغيل يبدأ صراحة من المعالج.
+            banner = "استئناف تثبيت Ubuntu وHermes — تابع التقدم هنا وفي الإشعارات."
             startInstall()
         } else if (Prefs.gatewayWanted(appContext)) {
             startGateway()
@@ -1156,7 +1483,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 // ولا فحص أصلاً إن أوقف المستخدم Gateway صراحةً.
                 delay(
                     when (gatewayState) {
-                        RunState.STARTING -> 1_500L
+                        RunState.STARTING -> 400L
                         RunState.RUNNING -> 30_000L
                         else -> 10_000L
                     }
@@ -1231,16 +1558,17 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         RootfsInstaller.Progress.Done -> {
                             installProgress = 1f
                             installing = false
-                            banner = "اكتمل التثبيت وGateway يُقلع الآن. اختر نموذجاً للبدء."
-                            notifyInstallProgress("اكتمل التثبيت — Hermes جاهز", 100, done = true)
+                            banner = "اكتمل التثبيت. اختر نموذجاً للبدء."
+                            notifyInstallProgress("اكتمل التثبيت", 100, done = true)
                             startGateway()
                             refreshStatus(); loadHermesData()
                         }
                         is RootfsInstaller.Progress.Failed -> {
                             installing = false
                             ubuntuState = RunState.ERROR
-                            banner = "فشل التثبيت: ${progress.reason}"
-                            notifyInstallProgress("فشل التثبيت: ${progress.reason}", 0, done = true)
+                            installLog = progress.reason
+                            banner = "تعذّر التثبيت: ${progress.reason}"
+                            notifyInstallProgress("تعذّر التثبيت: ${progress.reason}", 0, done = true)
                             CrashReporter.reportError(
                                 "install-failed",
                                 RuntimeException(
@@ -1262,12 +1590,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         serviceState = RunState.RUNNING
     }
 
-    fun startGateway() {
+    fun startGateway(userInitiated: Boolean = false) {
         if (!installer.isInstalled) {
             banner = "التثبيت لم يكتمل بعد — تابع التقدم في حالة النظام."
             return
         }
-        emergencyHalted = false
+        if (emergencyHalted && !userInitiated) return
+        if (userInitiated) emergencyHalted = false
         gatewayState = RunState.STARTING
         serviceIntent(HermesForegroundService.ACTION_START_GATEWAY)
     }
@@ -1279,14 +1608,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun toggleGateway() {
         if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) stopGateway()
-        else startGateway()
+        else startGateway(userInitiated = true)
     }
 
     fun restartGateway() {
         if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) {
             stopGateway()
-            scope.launch { delay(1500); startGateway() }
-        } else startGateway()
+            scope.launch { delay(200); startGateway(userInitiated = true) }
+        } else startGateway(userInitiated = true)
     }
 
     // ---------- المحادثة ----------
@@ -1359,8 +1688,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         return cleaned.ifBlank { "attachment" }.take(80)
     }
 
-    private fun copyAttachmentToWorkspace(att: PendingAttachment): File? = runCatching {
-        val uploadsDir = File(appContext.filesDir, "ubuntu-rootfs/root/workspace/uploads")
+    // نسخ مجزأ قابل للإلغاء فعلياً: copyTo الحاجب لم يكن يتوقف عند إلغاء
+    // المهمة، فكان المرفق الكبير يُرسل رغم ضغط إيقاف. نتحقق كل جزء ونحذف الجزئي.
+    private suspend fun copyAttachmentToWorkspace(att: PendingAttachment): File? {
+        val uploadsDir = File(appContext.filesDir, "projects/uploads")
         if (!uploadsDir.exists()) uploadsDir.mkdirs()
         val safeName = sanitizeFileName(att.name)
         val dot = safeName.lastIndexOf('.')
@@ -1373,11 +1704,29 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             counter++
         }
         val input = appContext.contentResolver.openInputStream(att.uri) ?: return null
-        input.use { srcStream ->
-            dest.outputStream().use { dstStream -> srcStream.copyTo(dstStream) }
+        return try {
+            input.use { srcStream ->
+                dest.outputStream().use { dstStream ->
+                    val buf = ByteArray(64 * 1024)
+                    var chunks = 0
+                    while (true) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        val n = srcStream.read(buf)
+                        if (n <= 0) break
+                        dstStream.write(buf, 0, n)
+                        // بذرة إثبات الإلغاء فقط: نسخ الأصفار في المحاكي أسرع من
+                        // أن يلحقه إيقاف، فنبطئه قليلاً ليُختبر الإلغاء فعلياً.
+                        if (att.id == "seed-large" && ++chunks % 16 == 0) Thread.sleep(5)
+                    }
+                }
+            }
+            dest
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            dest.delete(); throw e
+        } catch (_: Exception) {
+            dest.delete(); null
         }
-        dest
-    }.getOrNull()
+    }
 
     private fun buildImageDataUri(file: File, mimeType: String): String? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1403,21 +1752,35 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }.getOrNull()
 
     fun sendChatWithAttachments(text: String) {
-        if (chatBusy) return
         val trimmed = text.trim()
         if (trimmed.isEmpty() && pendingAttachments.isEmpty()) return
+        if (chatBusy) {
+            // لا تبتلع الرسالة بصمت أثناء الرد: ضعها في قائمة انتظار واحدة
+            // وأرسلها تلقائياً عند انتهاء الرد الحالي أو إيقافه.
+            queuedPrompt = trimmed
+            queuedPromptText = trimmed
+            queuedAttachments = pendingAttachments.toList()
+            clearAttachments()
+            banner = "ستُرسل رسالتك بعد انتهاء الرد الحالي."
+            return
+        }
         if (pendingAttachments.isEmpty()) {
             sendChat(trimmed)
             return
         }
         val snapshot = pendingAttachments.toList()
         clearAttachments()
-        scope.launch {
+        preparingAttachments = snapshot
+        chatBusy = true
+        banner = "جارٍ تجهيز المرفقات… اضغط إيقاف للإلغاء."
+        attachmentJob = scope.launch {
+          try {
             val copied = withContext(Dispatchers.IO) {
                 val paths = mutableListOf<String>()
                 val imageUris = mutableListOf<String>()
-                var failed = 0
+                val failedAtts = mutableListOf<PendingAttachment>()
                 snapshot.forEach { att ->
+                    ensureActive()
                     val dest = copyAttachmentToWorkspace(att)
                     if (dest != null) {
                         paths += "~/workspace/uploads/${dest.name}"
@@ -1425,35 +1788,54 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             buildImageDataUri(dest, att.mimeType)?.let { imageUris += it }
                         }
                     } else {
-                        failed++
+                        failedAtts += att
                     }
                 }
-                Triple(paths, imageUris, failed)
+                Triple(paths, imageUris, failedAtts)
             }
-            val (paths, imageUris, failed) = copied
+            val (paths, imageUris, failedAtts) = copied
             if (paths.isEmpty()) {
-                banner = "تعذّر تجهيز المرفقات للإرسال."
+                pendingAttachments.clear(); pendingAttachments.addAll(snapshot)
+                banner = "تعذّر تجهيز المرفقات للإرسال — بقيت مرفقاتك كما هي."
+                chatBusy = false; attachmentJob = null; preparingAttachments = emptyList()
                 return@launch
             }
-            if (failed > 0) {
-                banner = "تعذّر نسخ $failed من المرفقات."
+            if (failedAtts.isNotEmpty()) {
+                pendingAttachments.clear(); pendingAttachments.addAll(failedAtts)
+                banner = "تعذّر نسخ ${failedAtts.size} من المرفقات — بقيت في المعاينة."
             }
+            ensureActive()
             val attachmentsBlock = buildString {
                 append("المرفقات:\n")
                 paths.forEach { append("- ").append(it).append('\n') }
             }.trimEnd()
             val finalText = if (trimmed.isNotEmpty()) "$trimmed\n\n$attachmentsBlock" else attachmentsBlock
-            sendChat(finalText, appendUser = true, imageDataUris = imageUris)
+            chatBusy = false; attachmentJob = null; preparingAttachments = emptyList()
+            sendChat(
+                finalText, appendUser = true, imageDataUris = imageUris,
+                displayText = trimmed.ifBlank { "مرفقات" },
+                attachmentCount = paths.size
+            )
+          } catch (_: kotlinx.coroutines.CancellationException) {
+            // stopChat restored preview; never send after cancel.
+          }
         }
     }
 
     fun sendChat(
         text: String,
         appendUser: Boolean = true,
-        imageDataUris: List<String> = emptyList()
+        imageDataUris: List<String> = emptyList(),
+        displayText: String = "",
+        attachmentCount: Int = 0
     ) {
         if (text.isBlank() || chatBusy) return
-        if (appendUser) messages.add(ChatMessage(nextMessageId(), true, text, imageDataUris = imageDataUris))
+        if (appendUser) messages.add(
+            ChatMessage(
+                nextMessageId(), true, text, imageDataUris = imageDataUris,
+                displayText = displayText, attachmentCount = attachmentCount
+            )
+        )
         if (!installer.isInstalled) {
             messages.add(
                 ChatMessage(
@@ -1468,92 +1850,189 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val generation = ++chatGeneration
         val replyId = nextMessageId()
         messages.add(ChatMessage(replyId, false, "", emptyList(), 0L, done = false))
-        val history = sessionDirectives() + messages.dropLast(1)
-            .filter { it.text.isNotBlank() && !it.isError }
-            .map {
+        // سياسة احتفاظ آمنة: سياق
+        // الطلب محدود بآخر 30 رسالة صالحة، والصور لآخر رسالة مستخدم فقط؛
+        // يمنع تضخم الطلب في الجلسات الطويلة دون فقدان المحادثة الظاهرة.
+        val eligible = messages.dropLast(1)
+            .filter { it.text.isNotBlank() && !it.isError && it.incompleteReason.isBlank() }
+            .takeLast(30)
+            .let { list ->
+                var total = list.sumOf { it.text.length }
+                var start = 0
+                while (total > 60_000 && start < list.lastIndex) { total -= list[start].text.length; start++ }
+                list.drop(start)
+            }
+        val latestUserId = eligible.lastOrNull { it.fromUser }?.id
+        val history = sessionDirectives() + eligible.map {
                 HermesApiClient.ChatTurn(
                     if (it.fromUser) "user" else "assistant",
                     it.text,
-                    if (it.fromUser) it.imageDataUris else emptyList()
+                    if (it.fromUser && it.id == latestUserId) it.imageDataUris else emptyList()
                 )
             }
         chatJob = scope.launch {
             val steps = mutableListOf<ChatActivityStep>()
+            val segments = mutableListOf<ChatSegment>()
+            fun segmentActivity(event: ChatActivity) {
+                val last = segments.lastOrNull()
+                val segSteps = if (last != null && !last.isText)
+                    last.steps.toMutableList() else mutableListOf()
+                segSteps.applyChatActivity(event)
+                val seg = ChatSegment(false, steps = segSteps.toList())
+                if (last != null && !last.isText) segments[segments.lastIndex] = seg
+                else segments.add(seg)
+            }
+            // باني نصي للمقطع الحالي: الإلحاق O(1) لكل رمز بدل نسخ
+            // المقطع كاملاً (O(n²) في الردود الطويلة)؛ يُجسّد عند الدفع فقط.
+            var textSegBuilder: StringBuilder? = null
+            fun materializeTextSegment() {
+                val b = textSegBuilder ?: return
+                val i = segments.indexOfLast { it.isText }
+                if (i >= 0) segments[i] = segments[i].copy(text = b.toString())
+            }
+            fun segmentText(delta: String) {
+                val last = segments.lastOrNull()
+                if (last != null && last.isText) {
+                    val b = textSegBuilder ?: StringBuilder(last.text).also { textSegBuilder = it }
+                    b.append(delta)
+                } else {
+                    textSegBuilder = StringBuilder(delta)
+                    segments.add(ChatSegment(true, text = delta))
+                }
+            }
+            fun closeSegmentReasoning() {
+                val i = segments.indexOfLast { !it.isText }
+                if (i >= 0) {
+                    val seg = segments[i]
+                    val closed = seg.steps.toMutableList()
+                    closed.closeRunningReasoning()
+                    segments[i] = seg.copy(steps = closed.toList())
+                }
+            }
             val sb = StringBuilder()
+            var finishReason = ""
             var firstActivityAt = 0L
             var thoughtMs = 0L
+            var lastReasoningAt = 0L
             fun updateReply(transform: (ChatMessage) -> ChatMessage) {
                 if (generation != chatGeneration) return
                 val i = messages.indexOfLast { it.id == replyId }
                 if (i >= 0) messages[i] = transform(messages[i])
             }
             // تجميع تحديثات البث: إعادة تركيب الواجهة لكل رمز SSE هي سبب
-            // بطء ظهور النص. نحدّث الشاشة ٢٠ مرة/ثانية كحد أقصى، وأول
+            // بطء ظهور النص. نحدّث الشاشة نحو ٣٠ مرة/ثانية كحد أقصى، وأول
             // جزء يظهر فوراً، وآخر جزء يُدفع بمؤقّت أو عند الانتهاء.
+            var activityOpen = false
             var lastFlushAt = 0L
             var flushJob: Job? = null
             fun flushReply() {
                 flushJob?.cancel(); flushJob = null
                 lastFlushAt = SystemClock.elapsedRealtime()
-                updateReply { it.copy(text = sb.toString(), steps = steps.toList(), thinkingMs = thoughtMs) }
+                materializeTextSegment()
+                updateReply {
+                    it.copy(
+                        text = sb.toString(), steps = steps.toList(),
+                        segments = segments.toList(), thinkingMs = thoughtMs
+                    )
+                }
             }
+            pendingTailFlush = { flushReply() }
             fun scheduleFlush() {
                 val now = SystemClock.elapsedRealtime()
-                if (lastFlushAt == 0L || now - lastFlushAt >= 50L) { flushReply(); return }
+                if (lastFlushAt == 0L || now - lastFlushAt >= 34L) { flushReply(); return }
                 if (flushJob == null) {
                     flushJob = scope.launch {
-                        delay(50L - (now - lastFlushAt))
+                        delay(34L - (now - lastFlushAt))
                         if (generation == chatGeneration) flushReply()
                     }
                 }
             }
             try {
-                val healthy = withContext(Dispatchers.IO) {
+                var healthy = withContext(Dispatchers.IO) {
                     runCatching { api.health() }.getOrDefault(false)
                 }
                 if (!healthy) {
+                    // أول رسالة بعد إقلاع التطبيق لا يجب أن تفشل وتطلب إعادة
+                    // محاولة يدوية: أقلع Gateway وانتظره هنا مع حالة ظاهرة.
                     startGateway()
-                    updateReply {
-                        it.copy(
-                            text = "أُقلع Gateway الآن… اضغط إعادة المحاولة بعد ثوانٍ.",
-                            done = true, isError = true
-                        )
+                    val waitStart = SystemClock.elapsedRealtime()
+                    while (!healthy && SystemClock.elapsedRealtime() - waitStart < 60_000L) {
+                        val waited = ((SystemClock.elapsedRealtime() - waitStart) / 1000L).toInt()
+                        updateReply {
+                            it.copy(text = "Gateway: يقلع… ${waited} ث")
+                        }
+                        delay(1_000L)
+                        healthy = withContext(Dispatchers.IO) {
+                            runCatching { api.health() }.getOrDefault(false)
+                        }
                     }
-                    return@launch
+                    if (!healthy) {
+                        updateReply {
+                            it.copy(
+                                text = "لم يستجب Gateway خلال دقيقة. أعد المحاولة أو افتح «حالة النظام».",
+                                done = true, isError = true,
+                                incompleteReason = "لم يبدأ Gateway"
+                            )
+                        }
+                        return@launch
+                    }
+                    updateReply { it.copy(text = "") }
                 }
                 api.chat(
                     history, modelName,
                     onActivity = { event ->
                         if (generation == chatGeneration) {
                             if (firstActivityAt == 0L) firstActivityAt = SystemClock.elapsedRealtime()
+                            if (event is ChatActivity.Reasoning) {
+                                val nowR = SystemClock.elapsedRealtime()
+                                if (lastReasoningAt > 0L && nowR - lastReasoningAt < 2_000L) {
+                                    thoughtMs += nowR - lastReasoningAt
+                                }
+                                lastReasoningAt = nowR
+                            }
                             when (event) {
                                 is ChatActivity.ToolResult -> detectPreview(event.preview)
                                 is ChatActivity.Event -> detectPreview(event.name + " " + (event.detail ?: ""))
                                 is ChatActivity.Status -> detectPreview(event.text)
                                 else -> Unit
                             }
+                            if (event is ChatActivity.Finished) finishReason = event.reason
+                            activityOpen = true
                             steps.applyChatActivity(event)
+                            segmentActivity(event)
                             // أحداث الأدوات تظهر فوراً، دلتا التفكير تُجمَّع.
                             if (event is ChatActivity.Reasoning || event is ChatActivity.ToolCallArguments) scheduleFlush() else flushReply()
                         }
                     }
                 ) { delta ->
                     if (generation == chatGeneration) {
-                        if (thoughtMs == 0L && firstActivityAt > 0L) {
-                            thoughtMs = SystemClock.elapsedRealtime() - firstActivityAt
-                        }
+                        if (thoughtMs == 0L && lastReasoningAt > 0L) thoughtMs = 1_000L
                         sb.append(delta)
                         detectPreview(delta)
                         // بدء نص الرد يعني انتهاء الأدوات: لا دوران بعد الاكتمال.
-                        steps.closeRunningTools()
+                        if (activityOpen) {
+                            steps.closeRunningTools()
+                            steps.closeRunningReasoning()
+                            closeSegmentReasoning()
+                            activityOpen = false
+                        }
+                        segmentText(delta)
                         scheduleFlush()
                     }
                 }
-                if (sb.isEmpty()) {
-                    updateReply {
+                when {
+                    finishReason == "length" -> updateReply {
+                        it.copy(
+                            text = sb.toString().ifBlank { "توقف الرد عند حد الرموز قبل أن يبدأ." },
+                            isError = true,
+                            incompleteReason = "توقف الرد عند حد الرموز ولم يكتمل"
+                        )
+                    }
+                    sb.isEmpty() -> updateReply {
                         it.copy(
                             text = "رد فارغ من Hermes — تحقق من المزوّد والنموذج ثم أعد المحاولة.",
-                            isError = true
+                            isError = true,
+                            incompleteReason = "وصل رد فارغ"
                         )
                     }
                 }
@@ -1563,32 +2042,53 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 updateReply {
                     it.copy(
                         text = sb.toString().ifBlank {
-                            "تعذر الاتصال بـHermes API: ${e.message}. تأكد أن Gateway يعمل وأن مزوّداً مفعّلاً."
+                            "تعذّر الاتصال بالوكيل. تحقق من Gateway والمزوّد ثم أعد المحاولة."
                         },
-                        isError = sb.isEmpty()
+                        isError = true,
+                        incompleteReason = if (sb.isEmpty()) "تعذّر الاتصال"
+                            else "انقطع الرد قبل اكتماله"
                     )
                 }
             } finally {
+                materializeTextSegment()
                 flushJob?.cancel(); flushJob = null
+                if (generation == chatGeneration && sb.isNotEmpty()) {
+                    updateReply { if (it.text.length < sb.length) it.copy(text = sb.toString()) else it }
+                }
                 if (generation == chatGeneration) {
                     steps.finishChatActivity()
-                    if (thoughtMs == 0L && firstActivityAt > 0L) {
-                        thoughtMs = SystemClock.elapsedRealtime() - firstActivityAt
+                    if (thoughtMs == 0L && lastReasoningAt > 0L) thoughtMs = 1_000L
+                    val finalSegments = segments.map { seg ->
+                        seg.copy(steps = seg.steps.map {
+                            if (it.running) it.copy(running = false) else it
+                        })
                     }
-                    updateReply { it.copy(steps = steps.toList(), thinkingMs = thoughtMs, done = true) }
+                    updateReply {
+                        it.copy(
+                            steps = steps.toList(), segments = finalSegments,
+                            thinkingMs = thoughtMs, done = true
+                        )
+                    }
                     chatBusy = false
+                    drainQueuedPrompt()
                 }
             }
         }
     }
 
-    fun retryReply(errorMsgId: Long) {
+    fun retryReply(errorMsgId: Long) = regenerateReply(errorMsgId)
+
+    /** إعادة توليد آخر رد (مكتملاً كان أو مقطوعاً أو موقوفاً) من آخر رسالة مستخدم. */
+    fun regenerateReply(msgId: Long) {
         if (chatBusy) return
-        val idx = messages.indexOfLast { it.id == errorMsgId }
-        if (idx < 0 || !messages[idx].isError) return
-        val lastUser = messages.take(idx).lastOrNull { it.fromUser }?.text ?: return
+        val idx = messages.indexOfLast { it.id == msgId }
+        if (idx < 0 || messages[idx].fromUser || idx != messages.lastIndex) return
+        val lastUser = messages.take(idx).lastOrNull { it.fromUser } ?: return
         messages.removeAt(idx)
-        sendChat(lastUser, appendUser = false)
+        sendChat(
+            lastUser.text, appendUser = false,
+            imageDataUris = lastUser.imageDataUris
+        )
     }
 
     fun askAgent(prompt: String): Boolean {
@@ -1612,6 +2112,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     }
 
     fun updateModel(value: String) {
+        if (chatBusy && value != modelName) {
+            banner = "سيُستخدم النموذج الجديد من رسالتك التالية."
+        }
         modelName = value
         Prefs.setModel(appContext, value)
         activeReasoningSpec = ReasoningCatalog.specFor(value)
@@ -1624,7 +2127,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun startNextJs() {
         if (!installer.isInstalled) { banner = "التثبيت لم يكتمل بعد."; return }
         if (nextProcess?.isAlive == true) {
-            banner = "Next.js يعمل على :$previewPort"
+            banner = "المعاينة متاحة على المنفذ $previewPort"
             previewOpen = true
             return
         }
@@ -1640,7 +2143,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                         TerminalManager.session(1).append("[next] $line")
                         detectPreview(line)
                         if (line.contains("Ready") || line.contains("serving")) {
-                            banner = "Next.js يعمل — بطاقة المعاينة ظهرت في المحادثة."
+                            banner = "المعاينة متاحة في المحادثة"
                             previewOpen = true
                             if (previewCard == null || previewCard?.port != "3000") {
                                 previewCard = PreviewCard("3000", "Next.js", "http://localhost:3000")
@@ -1649,7 +2152,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                 }
             } catch (e: Exception) {
-                scope.launch { banner = "فشل Next.js: ${e.message}" }
+                scope.launch { banner = "تعذّر تشغيل Next.js. أعد المحاولة." }
             } finally {
                 scope.launch { refreshStatus() }
             }
@@ -1678,8 +2181,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             } else ""
             banner = when {
                 !installer.isInstalled -> "غير مثبّت بعد."
-                healthy -> "API :8642 سليم. ${doctor.lines().lastOrNull { it.isNotBlank() } ?: ""}"
-                else -> "API لا يرد. ${doctor.lines().lastOrNull { it.isNotBlank() } ?: "شغّل Gateway."}"
+                healthy -> "Gateway: يعمل"
+                else -> "Gateway: لا يستجيب"
             }
             refreshStatus()
         }
@@ -1687,7 +2190,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun backup() {
         if (!installer.isInstalled) { banner = "لا شيء لنسخه قبل التثبيت."; return }
-        banner = "جارٍ إنشاء نسخة احتياطية من ~/.hermes…"
+        banner = "جارٍ إنشاء النسخة الاحتياطية…"
         scope.launch(Dispatchers.IO) {
             try {
                 val stamp = java.text.SimpleDateFormat(
@@ -1698,11 +2201,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     "tar -czf /root/projects/$name -C /root .hermes && ls -lh /root/projects/$name"
                 )
                 scope.launch {
-                    banner = if (result.exitCode == 0) "تم النسخ الاحتياطي: projects/$name"
-                    else "فشل النسخ: ${result.output.take(200)}"
+                    banner = if (result.exitCode == 0) "حُفظت النسخة الاحتياطية"
+                    else "تعذّر النسخ الاحتياطي. أعد المحاولة."
                 }
             } catch (e: Exception) {
-                scope.launch { banner = "فشل النسخ: ${e.message}" }
+                scope.launch { banner = "تعذّر النسخ الاحتياطي. أعد المحاولة." }
             }
         }
     }
@@ -1768,13 +2271,13 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                             CronTask(i + 1, job.name, job.schedule, job.enabled, job.lastRun, job.id)
                         })
                     }
-                    storageText = if (sizeMb > 0) "حجم Ubuntu وHermes: $sizeMb MB" else ""
+                    storageText = if (sizeMb > 0) "الحجم: $sizeMb ميغابايت" else ""
                     memoryBaselineText = memoryText
                     memoryBaselineUser = userText
                     memoryError = null
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) { banner = "تعذر تحميل بيانات Hermes: ${e.message}" }
+                withContext(Dispatchers.Main) { banner = "تعذّر تحميل بيانات Hermes. أعد المحاولة." }
             }
         }
     }
@@ -1795,14 +2298,14 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     memorySaving = false
                     memorySaved = (memoryText == mem && userText == usr)
                     memoryError = null
-                    banner = "حُفظت الذاكرة في ~/.hermes/memories"
+                    banner = "حُفظت الذاكرة"
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     memorySaving = false
                     memorySaved = false
-                    memoryError = e.message ?: "تعذّر حفظ الذاكرة"
-                    banner = "فشل حفظ الذاكرة: ${e.message}"
+                    memoryError = "تعذّر حفظ الذاكرة"
+                    banner = "تعذّر حفظ الذاكرة. أعد المحاولة."
                 }
             }
         }
@@ -1836,7 +2339,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 Log.e("HermesMemoryVerify", "MEMORY_VERIFY_WRITE_FAIL ${e.message}")
                 withContext(Dispatchers.Main) {
                     memorySaving = false; memorySaved = false
-                    memoryError = e.message ?: "تعذّر حفظ الذاكرة"
+                    memoryError = "تعذّر حفظ الذاكرة"
                 }
             }
         }
@@ -1855,7 +2358,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     )
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
-                        banner = "فشل تعديل المهارة: ${e.message}"
+                        banner = "تعذّر تعديل المهارة. أعد المحاولة."
                         loadHermesData()
                     }
                 }
@@ -1873,8 +2376,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         // Never crash the app from a background data load: report as failure.
         return try {
             val b64 = encodePayload(payload)
-            val cmd = "${hermesPythonBin()} -c ${shq(script)} ${shq(b64)}"
-            val result = runner.runShellCapture(cmd)
+            val cmd = "${hermesPythonBin()} -c ${shq(script)}"
+            val result = runner.runShellCaptureStdin(cmd, b64)
             if (result.exitCode == 0) {
                 Result.success(result.output.trim())
             } else {
@@ -1890,7 +2393,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     // read as null by a fast IO thread and crash in shq().
     private val envReadScript get() = """
         import base64, json, os, sys
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
         wanted = set(p.get('keys', []))
         values = {}
@@ -1909,7 +2412,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val envUpsertScript get() = """
         import base64, json, os, sys, tempfile
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         updates = p.get('set', {})
@@ -1956,7 +2459,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         except Exception:
             print('PyYAML غير متاح داخل بيئة Python', file=sys.stderr)
             sys.exit(2)
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['cfg_path'])
         op = p['op']
         data = {}
@@ -2039,7 +2542,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         print(json.dumps({'ok': True}))
     """.trimIndent()
 
-    // قراءة config.yaml عبر Python مرة واحدة مشتركة بين البوابات وMCP
+    // قراءة config.yaml عبر Python مرة واحدة مشتركة بين Gateway وMCP
     // (كانت قراءتين متطابقتين) مع ذاكرة 30 ثانية للتحميلات المتقاربة.
     private var configAllCache: Pair<String, Result<String>>? = null
     private fun readConfigAllCached(): Result<String> = synchronized(this) {
@@ -2139,11 +2642,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     banner = if (enableAfterSave) {
                         "حُفظت بيانات ${spec.displayName} وفُعّلت — أعد تشغيل Gateway لتطبيق الربط."
                     } else {
-                        "حُفظت بيانات ${spec.displayName} بأمان في ~/.hermes/.env."
+                        "حُفظت بيانات ${spec.displayName}"
                     }
                     loadGatewaysAndEnv()
                 } else {
-                    gatewayError = cfgRes.exceptionOrNull()?.message ?: "تعذر حفظ إعدادات ${spec.displayName}"
+                    gatewayError = cfgRes.exceptionOrNull()?.message ?: "تعذّر حفظ إعدادات ${spec.displayName}"
                 }
             }
         }
@@ -2177,7 +2680,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     banner = "مُسحت بيانات ${spec.displayName} وعُطّلت المنصة."
                     loadGatewaysAndEnv()
                 } else {
-                    gatewayError = envRes.exceptionOrNull()?.message ?: "تعذر مسح البيانات"
+                    gatewayError = envRes.exceptionOrNull()?.message ?: "تعذّر مسح البيانات"
                 }
             }
         }
@@ -2217,7 +2720,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     }
                 } else {
                     if (idx >= 0) gateways[idx] = gateways[idx].copy(enabled = !enabled)
-                    gatewayError = res.exceptionOrNull()?.message ?: "تعذر تحديث حالة المنصة"
+                    gatewayError = res.exceptionOrNull()?.message ?: "تعذّر تحديث حالة المنصة"
                 }
             }
         }
@@ -2260,7 +2763,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     mcpServers.addAll(parsed)
                     mcpError = null
                 }.onFailure {
-                    mcpError = it.message
+                    mcpError = "تعذّر تحميل خوادم MCP"
                 }
             }
         }
@@ -2304,10 +2807,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             withContext(Dispatchers.Main) {
                 mcpBusy = false
                 if (res.isSuccess) {
-                    banner = "حُفظ خادم MCP «$cleanName» في config.yaml."
+                    banner = "حُفظ خادم MCP «$cleanName»"
                     loadMcpServers()
                 } else {
-                    mcpError = res.exceptionOrNull()?.message ?: "تعذر حفظ خادم MCP"
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذّر حفظ خادم MCP"
                 }
             }
         }
@@ -2329,7 +2832,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             withContext(Dispatchers.Main) {
                 if (res.isFailure) {
                     if (idx >= 0) mcpServers[idx] = mcpServers[idx].copy(enabled = !enabled)
-                    mcpError = res.exceptionOrNull()?.message ?: "تعذر تحديث حالة الخادم"
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذّر تحديث حالة الخادم"
                 }
             }
         }
@@ -2352,7 +2855,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     banner = "حُذف خادم MCP «$name»."
                     loadMcpServers()
                 } else {
-                    mcpError = res.exceptionOrNull()?.message ?: "تعذر حذف خادم MCP"
+                    mcpError = res.exceptionOrNull()?.message ?: "تعذّر حذف خادم MCP"
                 }
             }
         }
@@ -2392,7 +2895,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val envHasKeysScript get() = """
         import base64, json, os, sys
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
         wanted = p.get('keys', [])
         present = {k: False for k in wanted}
@@ -2411,7 +2914,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val verifyLinkScript get() = """
         import base64, json, os, sys, urllib.request, urllib.error
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         path = os.path.expanduser(p['env_path'])
         service = p['service']
         env_key = p['env_key']
@@ -2563,7 +3066,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     private val checkMcpRuntimeScript get() = """
         import base64, json, os, shutil, subprocess, sys
-        p = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+        p = json.loads(base64.b64decode(sys.stdin.read().strip()).decode('utf-8'))
         kind = p.get('kind', 'npx')
         if kind == 'github_release':
             ok = os.path.isfile('/usr/local/bin/github-mcp-server') and os.access('/usr/local/bin/github-mcp-server', os.X_OK)
@@ -2604,10 +3107,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val low = raw.lowercase()
         return when {
             raw.isBlank() -> "تعذّر تنفيذ الأمر داخل بيئة التطبيق."
-            "no such file" in low || "not found" in low -> "البيئة أو الملف المطلوب غير جاهز بعد. تأكد من اكتمال التثبيت ثم أعد المحاولة."
-            "permission denied" in low -> "تعذّر الوصول إلى ملف الإعدادات بسبب الصلاحيات."
+            "no such file" in low || "not found" in low -> "تعذّر إكمال العملية. تحقق من اكتمال التثبيت ثم أعد المحاولة."
+            "permission denied" in low -> "تعذّر الوصول إلى ملف الإعدادات؛ الإذن مرفوض."
             "pyyaml" in low -> "حزمة PyYAML غير متاحة داخل بيئة Python."
-            "proot" in low -> "تعذّر تشغيل العملية داخل بيئة Linux. أعد تشغيل التطبيق أو تحقق من حالة النظام."
+            "proot" in low -> "تعذّر إكمال العملية. تحقق من اكتمال التثبيت ثم أعد المحاولة."
             "timeout" in low || "timed out" in low -> "انتهت مهلة العملية، تحقق من الاتصال ثم أعد المحاولة."
             else -> "تعذّر إكمال العملية. تحقق من حالة النظام ثم أعد المحاولة."
         }
@@ -2631,9 +3134,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
         val countMatch = Regex("""found\s+(\d+)\s+tool""").find(low)
         val msg = if (countMatch != null) {
-            "اجتاز الفحص — ${countMatch.groupValues[1]} أداة متاحة. أعد تشغيل Gateway لتحديث الجلسات النشطة."
+            "الفحص سليم: ${countMatch.groupValues[1]} أداة. أعد تشغيل Gateway لتحديث الجلسات."
         } else {
-            "اجتاز الفحص واتصل بنجاح. أعد تشغيل Gateway لتحديث الجلسات النشطة."
+            "الفحص سليم. أعد تشغيل Gateway لتحديث الجلسات."
         }
         return true to msg
     }
@@ -2642,11 +3145,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         val low = raw.lowercase()
         return when {
             "401" in low || "unauthorized" in low || "invalid_auth" in low -> "رمز الوصول غير صالح أو منتهي الصلاحية"
-            "403" in low || "forbidden" in low -> "الصلاحيات غير كافية للوصول إلى الحساب"
+            "403" in low || "forbidden" in low -> "نطاقات الحساب غير كافية للوصول"
             "404" in low -> "تعذّر الوصول إلى نقطة التحقق"
             "timeout" in low -> "انتهت مهلة الاتصال، تحقق من الإنترنت"
             "urlerror" in low || "gaierror" in low -> "تعذّر الاتصال بالخادم، تحقق من الشبكة"
-            else -> "تعذّر التحقق من الرمز وصلاحياته"
+            else -> "تعذّر التحقق من الرمز ونطاقاته"
         }
     }
 
@@ -2655,273 +3158,207 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun loadLinksStatus(force: Boolean = false) {
         if (debugLinksSeeded) return
-        if (linksLoadInFlight) return
-        if (!force && System.currentTimeMillis() - linksLoadedAt < 60_000L) return
-        linksLoadInFlight = true
-        if (!installer.isInstalled) {
-            HermesLinksCatalog.all.forEach { spec ->
-                if (spec.available) {
-                    setLinkState(spec) {
-                        it.copy(
-                            status = LinkStatus.DISCONNECTED,
-                            mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
-                        )
-                    }
+        HermesLinksCatalog.all.forEach { spec ->
+            if (!spec.available) return@forEach
+            val accounts = TokenVault.accounts(appContext, spec.id)
+            linkAccounts[spec.id] = accounts.map { it.label }
+            val active = TokenVault.activeAccount(appContext, spec.id)
+            if (active == null) {
+                setLinkState(spec) {
+                    LinkConnectionState(status = LinkStatus.DISCONNECTED,
+                        mcpInstallStatus = McpInstallStatus.NONE)
+                }
+            } else {
+                setLinkState(spec) {
+                    it.copy(status = LinkStatus.CONNECTED, account = active.label,
+                        detail = if (active.writeGranted) "قراءة وكتابة" else "قراءة فقط — الكتابة بموافقة إضافية",
+                        mcpEnabled = true, mcpInstallStatus = McpInstallStatus.READY,
+                        mcpInstallDetail = "أداة الربط عبر وسيط الأذونات")
                 }
             }
-            linksLoadInFlight = false
-            return
         }
-        val keys = HermesLinksCatalog.all.filter { it.available }.map { it.envKey }
-        scope.launch(Dispatchers.IO) {
-            // صفر PRoot هنا: .env يُقرأ محلياً، config من الذاكرة
-            // المشتركة، وفحص runtime من وجود الملفات في rootfs.
-            val envValues = data.readEnvValues(keys)
-            val presentKeys = keys.filter { !envValues[it].isNullOrBlank() }.toSet()
-            val cfgRes = readConfigAllCached()
-            val mcpEnabledNames = mutableSetOf<String>()
-            cfgRes.getOrNull()?.let { raw ->
-                val arr = runCatching { JSONObject(raw).optJSONArray("mcp_servers") }.getOrNull()
-                if (arr != null) for (i in 0 until arr.length()) {
-                    val entry = arr.optJSONObject(i) ?: continue
-                    val n = entry.optString("name").trim()
-                    if (n.isNotBlank() && entry.optBoolean("enabled", false)) {
-                        mcpEnabledNames.add(n)
-                    }
-                }
-            }
-            val runtimeReadyMap = mutableMapOf<String, Triple<Boolean, String, Boolean>>()
-            HermesLinksCatalog.all.forEach { spec ->
-                val tpl = spec.mcp ?: return@forEach
-                runtimeReadyMap[spec.id] = data.mcpRuntimeReady(tpl.installKind)
-            }
+        linksLoadedAt = System.currentTimeMillis()
+    }
+
+    /** ترحيل رموز الروابط القديمة من .env داخل الضيف إلى الخزنة ثم حذفها منه. */
+    private suspend fun migrateLinkTokensFromEnv() {
+        if (!installer.isInstalled || debugLinksSeeded) return
+        val keys = HermesLinksCatalog.all.map { it.envKey } +
+            HermesOAuthServices.all.map { it.envKeyRefresh }.filter { it.isNotBlank() }
+        val values = runCatching { data.readEnvValues(keys) }.getOrNull() ?: return
+        var migrated = false
+        HermesLinksCatalog.all.forEach { spec ->
+            val token = values[spec.envKey].orEmpty()
+            if (token.isBlank()) return@forEach
+            if (TokenVault.accounts(appContext, spec.id).any { it.accessToken == token }) return@forEach
+            val oauth = HermesOAuthServices.byId(spec.id)
+            TokenVault.putAccount(appContext, spec.id, VaultAccount(
+                id = "migrated-" + spec.id, label = "حساب مرحّل",
+                accessToken = token,
+                refreshToken = oauth?.envKeyRefresh?.let { values[it].orEmpty() } ?: "",
+                writeGranted = false, scopes = emptyList()
+            ))
+            migrated = true
+        }
+        if (migrated) {
+            runPythonJson(envUpsertScript, JSONObject()
+                .put("env_path", "~/.hermes/.env").put("set", JSONObject())
+                .put("remove", JSONArray(keys)))
             withContext(Dispatchers.Main) {
-                linksError = null
-                linksLoadedAt = System.currentTimeMillis()
-                HermesLinksCatalog.all.forEach { spec ->
-                    if (!spec.available) return@forEach
-                    val has = spec.envKey in presentKeys
-                    val mcpOn = spec.mcp != null && spec.mcp.serverName in mcpEnabledNames
-                    val rt = runtimeReadyMap[spec.id]
-                    val installStatus = when {
-                        spec.mcp == null -> McpInstallStatus.NONE
-                        mcpOn && (rt?.first == true || rt?.third == true) -> McpInstallStatus.IDLE
-                        mcpOn -> McpInstallStatus.FAILED
-                        else -> McpInstallStatus.IDLE
-                    }
-                    if (has) {
-                        setLinkState(spec) {
-                            it.copy(
-                                status = LinkStatus.CHECKING,
-                                mcpEnabled = mcpOn,
-                                mcpInstallStatus = installStatus,
-                                mcpInstallDetail = rt?.second ?: ""
-                            )
-                        }
-                        verifyLink(spec)
-                    } else {
-                        setLinkState(spec) {
-                            LinkConnectionState(
-                                status = LinkStatus.DISCONNECTED,
-                                mcpEnabled = mcpOn,
-                                mcpInstallStatus = installStatus,
-                                mcpInstallDetail = rt?.second ?: ""
-                            )
-                        }
-                    }
-                }
-                linksLoadInFlight = false
+                loadLinksStatus(force = true)
+                banner = "نُقلت رموز الروابط إلى خزنة الجهاز وحُذفت من بيئة الوكيل."
             }
         }
     }
 
+    /** أداة الربط الواحدة عبر الوسيط جاهزة دائماً؛ لا خادم مباشر ولا رمز بالضيف. */
     fun installLinkMcp(spec: LinkServiceSpec) {
-        val tpl = spec.mcp ?: return
-        if (debugLinksSeeded) return
-        if (!installer.isInstalled) {
-            linksError = "أكمل التثبيت أولاً قبل تجهيز الأداة."
-            return
-        }
         setLinkState(spec) {
-            it.copy(
-                mcpInstallStatus = McpInstallStatus.INSTALLING,
-                mcpInstallDetail = if (tpl.installKind == "github_release") "جارٍ تنزيل وتثبيت الأداة…" else "جارٍ تجهيز الأداة والتحقق منها…"
-            )
-        }
-        scope.launch(Dispatchers.IO) {
-            val res = if (tpl.installKind == "github_release") {
-                runPythonJson(installGithubMcpScript, JSONObject())
-            } else {
-                runPythonJson(
-                    checkMcpRuntimeScript,
-                    JSONObject()
-                        .put("kind", tpl.installKind)
-                        .put("package", tpl.npmPackage)
-                        .put("verify_pkg", true)
-                )
-            }
-            val obj = res.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val ready = if (tpl.installKind == "github_release") {
-                obj?.optBoolean("ok", false) == true && obj.optBoolean("installed", false)
-            } else {
-                obj?.optBoolean("ready", false) == true
-            }
-            val detail = obj?.optString("detail", "")?.takeIf { it.isNotBlank() }
-                ?: if (ready) "جاهز" else "تعذّر تجهيز الأداة"
-
-            var savedOk = false
-            var testOk = false
-            var testDetail = ""
-            if (ready) {
-                val envObj = JSONObject()
-                tpl.env.forEach { (k, v) -> if (k.isNotBlank()) envObj.put(k.trim(), v) }
-                val savePayload = JSONObject()
-                    .put("cfg_path", "~/.hermes/config.yaml")
-                    .put("op", "save_mcp")
-                    .put("name", tpl.serverName)
-                    .put("transport", "stdio")
-                    .put("command", tpl.command)
-                    .put("args", JSONArray(tpl.args))
-                    .put("url", "")
-                    .put("env", envObj)
-                    .put("enabled", true)
-                savedOk = runPythonJson(configScript, savePayload).isSuccess
-                if (savedOk) {
-                    val testRes = runCatching {
-                        runner.runShellCapture("timeout 30 hermes mcp test ${shq(tpl.serverName)} 2>&1")
-                    }.getOrNull()
-                    val parsed = if (testRes == null) {
-                        false to "تعذّر تشغيل اختبار MCP."
-                    } else {
-                        parseMcpTestResult(testRes.exitCode, testRes.output)
-                    }
-                    testOk = parsed.first
-                    testDetail = parsed.second
-                    if (!testOk) {
-                        runPythonJson(
-                            configScript,
-                            JSONObject()
-                                .put("cfg_path", "~/.hermes/config.yaml")
-                                .put("op", "toggle_mcp")
-                                .put("name", tpl.serverName)
-                                .put("enabled", false)
-                        )
-                    }
-                }
-            }
-
-            withContext(Dispatchers.Main) {
-                if (ready && savedOk) {
-                    loadMcpServers()
-                    setLinkState(spec) {
-                        it.copy(
-                            mcpEnabled = testOk,
-                            mcpInstallStatus = if (testOk) McpInstallStatus.READY else McpInstallStatus.FAILED,
-                            mcpInstallDetail = if (testOk) testDetail else testDetail.ifBlank { "ثُبّتت الأداة لكن فحص الاتصال لم يكتمل بنجاح" }
-                        )
-                    }
-                    banner = if (testOk) "أداة ${spec.displayName} جاهزة ومفعّلة." else "ثُبّتت أداة ${spec.displayName} لكنها بقيت متوقفة لعدم اجتياز الفحص."
-                } else {
-                    setLinkState(spec) {
-                        it.copy(
-                            mcpEnabled = false,
-                            mcpInstallStatus = McpInstallStatus.FAILED,
-                            mcpInstallDetail = detail
-                        )
-                    }
-                    banner = "تعذّر تجهيز أداة ${spec.displayName}: $detail"
-                }
-            }
+            it.copy(mcpEnabled = it.status == LinkStatus.CONNECTED,
+                mcpInstallStatus = McpInstallStatus.READY,
+                mcpInstallDetail = "أداة الربط عبر وسيط الأذونات")
         }
     }
 
-    fun connectLink(spec: LinkServiceSpec, token: String) {
+    fun connectLink(
+        spec: LinkServiceSpec, token: String, refreshToken: String = "",
+        expiresInSec: Int = 0, writeGranted: Boolean = false, scopes: List<String> = emptyList()
+    ) {
         val cleaned = token.replace("\r", "").replace("\n", "").trim()
         if (!spec.available || cleaned.isEmpty()) return
-        if (!installer.isInstalled) {
-            linksError = "أكمل التثبيت أولاً قبل ربط الحساب."
-            return
-        }
         linksBusyId = spec.id
         linksError = null
-        setLinkState(spec) {
-            it.copy(
-                status = LinkStatus.CHECKING,
-                detail = "",
-                mcpInstallStatus = if (spec.mcp != null) McpInstallStatus.CHECKING else McpInstallStatus.NONE,
-                mcpInstallDetail = ""
-            )
-        }
+        setLinkState(spec) { it.copy(status = LinkStatus.CHECKING, detail = "") }
         scope.launch(Dispatchers.IO) {
-            val envRes = runPythonJson(
-                envUpsertScript,
-                JSONObject()
-                    .put("env_path", "~/.hermes/.env")
-                    .put("set", JSONObject().put(spec.envKey, cleaned))
-                    .put("remove", JSONArray())
-            )
+            // تحقق هوية الحساب مباشرة من التطبيق (الرمز لا يدخل الضيف).
+            val account = fetchLinkAccount(spec, cleaned)
+            if (account.isBlank()) {
+                withContext(Dispatchers.Main) {
+                    linksBusyId = null
+                    setLinkState(spec) { it.copy(status = LinkStatus.ERROR, account = "",
+                        detail = "تعذّر التحقق من الحساب؛ لم يُحفظ الرمز") }
+                    linksError = "تعذّر التحقق من حساب ${spec.displayName}."
+                }
+                return@launch
+            }
+            val label = account
+            val existing = TokenVault.accounts(appContext, spec.id)
+                .firstOrNull { it.label == label }
+            val oauthSvc = HermesOAuthServices.byId(spec.id)
+            val effectiveWrite = writeGranted && (oauthSvc == null || oauthSvc.writeScopes.isEmpty() ||
+                scopes.containsAll(oauthSvc.writeScopes))
+            TokenVault.putAccount(appContext, spec.id, VaultAccount(
+                id = existing?.id ?: ("acct-" + System.currentTimeMillis()),
+                label = label, accessToken = cleaned, refreshToken = refreshToken,
+                expiresAtMs = if (expiresInSec > 0)
+                    System.currentTimeMillis() + expiresInSec * 1000L else 0L,
+                scopes = scopes, writeGranted = effectiveWrite
+            ))
+            // احذف أي نسخة قديمة من .env داخل الضيف.
+            if (installer.isInstalled) {
+                val oauth = HermesOAuthServices.byId(spec.id)
+                val remove = listOf(spec.envKey, oauth?.envKeyRefresh.orEmpty())
+                    .filter { it.isNotBlank() }
+                runPythonJson(envUpsertScript, JSONObject()
+                    .put("env_path", "~/.hermes/.env").put("set", JSONObject())
+                    .put("remove", JSONArray(remove)))
+            }
             withContext(Dispatchers.Main) {
                 linksBusyId = null
-                if (envRes.isFailure) {
+                if (account.isBlank()) {
                     setLinkState(spec) {
-                        it.copy(
-                            status = LinkStatus.ERROR,
-                            detail = "تعذّر حفظ الرمز",
-                            mcpInstallStatus = if (spec.mcp != null) McpInstallStatus.IDLE else McpInstallStatus.NONE
-                        )
+                        it.copy(status = LinkStatus.ERROR, account = "",
+                            detail = "حُفظ الرمز بالخزنة لكن تعذّر التحقق من الحساب")
                     }
-                    linksError = "تعذّر حفظ الرمز بأمان."
-                    return@withContext
+                    linksError = "تعذّر التحقق من حساب ${spec.displayName}."
+                } else {
+                    googleSilentTried.remove(spec.id)
+                    linkAccounts[spec.id] =
+                        TokenVault.accounts(appContext, spec.id).map { it.label }
+                    setLinkState(spec) {
+                        it.copy(status = LinkStatus.CONNECTED, account = label,
+                            detail = if (effectiveWrite) "قراءة وكتابة"
+                                else "قراءة فقط — الكتابة بموافقة إضافية",
+                            mcpEnabled = true,
+                            mcpInstallStatus = McpInstallStatus.READY,
+                            mcpInstallDetail = "أداة الربط عبر وسيط الأذونات")
+                    }
+                    banner = "رُبط ${spec.displayName} (${label})"
                 }
-                banner = "حُفظ رمز ${spec.displayName} — جارٍ التحقق من الحساب…"
-                verifyLink(spec, installMcpOnSuccess = spec.mcp != null)
             }
+        }
+    }
+
+    /** هوية الحساب من المزوّد مباشرة؛ "" عند الفشل. يُستدعى من IO. */
+    private fun fetchLinkAccount(spec: LinkServiceSpec, token: String): String {
+        fun get(url: String, auth: String = "Bearer $token"): JSONObject? = runCatching {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 20000
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("User-Agent", "Hermes-Android")
+            c.setRequestProperty("Authorization", auth)
+            if (c.responseCode !in 200..299) null
+            else JSONObject(c.inputStream.bufferedReader().readText())
+        }.getOrNull()
+        return when (spec.id) {
+            "github" -> get("https://api.github.com/user")?.optString("login").orEmpty()
+            "gitlab" -> get("https://gitlab.com/api/v4/user")?.optString("username").orEmpty()
+            "slack" -> {
+                val d = runCatching {
+                    val c = java.net.URL("https://slack.com/api/auth.test")
+                        .openConnection() as java.net.HttpURLConnection
+                    c.requestMethod = "POST"; c.doOutput = true
+                    c.setRequestProperty("Authorization", "Bearer $token")
+                    c.outputStream.use { it.write(ByteArray(0)) }
+                    JSONObject(c.inputStream.bufferedReader().readText())
+                }.getOrNull()
+                if (d?.optBoolean("ok") == true)
+                    d.optString("user").ifBlank { d.optString("team") } else ""
+            }
+            "linear" -> {
+                val d = runCatching {
+                    val c = java.net.URL("https://api.linear.app/graphql")
+                        .openConnection() as java.net.HttpURLConnection
+                    c.requestMethod = "POST"; c.doOutput = true
+                    c.setRequestProperty("Authorization", token)
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.outputStream.use {
+                        it.write("{\"query\":\"{ viewer { name email } }\"}"
+                            .toByteArray(Charsets.UTF_8))
+                    }
+                    JSONObject(c.inputStream.bufferedReader().readText())
+                }.getOrNull()
+                val viewer = d?.optJSONObject("data")?.optJSONObject("viewer")
+                viewer?.optString("name")?.ifBlank { viewer.optString("email") }.orEmpty()
+            }
+            "outlook" -> get("https://graph.microsoft.com/v1.0/me")
+                ?.let { it.optString("mail").ifBlank { it.optString("userPrincipalName") } }
+                .orEmpty()
+            else -> get("https://www.googleapis.com/oauth2/v3/userinfo")
+                ?.optString("email").orEmpty()
         }
     }
 
     fun verifyLink(spec: LinkServiceSpec, installMcpOnSuccess: Boolean = false) {
-        if (!spec.available || debugLinksSeeded) return
-        if (!installer.isInstalled) return
-        setLinkState(spec) { it.copy(status = LinkStatus.CHECKING) }
+        val acct = TokenVault.activeAccount(appContext, spec.id)
+        if (acct == null) { loadLinksStatus(force = true); return }
+        linksBusyId = spec.id
         scope.launch(Dispatchers.IO) {
-            val res = runPythonJson(
-                verifyLinkScript,
-                JSONObject()
-                    .put("env_path", "~/.hermes/.env")
-                    .put("service", spec.id)
-                    .put("env_key", spec.envKey)
-            )
+            val label = fetchLinkAccount(spec, acct.accessToken)
             withContext(Dispatchers.Main) {
-                val obj = res.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
-                if (obj != null && obj.optBoolean("ok", false)) {
-                    setLinkState(spec) {
-                        it.copy(
-                            status = LinkStatus.CONNECTED,
-                            account = obj.optString("account", ""),
-                            detail = ""
-                        )
-                    }
-                    rememberLinkAccount(spec, obj.optString("account", ""))
-                    if (installMcpOnSuccess && spec.mcp != null) {
-                        installLinkMcp(spec)
-                    }
+                linksBusyId = null
+                if (label.isBlank()) {
+                    setLinkState(spec) { it.copy(status = LinkStatus.ERROR,
+                        detail = "تعذّر التحقق من الحساب لدى المزوّد") }
+                    linksError = "تعذّر التحقق من حساب ${spec.displayName}."
                 } else {
-                    val detail = obj?.optString("detail", "")?.takeIf { d -> d.isNotBlank() }
-                        ?: res.exceptionOrNull()?.message ?: "تعذّر التحقق"
-                    setLinkState(spec) {
-                        it.copy(
-                            status = if (detail == "no-token") LinkStatus.DISCONNECTED else LinkStatus.ERROR,
-                            account = "",
-                            detail = if (detail == "no-token") "" else humanizeLinkError(detail),
-                            mcpInstallStatus = if (detail == "no-token" && spec.mcp != null) McpInstallStatus.IDLE
-                                else if (it.mcpEnabled) McpInstallStatus.FAILED else it.mcpInstallStatus
-                        )
-                    }
+                    setLinkState(spec) { it.copy(status = LinkStatus.CONNECTED, account = label) }
+                    banner = "تم التحقق من ${spec.displayName} (${label})"
                 }
+                loadLinksStatus(force = true)
             }
         }
     }
-
 
     var oauthState by mutableStateOf<OAuthUiState?>(null)
     var oauthServiceId by mutableStateOf<String?>(null)
@@ -2936,14 +3373,26 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
-    /** Browser OAuth / device flow only — no personal token entry. */
-    fun startOAuth(spec: LinkServiceSpec) {
+    private var pendingGoogleSpec: LinkServiceSpec? = null
+    private val googleSilentTried = mutableSetOf<String>()
+
+    /**
+     * Browser OAuth / device flow / Google AuthorizationClient only — no
+     * personal token entry. [activityContext] و[launchGoogleResolution]
+     * يلزمان لفتح واجهة موافقة Google من الشاشة.
+     */
+    fun startOAuth(
+        spec: LinkServiceSpec,
+        activityContext: Context = appContext,
+        write: Boolean = false,
+        launchGoogleResolution: ((PendingIntent) -> Unit)? = null
+    ) {
         val oauth = HermesOAuthServices.byId(spec.id)
         if (oauth == null) { linksError = "الربط عبر المتصفح غير متاح لهذه الخدمة."; return }
         if (oauth.clientId.isBlank()) {
             oauthServiceId = spec.id
             oauthState = OAuthUiState.Error(
-                "يلزم تسجيل تطبيق OAuth لهذه الخدمة مرة واحدة أولاً، ثم يُربط الحساب من المتصفح بلا رمز شخصي."
+                "الربط غير مهيأ بعد لهذه الخدمة."
             )
             return
         }
@@ -2952,15 +3401,30 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         oauthState = OAuthUiState.Waiting
         when (oauth.flowType) {
             OAuthFlowType.DEVICE -> scope.launch(Dispatchers.IO) {
-                OAuthEngine.startDeviceFlow(oauth) { st -> onOAuthResult(spec, st) }
+                OAuthEngine.startDeviceFlow(oauth, write) { st -> onOAuthResult(spec, st) }
             }
             OAuthFlowType.PKCE_CUSTOM_SCHEME -> {
-                val url = OAuthEngine.pkceAuthUrl(oauth)
+                val url = OAuthEngine.pkceAuthUrl(oauth, write)
                 if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
                 else { oauthState = OAuthUiState.OpenBrowser(url); openBrowserUrl(url) }
             }
+            OAuthFlowType.GOOGLE_AUTHORIZATION -> {
+                pendingGoogleSpec = spec
+                GoogleAuthorization.pendingWrite = write
+                GoogleAuthorization.authorize(
+                    activityContext, oauth, write,
+                    onResolution = { pending ->
+                        if (launchGoogleResolution != null) launchGoogleResolution(pending)
+                        else {
+                            pendingGoogleSpec = null
+                            oauthState = OAuthUiState.Error("تعذّر فتح واجهة موافقة Google.")
+                        }
+                    },
+                    emit = { st -> pendingGoogleSpec = null; onOAuthResult(spec, st) }
+                )
+            }
             OAuthFlowType.PKCE_LOOPBACK -> {
-                val url = OAuthEngine.pkceAuthUrl(oauth)
+                val url = OAuthEngine.pkceAuthUrl(oauth, write)
                 if (url == null) oauthState = OAuthUiState.Error("تعذّر بدء الربط عبر المتصفح.")
                 else {
                     oauthState = OAuthUiState.OpenBrowser(url)
@@ -2971,7 +3435,25 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         }
     }
 
+    /** نتيجة واجهة موافقة Google (موافقة/رفض/إلغاء) من ActivityResultLauncher. */
+    fun handleGoogleAuthIntent(data: Intent?, resultCode: Int) {
+        val spec = pendingGoogleSpec ?: return
+        pendingGoogleSpec = null
+        if (resultCode != Activity.RESULT_OK && data == null) {
+            oauthState = OAuthUiState.Error("أُلغي ربط Google قبل إتمام الموافقة.")
+            return
+        }
+        oauthState = OAuthUiState.Waiting
+        GoogleAuthorization.handleIntent(appContext, data) { st -> onOAuthResult(spec, st) }
+    }
+
+    fun onGoogleLaunchFailed() {
+        pendingGoogleSpec = null
+        oauthState = OAuthUiState.Error("تعذّر فتح واجهة موافقة Google على هذا الجهاز.")
+    }
+
     fun handleOAuthRedirect(uri: Uri) {
+        if (uri.scheme != "hermes" || uri.host != "oauth" || uri.pathSegments.size != 1) return
         val id = uri.pathSegments.firstOrNull() ?: return
         val spec = HermesLinksCatalog.byId(id) ?: return
         val oauth = HermesOAuthServices.byId(id) ?: return
@@ -2983,82 +3465,62 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     private fun onOAuthResult(spec: LinkServiceSpec, st: OAuthUiState) {
         if (st is OAuthUiState.Success) {
             val oauth = HermesOAuthServices.byId(spec.id)
-            if (oauth != null && oauth.envKeyRefresh.isNotBlank() && st.refreshToken.isNotBlank()) {
-                runPythonJson(
-                    envUpsertScript,
-                    JSONObject().put("env_path", "~/.hermes/.env")
-                        .put("set", JSONObject().put(oauth.envKeyRefresh, st.refreshToken))
-                        .put("remove", JSONArray())
-                )
-            }
             scope.launch {
                 oauthState = null; oauthServiceId = null
-                banner = "تم الربط عبر المتصفح — جارٍ التحقق من ${spec.displayName}…"
-                connectLink(spec, st.accessToken)
+                banner = if (oauth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION)
+                    "تم تفويض Google — جارٍ التحقق من ${spec.displayName}…"
+                else "تم الربط عبر المتصفح — جارٍ التحقق من ${spec.displayName}…"
+                connectLink(spec, st.accessToken, st.refreshToken,
+                    st.expiresInSec, st.writeGranted, st.scopes)
             }
         } else {
             scope.launch { oauthState = st }
         }
     }
 
-    fun disconnectLink(spec: LinkServiceSpec) {
-        forgetLinkAccounts(spec)
+    fun disconnectLink(spec: LinkServiceSpec, accountId: String? = null) {
         if (!spec.available) return
         if (debugLinksSeeded) {
             setLinkState(spec) {
-                LinkConnectionState(
-                    status = LinkStatus.DISCONNECTED,
-                    mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
-                )
+                LinkConnectionState(status = LinkStatus.DISCONNECTED,
+                    mcpInstallStatus = McpInstallStatus.NONE)
             }
+            linkAccounts[spec.id] = emptyList()
             return
         }
-        if (!installer.isInstalled) return
+        val target = accountId?.let { id ->
+            TokenVault.accounts(appContext, spec.id).firstOrNull { it.id == id }
+        } ?: TokenVault.activeAccount(appContext, spec.id)
+        if (target == null) { loadLinksStatus(force = true); return }
         linksBusyId = spec.id
         linksError = null
         scope.launch(Dispatchers.IO) {
-            val envRes = runPythonJson(
-                envUpsertScript,
-                JSONObject()
-                    .put("env_path", "~/.hermes/.env")
-                    .put("set", JSONObject())
-                    .put("remove", JSONArray(listOf(spec.envKey)))
-            )
-            val mcpRes = if (envRes.isSuccess && spec.mcp != null) {
-                runPythonJson(
-                    configScript,
-                    JSONObject()
-                        .put("cfg_path", "~/.hermes/config.yaml")
-                        .put("op", "delete_mcp")
-                        .put("name", spec.mcp.serverName)
-                )
-            } else Result.success("{}")
+            val oauth = HermesOAuthServices.byId(spec.id)
+            var revoked = false
+            if (oauth != null && oauth.flowType != OAuthFlowType.GOOGLE_AUTHORIZATION) {
+                revoked = OAuthEngine.revoke(oauth, target.accessToken)
+            }
+            if (oauth?.flowType == OAuthFlowType.GOOGLE_AUTHORIZATION) {
+                GoogleAuthorization.clearToken(appContext, target.accessToken)
+                googleSilentTried.remove(spec.id)
+            }
+            TokenVault.removeAccount(appContext, spec.id, target.id)
+            runCatching {
+                val dir = File(installer.rootfsDir, "root/.hermes")
+                if (dir.exists()) {
+                    val f = File(dir, "broker-token"); val tmp = File(dir, "broker-token.tmp")
+                    tmp.delete(); tmp.writeText(TokenVault.rotateBrokerSecret(appContext))
+                    runCatching { android.system.Os.chmod(tmp.absolutePath, 0x180) }
+                    if (!tmp.renameTo(f)) tmp.delete()
+                }
+            }
             withContext(Dispatchers.Main) {
                 linksBusyId = null
-                if (envRes.isSuccess) {
-                    if (spec.mcp != null) loadMcpServers()
-                    if (mcpRes.isSuccess) {
-                        setLinkState(spec) {
-                            LinkConnectionState(
-                                status = LinkStatus.DISCONNECTED,
-                                mcpInstallStatus = if (spec.mcp == null) McpInstallStatus.NONE else McpInstallStatus.IDLE
-                            )
-                        }
-                        banner = "فُصل ${spec.displayName} وحُذف رمزه والأداة المرتبطة به."
-                    } else {
-                        setLinkState(spec) {
-                            LinkConnectionState(
-                                status = LinkStatus.DISCONNECTED,
-                                mcpEnabled = true,
-                                mcpInstallStatus = McpInstallStatus.FAILED,
-                                mcpInstallDetail = "حُذف الرمز لكن تعذّر حذف إدخال MCP من config.yaml"
-                            )
-                        }
-                        linksError = "حُذف الرمز لكن تعذّر حذف الأداة المرتبطة من config.yaml."
-                    }
-                } else {
-                    linksError = "تعذّر فصل الحساب."
-                }
+                loadLinksStatus(force = true)
+                banner = if (revoked)
+                    "فُصل ${target.label} وأُلغي وصوله."
+                else
+                    "فُصل ${target.label}. لم يتأكد إلغاء الوصول لدى الخدمة."
             }
         }
     }
@@ -3078,7 +3540,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             val result = try { runner.runShellCapture(cmd) } catch (e: Exception) { null }
             scope.launch {
                 banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() }
-                    ?: "نُفذ أمر Cron: $action"
+                    ?: "نُفّذ الإجراء"
                 loadHermesData()
             }
         }
@@ -3092,7 +3554,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
             } catch (e: Exception) { null }
             scope.launch {
                 banner = result?.output?.lines()?.lastOrNull { it.isNotBlank() }
-                    ?: "أُرسل طلب إنشاء المهمة إلى Hermes Cron"
+                    ?: "أُنشئت المهمة المجدولة"
                 loadHermesData()
             }
         }
@@ -3171,9 +3633,9 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                     updateStatus = if (info != null) {
                         "يوجد تحديث: ${info.versionName} (${info.versionCode})" +
                             if (info.notes.isNotBlank()) "\n${info.notes}" else ""
-                    } else "التطبيق محدّث. $appVersionText"
+                    } else "أحدث إصدار مثبت. $appVersionText"
                     if (info != null) {
-                        banner = "يوجد تحديث للتطبيق: ${info.versionName} — يُنزَّل الآن تلقائياً."
+                        banner = "تحديث متاح: ${info.versionName}. جارٍ التنزيل…"
                     }
                 }
                 if (silent && info != null) {
@@ -3185,7 +3647,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    if (!silent) updateStatus = "فشل فحص التحديث: ${e.message}"
+                    if (!silent) updateStatus = "تعذّر فحص التحديث. أعد المحاولة."
                 }
             } finally {
                 if (!autoDownload) {
@@ -3220,7 +3682,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    updateStatus = "فشل تنزيل التحديث: ${e.message}"
+                    updateStatus = "تعذّر تنزيل التحديث. أعد المحاولة."
                 }
             } finally {
                 withContext(Dispatchers.Main) { updateBusy = false }
@@ -3231,10 +3693,10 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun updateScripts() {
         if (updateBusy) return
         updateBusy = true
-        updateStatus = "جارٍ تحديث السكربتات من GitHub…"
+        updateStatus = "جارٍ استعادة السكربتات المضمّنة…"
         scope.launch(Dispatchers.IO) {
             val report = try { updater.updateScripts() }
-            catch (e: Exception) { "فشل تحديث السكربتات: ${e.message}" }
+            catch (e: Exception) { "تعذّر تحديث السكربتات. أعد المحاولة." }
             withContext(Dispatchers.Main) {
                 updateStatus = report
                 updateBusy = false
@@ -3244,6 +3706,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
 
     fun emergencyStop() {
         emergencyHalted = true
+        queuedPrompt = null; queuedPromptText = null; queuedAttachments = emptyList()
         stopChat()
         chatBusy = false
         stopGateway()

@@ -5,7 +5,7 @@ on:
       before_sha:
         description: "Commit sha of BEFORE code"
         required: false
-        default: "211290b57b465880c4d2e6eba5d9e7f4c0dd7dd2"
+        default: "c54ea884eb8bf4a3fa7a380a8fb8dc3860765682"
   push:
     branches: [screenshots-round2]
     paths:
@@ -41,11 +41,11 @@ jobs:
         run: >-
           gradle assembleDebug --stacktrace
           -PhermesAbi=x86_64
-          -PhermesVersionCode=211
-          -PhermesVersionName=1.0.111
+          -PhermesVersionCode=226
+          -PhermesVersionName=1.0.126
       - name: Build BEFORE APK (x86_64) from before_sha
         run: |
-          git worktree add /tmp/before ${{ inputs.before_sha || '211290b57b465880c4d2e6eba5d9e7f4c0dd7dd2' }}
+          git worktree add /tmp/before ${{ inputs.before_sha || 'c54ea884eb8bf4a3fa7a380a8fb8dc3860765682' }}
           cd /tmp/before/app-scaffold
           gradle assembleDebug --stacktrace -PhermesAbi=x86_64 -PhermesVersionCode=210 -PhermesVersionName=1.0.110
       - name: Stage APKs

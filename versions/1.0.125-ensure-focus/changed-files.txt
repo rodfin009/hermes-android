@@ -1,0 +1,5 @@
+.github/workflows/screenshots.yml
+capture-screenshots.sh
+versions/1.0.125-ensure-focus/README.md
+versions/1.0.125-ensure-focus/changed-files.txt
+STATE.md

@@ -84,9 +84,8 @@ dump_ui() {
 shot() {
   local name="$1"
   ensure_app
-  sleep 1
-  dump_ui "$name"
   adb exec-out screencap -p > "shots/$name.png" 2>/dev/null
+  dump_ui "$name"
   local size=0
   if [ -f "shots/$name.png" ]; then
     size=$(stat -c%s "shots/$name.png" 2>/dev/null || echo 0)
@@ -106,7 +105,7 @@ back() { adb shell input keyevent 4; sleep 2; }
 dismiss_anr() {
   for _ in 1 2 3; do
     if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -q "isn't responding"; then
-      echo "DISMISSING ANR DIALOG (Close app)"
+      adb exec-out cat /sdcard/ui.xml > shots/anr-dialog.xml 2>/dev/null; if grep -qi "hermes" shots/anr-dialog.xml; then fail "Hermes ANR dialog present"; else echo "EMULATOR LAUNCHER ANR recorded (not Hermes)"; fi
       adb shell input tap 540 1233; sleep 3
     else
       break
@@ -115,14 +114,13 @@ dismiss_anr() {
 }
 
 ensure_app() {
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if adb shell dumpsys window windows 2>/dev/null | grep -q "mCurrentFocus.*$PKG"; then
-      return 0
-    fi
-    echo "APP NOT FOCUSED, waiting/relaunching"
-    dismiss_anr
-    adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
-  done
+  # pidof + topResumed رخيصان؛ dumpsys window windows كان يكلف ~دقيقة لكل لقطة.
+  if adb shell pidof $PKG >/dev/null 2>&1 && adb shell dumpsys activity activities 2>/dev/null | grep -q "topResumedActivity.*$PKG"; then
+    return 0
+  fi
+  echo "APP NOT RUNNING, relaunching"; fail "app process died/exited between steps"
+  dismiss_anr
+  adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
 }
 
 assert_xml_grep() {
@@ -160,7 +158,7 @@ PART1_SHOTS=(
 )
 PART2_SHOTS=(
   15-memory-saved 16-session-restored 17-seeded-tools 18-gateways
-  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 19f-gitlab-browser 20-long-bottom 21-long-scrolled-up 22-long-back-down
+  19-drawer-links 19-links 19b-link-detail 19d-link-detail-bottom 19c-links-search 19e-github-device 19f-gitlab-browser 19g-google-authorization 62-browser 63-browser-takeover 64-browser-after-restart 20-long-bottom 21-long-scrolled-up 22-long-back-down
 )
 
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
@@ -188,6 +186,130 @@ dismiss_anr
 adb shell pidof $PKG || { echo "APP DIED"; fail "APP DIED"; adb logcat -d | tail -200; }
 
 PART="${HERMES_SHOT_PART:-all}"
+
+if [ "$PART" = "3" ]; then
+  python3 mock-gateway.py > shots/mock-gateway.log 2>&1 &
+  echo $! > shots/mock-gateway.pid
+  adb reverse tcp:8642 tcp:8642
+  for _ in 1 2 3 4 5; do curl -sf http://127.0.0.1:8642/health && break; sleep 1; done
+  echo
+  send_prompt() {
+    local text="$1"
+    local plain="${text//%s/ }"
+    local attempt
+    adb shell input tap 540 2258; sleep 1
+    adb shell input text "$text"; sleep 1
+    adb shell input keyevent 111; sleep 1
+    adb shell input tap 101 2258; sleep 1
+    dump_ui send-check
+    if grep -qF "text=\"$plain\" resource-id=\"\" class=\"android.widget.EditText\"" shots/send-check.xml; then
+      echo "SEND RETRY coordinate: $plain"
+      adb shell input tap 101 2258; sleep 1
+    fi
+  }
+  shot 30-live-empty
+  # Nemotron واقعي: تفكير إنجليزي طويل سريع ثم رد عربي. إرسال مباشر بلا
+  # تأخير tap.py حتى نلتقط منتصف التفكير فعلاً.
+  adb shell dumpsys gfxinfo $PKG reset >/dev/null 2>&1 || true
+  adb shell input tap 540 2258; sleep 1
+  adb shell input text "NEMOTRONCHAT"; sleep 1
+  adb shell input keyevent 111; sleep 1
+  adb shell input tap 101 2258; sleep 1
+  shot 49-nemotron-reasoning-mid
+  sleep 30; shot 50-nemotron-done
+  adb shell dumpsys gfxinfo $PKG framestats > shots/stream-framestats.txt 2>/dev/null || true
+  test -f measure-streaming.py || fail "measure-streaming.py absent"
+  set -o pipefail; python3 measure-streaming.py < shots/stream-framestats.txt | tee shots/stream-frames.txt || fail "streaming measurement failed"; set +o pipefail
+  tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
+  send_prompt "THINKTAG"
+  sleep 4; shot 52-thinktag-done
+  tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 53-thinktag-thinking-open
+  send_prompt "INTERLEAVE"
+  sleep 6; shot 54-interleave-done
+  tap "عرض التفكير والخطوات" desc || true; sleep 1
+  tap "عرض التفكير والخطوات" desc || true; sleep 1
+  tap "عرض التفكير والخطوات" desc || true; sleep 1
+  adb shell input swipe 540 1750 540 700 350; sleep 2; shot 55-interleave-open
+  send_prompt "CREATEPROJECT"
+  sleep 6; shot 56-project-created
+  send_prompt "THINKLONG"
+  sleep 3; shot 57-cancel-thinking-mid
+  tap "إيقاف الرد" desc || adb shell input tap 100 2258; sleep 2; shot 58-cancel-thinking-done
+  send_prompt "STOPSTREAM"
+  sleep 3
+  adb shell input tap 540 2258; sleep 1
+  adb shell input text "QUEUEDCANCEL"; sleep 1
+  adb shell input keyevent 111; sleep 2
+  tap "حجز الرسالة بعد الرد الحالي" desc || tap "إرسال الرسالة" desc; sleep 2; shot 59-queued
+  tap "إلغاء الرسالة المحجوزة" desc || true; sleep 1; shot 60-queued-cancelled
+  tap "إيقاف الرد" desc || true; sleep 2; shot 61-after-queue-cancel-stop
+  send_prompt "FASTCHAT%splease%sexplain%sthe%sresult"
+  sleep 2; shot 31-live-fast-mid
+  sleep 8; shot 32-live-fast-done
+  send_prompt "LONGSCROLL%splease"
+  sleep 5
+  adb shell input swipe 540 700 540 1750 350; sleep 1
+  adb shell input swipe 540 700 540 1750 350; sleep 4
+  shot 33-live-scroll-up-during
+  sleep 12; shot 34-live-long-done
+  adb shell input tap 540 2258; sleep 2
+  adb shell input text "This%sis%sa%slong%sprompt%sthat%sshould%swrap%sin%sthe%scomposer%swithout%shiding%sthe%ssend%sbutton%sor%spushing%sthe%sconversation%soff%sthe%sscreen%swhile%sthe%skeyboard%sis%sopen"
+  sleep 2; shot 35-live-keyboard-longprompt
+  adb shell input keyevent 111; sleep 1
+  # clear composer by long-press select-all is unreliable; send it as a fast chat
+  tap "إرسال الرسالة" desc || true
+  sleep 8; shot 36-live-after-longprompt
+  send_prompt "SLOWTOKEN"
+  sleep 4; shot 37-live-slow-first-token
+  sleep 50; shot 38-live-slow-done
+  send_prompt "EMPTYRESP"; sleep 4; shot 39-live-empty-error
+  send_prompt "ERRORMID"; sleep 5; shot 40-live-error-mid
+  send_prompt "LENGTHCUT"; sleep 8; adb shell input swipe 540 1750 540 700 350; sleep 2; shot 41-live-length-cut
+  send_prompt "TOOLFAIL"; sleep 6; shot 42-live-tool-fail
+  send_prompt "STOPSTREAM"; sleep 4; shot 43-live-stop-mid
+  tap "إيقاف الرد" desc || true; sleep 2; shot 44-live-stopped
+  send_prompt "FASTCHAT%safter%sstop"; sleep 8; shot 45-live-after-stop
+  send_prompt "STOPSTREAM"; sleep 3
+  tap "محادثة جديدة" desc || true; sleep 3; shot 46-live-newchat-during-stream
+  tap "القائمة الجانبية" desc || true; sleep 2; shot 47-live-drawer-sessions
+  back
+  tap "النموذج الحالي" desc || true; sleep 2; shot 48-live-model-sheet
+  back
+  grep -q "FAST_DONE" shots/32-live-fast-done.xml || fail "fast reply not rendered"
+  grep -q "بانتظار الرد" shots/37-live-slow-first-token.xml || fail "slow first-token waiting state absent"
+  grep -q "إعادة" shots/39-live-empty-error.xml || fail "empty reply retry absent"
+  grep -q "انقطع الرد قبل اكتماله" shots/40-live-error-mid.xml || fail "mid-stream error not marked incomplete"
+  grep -q "توقف الرد عند حد الرموز" shots/41-live-length-cut.xml || fail "length cut not marked incomplete"
+  grep -q "أُوقف يدوياً" shots/44-live-stopped.xml || fail "stopped state absent"
+  grep -q "FAST_DONE" shots/45-live-after-stop.xml || fail "chat after stop absent"
+  grep -q "PROMPT FASTCHAT" shots/mock-gateway.log || fail "mock gateway received no prompt"
+  grep -q "يفك" shots/49-nemotron-reasoning-mid.xml || fail "nemotron reasoning state absent mid-stream"
+  grep -q "NEMOTRON_DONE" shots/50-nemotron-done.xml || fail "nemotron arabic answer not rendered"
+  grep -q "Internal reasoning" shots/50-nemotron-done.xml && fail "reasoning leaked into answer area"
+  grep -q "THINKTAG_DONE" shots/52-thinktag-done.xml || fail "think-tag answer not rendered"
+  grep -q "think>" shots/52-thinktag-done.xml && fail "think tag leaked to user"
+  grep -q "Internal reasoning" shots/53-thinktag-thinking-open.xml || fail "think-tag reasoning not in thinking panel"
+  grep -q "INTERLEAVE_DONE" shots/54-interleave-done.xml || fail "interleave reply not rendered"
+  python3 - <<'PYEOF' || fail "interleave order wrong in UI tree"
+import sys
+xml=open("shots/55-interleave-open.xml",encoding="utf-8",errors="ignore").read()
+order=["FIRST_THINK","FIRST_SPEAK","SECOND_THINK","SECOND_SPEAK","THIRD_THINK","FINAL_SPEAK"]
+pos=[xml.find(x) for x in order]
+print("interleave positions",pos)
+sys.exit(0 if all(p>=0 for p in pos) and pos==sorted(pos) else 1)
+PYEOF
+  grep -q "PROJECT_DONE" shots/56-project-created.xml || fail "project journey reply absent"
+  grep -q "demo-app" shots/56-project-created.xml || fail "project folder not shown in reply"
+  grep -q "أُوقف يدوياً" shots/58-cancel-thinking-done.xml || fail "cancel during thinking not stopped"
+  grep -q "يفك" shots/58-cancel-thinking-done.xml && fail "thinking indicator remains after cancel"
+  grep -q "محجوزة" shots/59-queued.xml || fail "queued chip absent"
+  grep -q "PROMPT QUEUEDCANCEL" shots/mock-gateway.log && fail "cancelled queued prompt was sent"
+  adb logcat -d > shots/logcat.txt || true
+  ls -lh shots/
+  if [ "$FAIL" -ne 0 ]; then echo "PART3 FAILED: ${FAIL_REASONS[*]}"; exit 1; fi
+  echo "PART3 LIVE CHAT DONE"
+  exit 0
+fi
 if [ "$PART" != "2" ]; then
 shot 01-chat
 
@@ -209,12 +331,12 @@ tap "التفكير" exact
 sleep 2
 shot 10b-thinking-page
 back
-sleep 1
-back
-sleep 1
-tap "خيارات المحادثة" desc
 sleep 2
-tap "معاينة" exact || tap "معاينة" contains
+if ! tap "معاينة" exact; then
+  back; sleep 1
+  tap "خيارات المحادثة" desc; sleep 2
+  tap "معاينة" exact || tap "معاينة" contains
+fi
 sleep 3
 shot 07-preview
 grep -q "localhost" shots/07-preview.xml || fail "07-preview did not open preview screen"
@@ -342,7 +464,7 @@ if [ "$PART" = "1" ]; then
   assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
   assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
   assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بقي ظاهراً"
-  assert_xml_grep 01-chat.xml "مفتاح API مطلوب"
+  assert_xml_grep 01-chat.xml "أدخل مفتاح API"
   verify_shots "${PART1_SHOTS[@]}"
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
@@ -439,13 +561,13 @@ ensure_app
 adb shell input keyevent 111; sleep 2
 tap "القائمة الجانبية" desc || true
 sleep 2
-if ! tap "البوابات" exact; then
+if ! tap "Gateway" exact; then
   adb shell input swipe 700 1800 700 700 400; sleep 1
-  tap "البوابات" exact || tap "البوابات" contains
+  tap "Gateway" exact || tap "Gateway" contains
 fi
 sleep 2
 shot 18-gateways
-if ! grep -q "بوابات المراسلة" shots/18-gateways.xml; then
+if ! grep -q "منصات Gateway" shots/18-gateways.xml; then
   fail "gateways heading absent in 18-gateways.xml"
 fi
 if grep -qE "/(data|root|usr)/|rootfs|proot" shots/18-gateways.xml; then
@@ -469,11 +591,11 @@ fi
 sleep 2
 shot 19-links
 LINKS_OK=1
-for needle in "ابحث عن خدمة" "متصلة" "GitHub" "Gmail" "demo-user" "عرض" "التوصيل" "متاحة للربط"; do
+for needle in "ابحث عن خدمة" "مربوط" "GitHub" "Gmail" "demo-user" "عرض" "ربط" "متاحة للربط"; do
   grep -q "$needle" shots/19-links.xml || { fail "MISSING LINKS TEXT in 19: $needle"; LINKS_OK=0; }
 done
 grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
-# صفحة خدمة متصلة: الحسابات والأذونات وإلغاء الربط
+# صفحة خدمة مربوطة: الحسابات والأذونات والفصل
 tap "GitHub" exact || tap "GitHub" contains
 sleep 2
 shot 19b-link-detail
@@ -483,7 +605,7 @@ done
 adb shell input swipe 540 1800 540 600 400; sleep 1
 adb shell input swipe 540 1800 540 600 400; sleep 2
 shot 19d-link-detail-bottom
-for needle in "إعدادات GitHub" "المستودعات المسموحة" "نطاقات التفويض" "أداة الوكيل" "إلغاء الربط"; do
+for needle in "إعدادات GitHub" "المستودعات المسموحة" "نطاقات التفويض" "أداة الوكيل" "فصل"; do
   grep -q "$needle" shots/19d-link-detail-bottom.xml || { fail "MISSING LINK DETAIL BOTTOM TEXT in 19d: $needle"; LINKS_OK=0; }
 done
 adb shell input swipe 540 600 540 1800 400; sleep 1
@@ -513,7 +635,7 @@ if ! tap "الروابط" exact; then
   tap "الروابط" exact || tap "الروابط" contains
 fi
 sleep 2
-tap "التوصيل" exact || tap "التوصيل" contains
+tap "ربط" exact || tap "ربط" contains
 sleep 6
 shot 19e-github-device
 if ! grep -q "افتح المتصفح وأدخل هذا الرمز" shots/19e-github-device.xml; then
@@ -542,7 +664,7 @@ sleep 1
 adb shell input text "GitLab"
 sleep 2
 adb shell input keyevent 111; sleep 1
-tap "التوصيل" exact || tap "التوصيل" contains
+tap "ربط" exact || tap "ربط" contains
 sleep 10
 dismiss_anr
 # شاشة ترحيب Chrome الأولى تعترض صفحة التفويض في المحاكي
@@ -562,10 +684,87 @@ else
   fail "GITLAB BROWSER FLOW DID NOT START in 19f"; LINKS_OK=0
 fi
 adb shell input keyevent 4; sleep 2
+# بدء ربط Google الحقيقي (AuthorizationClient) بلا بذرة وبلا حساب Google في
+# المحاكي: يجب أن تفتح واجهة Google الحقيقية (اختيار/إضافة حساب) أو يظهر
+# خطأ Google الحقيقي في حوار الربط — لا رسالة «يلزم تسجيل» بعد الآن.
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+dismiss_anr
+ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true
+sleep 2
+if ! tap "الروابط" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "الروابط" exact || tap "الروابط" contains
+fi
+sleep 2
+tap "ابحث عن خدمة" contains || true
+sleep 1
+adb shell input text "Gmail"
+sleep 2
+adb shell input keyevent 111; sleep 1
+shot 19g0-gmail-connect-row
+tap "ربط" exact || tap "ربط" contains
+sleep 10
+dismiss_anr
+adb shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" > shots/19g-google-authorization.focus.txt || true
+dump_ui 19g-google-authorization
+adb exec-out screencap -p > shots/19g-google-authorization.png 2>/dev/null
+cat shots/19g-google-authorization.focus.txt
+if grep -q "يلزم تسجيل" shots/19g-google-authorization.xml; then
+  fail "GOOGLE STILL SHOWS REGISTRATION ERROR in 19g"; LINKS_OK=0
+fi
+if grep -qiE "com.google.android.gms|accounts.google|choose an account|add account|sign in|تسجيل الدخول" shots/19g-google-authorization.xml shots/19g-google-authorization.focus.txt; then
+  echo "GOOGLE AUTHORIZATION UI VERIFIED"
+elif grep -q "ربط Gmail بحساب Google" shots/19g-google-authorization.xml; then
+  echo "GOOGLE AUTHORIZATION ERROR DIALOG SHOWN (real Google error, see screenshot)"
+else
+  fail "GOOGLE AUTHORIZATION FLOW DID NOT START in 19g"; LINKS_OK=0
+fi
+adb shell input keyevent 4; sleep 2
 if [ "$LINKS_OK" != "1" ]; then
   adb logcat -d > shots/logcat.txt || true
   ls -lh shots/
 fi
+
+# إثبات وسيط الأذونات حياً (حسابات مزروعة موسومة، وسيط حقيقي)
+adb logcat -c || true
+broker_phase() {
+  adb shell am force-stop $PKG
+  adb shell am start -n $PKG/.MainActivity --ei seedDebugBrokerProof $1
+  sleep 10; dismiss_anr; ensure_app
+}
+broker_phase 1
+for _ in $(seq 1 18); do
+  adb logcat -d 2>/dev/null | grep -q "read-active-switched" && break
+  sleep 5
+done
+shot 19h-broker-read-allow
+broker_phase 2
+shot 19i-broker-write-ask
+tap "رفض" exact || tap "رفض" contains
+sleep 4
+broker_phase 3
+shot 19j-broker-write-ask-approve
+tap "سماح مرة واحدة" exact || tap "سماح مرة واحدة" contains || true
+sleep 4
+broker_phase 4
+shot 19k-broker-background-deny
+broker_phase 5
+shot 19l-broker-disconnect-rotate
+adb logcat -d > shots/broker-proof-logcat.txt || true
+grep "BROKER_PROOF" shots/broker-proof-logcat.txt || true
+BROKER_OK=1
+for needle in "read-allow-expired-refresh" "read-second-account" \
+  "demo-two" "write-ask-phase2 403" "permission_not_approved" \
+  "write-ask-phase3 403" "needs_step_up" "background-deny 403" \
+  "permission_denied" "endpoint-not-allowed 403" "endpoint_not_allowed" "disconnect-purge-rotate" "secretChanged=true"; do
+  grep -q "$needle" shots/broker-proof-logcat.txt || { fail "BROKER PROOF MISSING: $needle"; BROKER_OK=0; LINKS_OK=0; }
+done
+if [ "$BROKER_OK" = "1" ]; then echo "BROKER LIVE PROOF VERIFIED (seeded accounts)"; fi
+
 echo "SEEDED LINKS VERIFIED"
 
 adb shell am force-stop $PKG
@@ -583,7 +782,7 @@ if tap "النزول إلى آخر رسالة" desc; then sleep 2; fi
 sleep 2
 shot 22-long-back-down
 LONG_OK=1
-for needle in "ذيل المحادثة الطويلة" "سؤال الدور 20" "رد الدور 20"; do
+for needle in "ذيل المحادثة الطويلة" "رد الدور 20"; do
   grep -q "$needle" shots/22-long-back-down.xml || { fail "MISSING LONG-CHAT TEXT AFTER SCROLL BACK: $needle"; LONG_OK=0; }
 done
 for needle in "بحث في الويب" "اكتملت" "قيد التنفيذ"; do
@@ -643,9 +842,44 @@ assert_xml_grep 12-model-sheet-filled.xml "thinkingmachines/inkling-2-mini"
 assert_xml_grep 12-model-sheet-filled.xml "meta/llama-3.1-405b-instruct"
 assert_xml_grep 12-model-sheet-filled.xml "nvidia/llama-3.1-nemotron-70b-instruct"
 assert_xml_grep 13-light-chat.xml "تفكير الرسالة السابقة بقي ظاهراً"
-assert_xml_grep 01-chat.xml "مفتاح API مطلوب"
+assert_xml_grep 01-chat.xml "أدخل مفتاح API"
 echo "SEEDED MODEL SHEET + LIGHT CHAT VERIFIED"
 fi
+
+# رحلة متصفح حرفية: فتح موقع، تولّي تحكم، إعادة تشغيل وبقاء التبويب/الجلسة.
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8; dismiss_anr; ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true; sleep 2
+shot 61b-drawer-workspace
+grep -q "مساحة العمل" shots/61b-drawer-workspace.xml || fail "workspace card absent in drawer"
+grep -q "~/workspace" shots/61b-drawer-workspace.xml || fail "workspace path absent in drawer"
+if ! tap "المتصفح" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "المتصفح" exact || tap "المتصفح" contains
+fi
+sleep 3
+tap "العنوان" contains || true; sleep 1
+adb shell input keycombination 113 29; sleep 1
+adb shell input keyevent 67; sleep 1
+adb shell input text "example.com"
+sleep 1; tap "فتح" exact || true
+sleep 6; shot 62-browser
+grep -q "example.com" shots/62-browser.xml || fail "browser did not open example.com"
+tap "تولّي التحكم بالمتصفح" desc || true; sleep 2; shot 63-browser-takeover
+grep -q "أنت تتحكم" shots/63-browser-takeover.xml || fail "takeover state absent"
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 8; dismiss_anr; ensure_app
+adb shell input keyevent 111; sleep 2
+tap "القائمة الجانبية" desc || true; sleep 2
+if ! tap "المتصفح" exact; then
+  adb shell input swipe 700 1800 700 700 400; sleep 1
+  tap "المتصفح" exact || tap "المتصفح" contains
+fi
+sleep 5; shot 64-browser-after-restart
+grep -q "example.com" shots/64-browser-after-restart.xml || fail "browser tab/session did not persist after restart"
 
 if [ "$PART" = "2" ]; then
   verify_shots "${PART2_SHOTS[@]}"

@@ -1,6 +1,7 @@
 package com.hermes.android.ui
 
 import androidx.annotation.DrawableRes
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -114,7 +115,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     models = merged
                     UiPrefs.putDiscovered(context, provider.id, merged)
                 }
-                .onFailure { e -> if (models.isEmpty()) fetchError = e.message }
+                .onFailure { if (models.isEmpty()) fetchError = "تعذّر جلب النماذج. تحقق من المفتاح والاتصال." }
             fetching = false
         }
     }
@@ -132,7 +133,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
     val needsKey = provider.keyRequired && !hasKey
     val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.88f
     val emptyMessage = when {
-        provider.keyRequired && !hasKey -> "أضف مفتاح API لهذا المزوّد لتُجلب نماذجه تلقائياً."
+        provider.keyRequired && !hasKey -> "أدخل مفتاح API لجلب النماذج."
         fetchError != null -> fetchError ?: ""
         provider.defaultBaseUrl == null -> "اكتب اسم النموذج في البحث بالأعلى ثم اضغط «استخدام»."
         else -> "لا نماذج محفوظة بعد — اكتب اسم النموذج بالأعلى أو حدّث القائمة."
@@ -272,7 +273,6 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                                 provider = p
                                 models = UiPrefs.discovered(context, p.id)
                                 fetchError = null
-                                state.updateProvider(p.displayName)
                                 providerMode = false
                                 query = ""
                             },
@@ -300,7 +300,7 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                     if (offerManual) {
                         item(key = "manual-entry") {
                             Surface(
-                                onClick = { state.updateModel(trimmedQuery); onDismiss() },
+                                onClick = { state.updateProvider(provider.displayName); state.updateModel(trimmedQuery); onDismiss() },
                                 shape = RoundedCornerShape(HermesRadius.md),
                                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
@@ -324,10 +324,10 @@ fun ModelPickerSheet(state: HermesUiState, onDismiss: () -> Unit, onOpenProvider
                         item(key = "loading") { LoadingRow("جلب نماذج ${provider.displayName}…") }
                     }
                     items(filteredModels, key = { it }) { name ->
-                        val selected = name == state.modelName
+                        val selected = provider.id == state.providerId() && name == state.modelName
                         val s = if (selected) state.reasoningSpec() else ReasoningCatalog.specFor(name)
                         Surface(
-                            onClick = { state.updateModel(name); onDismiss() },
+                            onClick = { state.updateProvider(provider.displayName); state.updateModel(name); onDismiss() },
                             shape = RoundedCornerShape(HermesRadius.md),
                             color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
                             border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)) else null,
@@ -415,6 +415,11 @@ fun ChatOptionsSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var page by remember { mutableStateOf(ChatOptionsPage.MAIN) }
+    // زر رجوع النظام: من صفحة التفكير إلى الخيارات، لا إغلاق الورقة ثم الخروج من التطبيق.
+    BackHandler {
+        if (page == ChatOptionsPage.THINKING) page = ChatOptionsPage.MAIN
+        else onDismiss()
+    }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val spec = state.activeReasoningSpec
     val rawLevel = state.reasoningLevel.ifBlank { spec.default }
@@ -427,7 +432,11 @@ fun ChatOptionsSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            // رجوع النظام من صفحة التفكير يعود للخيارات لا يغلق الورقة.
+            if (page == ChatOptionsPage.THINKING) page = ChatOptionsPage.MAIN
+            else onDismiss()
+        },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,

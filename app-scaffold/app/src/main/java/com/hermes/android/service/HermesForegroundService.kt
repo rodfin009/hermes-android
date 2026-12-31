@@ -91,11 +91,11 @@ class HermesForegroundService : Service() {
     }
 
     private fun statusText(): String = when (ProcessSupervisor.state.value) {
-        GatewayState.RUNNING -> "Hermes Gateway يعمل — مراسلة + Cron + API :8642"
-        GatewayState.STARTING -> "جارٍ إقلاع Ubuntu + Hermes…"
-        GatewayState.ERROR -> "Gateway توقف — إعادة تشغيل تلقائية"
-        GatewayState.NOT_INSTALLED -> "Ubuntu/Hermes غير مثبّت بعد — افتح التطبيق للتثبيت"
-        GatewayState.STOPPED -> "Hermes متوقف — افتح التطبيق للتشغيل"
+        GatewayState.RUNNING -> "Gateway: يعمل"
+        GatewayState.STARTING -> "يقلع…"
+        GatewayState.ERROR -> "Gateway: متوقف — إعادة تشغيل تلقائية"
+        GatewayState.NOT_INSTALLED -> "غير مثبّت — افتح التطبيق لإكمال التثبيت"
+        GatewayState.STOPPED -> "متوقف — افتح التطبيق للتشغيل"
     }
 
     private fun refreshNotification() {
@@ -166,7 +166,7 @@ class HermesForegroundService : Service() {
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
                     description =
-                        "إشعار ثابت أثناء عمل Ubuntu وHermes في الخلفية"
+                        "يبقى ظاهراً ما دام الوكيل يعمل في الخلفية"
                 }
             )
             if (Prefs.taskNotifications(context)) {
