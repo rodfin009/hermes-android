@@ -218,14 +218,14 @@ if [ "$PART" = "3" ]; then
   adb shell input keyevent 111; sleep 1
   adb shell input tap 101 2258; sleep 1
   shot 49-nemotron-reasoning-mid
-  sleep 30; shot 50-nemotron-done
+  sleep 30; adb shell input swipe 540 1750 540 700 350; sleep 2; shot 50-nemotron-done
   adb shell dumpsys gfxinfo $PKG framestats > shots/stream-framestats.txt 2>/dev/null || true
   test -f measure-streaming.py || fail "measure-streaming.py absent"
   set -o pipefail; python3 measure-streaming.py < shots/stream-framestats.txt | tee shots/stream-frames.txt || fail "streaming measurement failed"; set +o pipefail
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
   send_prompt "THINKTAG"
   sleep 4; shot 52-thinktag-done
-  tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 53-thinktag-thinking-open
+  tap "عرض التفكير والخطوات" desc || true; sleep 2; adb shell input swipe 540 1750 540 900 350; sleep 2; shot 53-thinktag-thinking-open
   send_prompt "INTERLEAVE"
   sleep 6; shot 54-interleave-done
   tap "عرض التفكير والخطوات" desc || true; sleep 1
@@ -598,6 +598,7 @@ for needle in "ابحث عن خدمة" "مربوط" "GitHub" "Gmail" "demo-user"
 done
 grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
 # صفحة خدمة مربوطة: الحسابات والأذونات والفصل
+adb shell input swipe 700 1900 700 800 400; sleep 2
 tap "GitHub" exact || tap "GitHub" contains
 sleep 2
 shot 19b-link-detail
