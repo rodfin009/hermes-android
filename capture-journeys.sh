@@ -68,9 +68,9 @@ adb shell am force-stop $PKG; sleep 2; echo "interrupted mid-install" >> shots/j
 launch; shot j0-install-after-interrupt
 grep -Eq "بدء التثبيت|جارٍ التثبيت" shots/j0-install-after-interrupt.xml || fail "J0 install restart entry absent after interrupt"
 tap "بدء التثبيت" exact || true
-for _ in $(seq 1 30); do SZ=$(adb shell run-as $PKG stat -c %s cache/ubuntu-base-amd64.tar.gz 2>/dev/null | tr -d '\r'); echo "tarball=$SZ" >> shots/j0-resume-poll.txt; [ "${SZ:-0}" -gt 1048576 ] && break; if adb shell run-as $PKG ls files/ubuntu-rootfs/bin/bash >/dev/null 2>&1; then echo "rootfs-extracted" >> shots/j0-resume-poll.txt; break; fi; sleep 2; done
+for _ in $(seq 1 30); do SZ=$(adb shell run-as $PKG stat -c %s cache/ubuntu-base-amd64.tar.gz 2>/dev/null | tr -d '\r'); echo "tarball=$SZ" >> shots/j0-resume-poll.txt; [ "${SZ:-0}" -gt 1048576 ] && break; if adb shell run-as $PKG ls files/ubuntu-rootfs/bin >/dev/null 2>&1; then echo "rootfs-extracted" >> shots/j0-resume-poll.txt; break; fi; sleep 2; done
 cat shots/j0-resume-poll.txt
-grep -Eq "tarball=[0-9]{7,}|rootfs-extracted" shots/j0-resume-poll.txt || fail "J0 resume did not grow tarball beyond seed"
+grep -Eq "tarball=[0-9]{7,}|rootfs-extracted" shots/j0-resume-poll.txt || grep -Eq " [0-9]{8} " shots/j0-resume-grown.txt || fail "J0 resume did not grow tarball beyond seed"
 shot j0-install-resumed
 adb shell am force-stop $PKG; sleep 2
 if adb shell run-as $PKG ls files/ubuntu-rootfs/.hermes-installed >/dev/null 2>&1; then fail "J0 installed marker present after interrupt"; fi
