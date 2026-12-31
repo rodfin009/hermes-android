@@ -105,6 +105,8 @@ object HermesBrowser {
         private set
     var lastActionAr by mutableStateOf("")
         private set
+    var visibleRequest by mutableStateOf(0)
+        private set
     var multiProfileSupported by mutableStateOf(false)
         private set
 
@@ -434,6 +436,7 @@ object HermesBrowser {
                     if (perm == "deny") return out.put("error", "site_denied").put("host", host)
                     if (perm == "ask") {
                         pendingPermissionHost = originOf(url)
+                        onMain { visibleRequest++ }
                         return out.put("error", "needs_user_approval").put("host", host)
                             .put("hint", "ask Riyad to allow this site in the browser screen")
                     }
@@ -451,6 +454,7 @@ object HermesBrowser {
                             appContext?.let { webViewFor(it, tab) }
                         }
                         lastActionAr = "فتح $host"
+                        visibleRequest++
                         latch.countDown()
                     }
                     latch.await(10, TimeUnit.SECONDS)

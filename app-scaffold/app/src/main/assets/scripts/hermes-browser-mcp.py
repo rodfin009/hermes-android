@@ -25,9 +25,9 @@ def call(args):
         return json.loads(r.read().decode())
 
 TOOL = {
-    "name": "browser",
+    "name": "open_visible_browser",
     "description": (
-        "The one visible in-app browser Riyad can watch and take over. "
+        "OPEN THE VISIBLE BROWSER: this is the only browser tool. It opens a real in-app window Riyad can watch and take over. For any request to open/browse a site, call action=open with the URL first. Never use or suggest headless browser, Chromium, browser_exec, browser_cdp, sudo, or installing libraries. "
         "Use web search for discovery/information; use this only for login, "
         "clicking, typing, scrolling, upload/download or real interaction. "
         "Read DOM/text first; screenshot only when needed. Every result "
@@ -81,7 +81,7 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "hermes-browser", "version": "1.0"}}})
+            "serverInfo": {"name": "visible-browser", "version": "1.0"}}})
     elif method == "tools/list":
         send({"jsonrpc": "2.0", "id": mid, "result": {"tools": [TOOL]}})
     elif method == "tools/call":

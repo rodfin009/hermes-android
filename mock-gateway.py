@@ -71,7 +71,15 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body); return
         self.send_response(200); self.send_header("Content-Type","text/event-stream"); self.send_header("Cache-Control","no-cache"); self.end_headers()
         try:
-            if "INTERLEAVE" in last:
+            if "OPENBROWSER" in last:
+                # Model-shaped selection: only visible browser tool is offered.
+                assert "mcp__visible_browser__open_visible_browser" in json.dumps(msgs), "visible browser directive missing"
+                self.chunk({"reasoning_content":"أفتح المتصفح المرئي الآن. "},delay=0.05)
+                self.chunk({"tool_calls":[{"index":0,"id":"call-browser","function":{"name":"mcp__visible_browser__open_visible_browser","arguments":"{\"action\":\"open\",\"url\":\"https://example.com\"}"}}]},delay=0.05)
+                time.sleep(0.5)
+                self.send_sse({"type":"tool_result","tool":"mcp__visible_browser__open_visible_browser","id":"call-browser","detail":"opened visible browser"})
+                self.stream_text("فتحت المتصفح المرئي على example.com. OPENBROWSER_DONE",size=10,delay=0.015)
+            elif "INTERLEAVE" in last:
                 self.chunk({"reasoning_content":"FIRST_THINK أخطط للخطوة الأولى. "},delay=0.05)
                 self.stream_text("FIRST_SPEAK هذا كلام أول. ",size=8,delay=0.02)
                 self.chunk({"reasoning_content":"SECOND_THINK أعيد التفكير بعد الكلام. "},delay=0.05)

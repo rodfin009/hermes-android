@@ -260,6 +260,26 @@ assert 'CAPTCHA checked' in r['page']['text'] and 'Tap coordinate ok' in r['page
 print('MODEL BROWSER COMMANDS OK')
 PYEOF
 shot j6-model-browser-proof
+# Model-shaped tool selection + visible UI auto-open proof.
+python3 - <<'PYEOF' || fail "visible-browser config proof failed"
+import pathlib,re
+sup=pathlib.Path('app-scaffold/app/src/main/assets/scripts/hermes-supervisor.sh').read_text()
+assert '"visible_browser"' in sup and 'platforms[platform] = list(visible_toolsets)' in sup
+assert '"browser", "terminal"' not in sup and 'tool_search["enabled"] = False' in sup
+ui=pathlib.Path('app-scaffold/app/src/main/java/com/hermes/android/ui/UiState.kt').read_text()
+assert 'mcp__visible_browser__open_visible_browser' in ui and 'Never use or suggest browser_exec' in ui
+print('VISIBLE BROWSER ONLY CONFIG OK')
+PYEOF
+adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
+drawer_to "المحادثة" || true; sleep 2
+tap "رسالة إلى Hermes" contains || tap "اكتب" contains || true; sleep 1
+adb shell input text "OPENBROWSER"; sleep 1; tap "إرسال" desc || adb shell input keyevent 66; sleep 8
+shot j6-model-tool-selection
+grep -Eq "OPENBROWSER_DONE|تصفح رابط|المتصفح" shots/j6-model-tool-selection.xml || fail "model visible-browser selection absent"
+grep -q "browser_exec" shots/j6-model-tool-selection.xml && fail "native browser_exec shown to model" || true
+cmd '{"action":"open","url":"https://example.com","profile":"default"}' > shots/j6-visible-open.json; cat shots/j6-visible-open.json; sleep 6
+shot j6-visible-browser-auto-open
+grep -q "example.com" shots/j6-visible-browser-auto-open.xml || fail "visible browser did not auto-open example"
 grep -Eq "CAPTCHA checked|browser-proof" shots/j6-model-browser-proof.xml || fail "J6 model proof screenshot absent"
 
 tap "Download journey" contains || true; sleep 5; shot j6-browser-download
