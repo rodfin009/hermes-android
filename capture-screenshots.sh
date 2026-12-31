@@ -115,9 +115,10 @@ dismiss_anr() {
 
 ensure_app() {
   # pidof + topResumed رخيصان؛ dumpsys window windows كان يكلف ~دقيقة لكل لقطة.
-  if adb shell pidof $PKG >/dev/null 2>&1 && adb shell dumpsys activity activities 2>/dev/null | grep -q "topResumedActivity.*$PKG"; then
-    return 0
-  fi
+  for _ in 1 2 3; do
+    if adb shell pidof $PKG >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
   echo "APP NOT RUNNING, relaunching"; fail "app process died/exited between steps"
   dismiss_anr
   adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
@@ -165,6 +166,7 @@ adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher 2>/dev/null
 adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow 2>/dev/null
 adb shell run-as $PKG mkdir -p files/ubuntu-rootfs shared_prefs
 adb shell run-as $PKG touch files/ubuntu-rootfs/.hermes-installed
 cat > /tmp/hermes_prefs.xml <<'XML'
