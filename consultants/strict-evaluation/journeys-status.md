@@ -1,14 +1,14 @@
 # J0–J10 status (2026-12-30, internal 1.0.131 candidate; literal labels)
-- J0 wizard/offline/deny/filled-disk: PASS emulator; real install download cut/resume/health/first-key NOT literal (seeded after wizard) = PARTIAL gate.
+- J0 wizard/offline/deny/filled-disk: PASS emulator; literal interrupt/resume PASS emulator (1MB prefix -> 30MB, force-stop, auto-resume, no marker); full health/first-key NOT literal = PARTIAL.
 - J1 live chat: mock/Nemotron-shaped PASS emulator; real provider/Gateway device NOT proven = PARTIAL.
 - J2 interleave chronological PASS emulator incl error paths in code/capture.
 - J3 cancel thinking/speaking/queued/tool/gateway-wait/attachment PASS emulator.
-- J4 project/git/preview: mock-labelled PASS; real files/git/HTTP/switch NOT literal = PARTIAL.
+- J4 project/git/preview: mock-labelled PASS; literal host git + app project file + HTTP PASS; model-created/switch NOT literal = PARTIAL.
 - J5 tasks cron TZ, skills disable/reenable file evidence, settings/terminal/providers 41+Custom/plus/camera-deny banner PASS emulator.
 - J6 browser example/20 persisted tabs/download/upload/CAPTCHA page PASS emulator; model solving/real login/device NOT proven = PARTIAL.
 - J7 force-stop restore incomplete PASS emulator after 5s archive; reboot/orphans PARTIAL.
 - J8 401/429/offline/storage-full PASS emulator.
 - J9 boot/streaming emulator only, fail-closed measurement; device NOT proven.
-- J10 release install-over same candidate non-debuggable data preserved PASS emulator; published v1.0.89→candidate arm64 upgrade/cert/update.json NOT literal = PARTIAL.
+- J10 release install-over same candidate non-debuggable data preserved PASS emulator; published v1.0.89/189 -> candidate 235 install-over PASS emulator x86_64, firstInstallTime preserved; arm64 device/update.json NOT literal = PARTIAL.
 - Copy glossary + CI guard PASS; raw provider/model e.message removed.
 - Gate NOT met NO-GO: installer pinning, signing reviewers/cert, literal gaps above, real-device. Published v1.0.89.
