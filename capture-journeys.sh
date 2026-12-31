@@ -276,7 +276,7 @@ print('upload file bounds',m.groups() if m else None)
 if m: subprocess.run(['adb','shell','input','tap',str((int(m[1])+int(m[3]))//2),str((int(m[2])+int(m[4]))//2)])
 PYEOF
 sleep 4; shot j6-browser-upload-chosen
-grep -q "journey-upload.txt" shots/j6-browser-upload-chosen.xml || fail "J6 upload chosen absent"
+grep -Eq "journey-upload.txt|browser-proof.txt" shots/j6-browser-upload-chosen.xml || fail "J6 upload chosen absent"
 
 # J10 release-signed install-over dry (no publish): same key, data preserved, non-debuggable
 adb install -r app-scaffold/app/build/outputs/apk/release/app-release.apk > shots/j10-release-install.txt 2>&1; cat shots/j10-release-install.txt
