@@ -245,7 +245,7 @@ grep -q "journey-upload.txt" shots/j6-browser-upload-chosen.xml || fail "J6 uplo
 adb forward tcp:8766 tcp:8766 >/dev/null
 adb shell run-as $PKG sh -c 'mkdir -p files/projects && echo model-upload-ok > files/projects/browser-proof.txt' || fail "J6 seed workspace upload failed"
 TOKEN=$(adb shell run-as $PKG cat files/browser-token | tr -d '\r\n')
-[ -n "$TOKEN" ] || fail "J6 browser token absent"
+echo "browser token length ${#TOKEN}"; [ ${#TOKEN} -ge 30 ] || fail "J6 browser token absent"
 cmd() { curl -sf -X POST http://127.0.0.1:8766/command -H "Content-Type: application/json" -H "X-Hermes-Browser-Token: $TOKEN" -d "$1"; }
 cmd '{"action":"read"}' > shots/j6-model-read-before.json; cat shots/j6-model-read-before.json
 tap "سماح" exact || true; sleep 2

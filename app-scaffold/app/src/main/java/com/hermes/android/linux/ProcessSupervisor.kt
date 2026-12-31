@@ -45,7 +45,8 @@ object ProcessSupervisor {
         val app = context.applicationContext
         wantRunning = true
         Prefs.setGatewayWanted(app, true)
-        if (job?.isActive == true) return
+        if (job?.isActive == true && _state.value != GatewayState.ERROR) return
+        if (job?.isActive == true) { generation.incrementAndGet(); job?.cancel(); job = null }
         val gen = generation.incrementAndGet()
         job = scope.launch { supervise(app, gen) }
     }
@@ -91,7 +92,7 @@ object ProcessSupervisor {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to refresh scripts", e)
         }
-        val backoffMs = java.util.concurrent.atomic.AtomicLong(2_000L)
+        val backoffMs = java.util.concurrent.atomic.AtomicLong(500L)
         while (wantRunning && gen == generation.get()) {
             var healthJob: Job? = null
             var drain: Job? = null
@@ -113,7 +114,7 @@ object ProcessSupervisor {
                             Log.e(TAG, "Gateway never became healthy; see supervisor log")
                         }
                     } else if (wantRunning && gen == generation.get() && process === p) {
-                        backoffMs.set(2_000L)
+                        backoffMs.set(500L)
                         val bootMs = System.currentTimeMillis() - bootStart
                         _lastBootMs.value = bootMs
                         Prefs.setLastGatewayBootMs(context, bootMs)
@@ -151,7 +152,7 @@ object ProcessSupervisor {
             if (!wantRunning || gen != generation.get()) break
             val delayMs = backoffMs.get()
             delay(delayMs)
-            backoffMs.set((delayMs * 2).coerceAtMost(60_000L))
+            backoffMs.set((delayMs * 2).coerceAtMost(30_000L))
         }
         if (!wantRunning && gen == generation.get()) _state.value = GatewayState.STOPPED
     }

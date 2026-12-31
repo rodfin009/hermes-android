@@ -61,6 +61,11 @@ trap stop TERM INT
 
 # متصفح واحد مرئي داخل التطبيق: سجّل جسر MCP وعطّل أدوات المتصفح
 # الثقيلة الأصلية (Chromium) حتى لا يرى النموذج متصفحين. بحث الويب يبقى.
+# تسريع: إن كان الإعداد مطبقاً أصلاً لا نشغّل Python/YAML قبل Gateway.
+CFG="$HOME/.hermes/config.yaml"
+if [ -f "$CFG" ] && grep -q 'hermes_browser' "$CFG" && grep -q 'hermes_link' "$CFG" && grep -q 'browser_cdp' "$CFG" && ! grep -qE '^  (github|gitlab|notion):' "$CFG"; then
+  echo "BOOT_STAGE config_sync_skipped=$(date +%s%3N)"
+else
 python3 - <<'PYEOF' 2>/dev/null || true
 import os
 try:
@@ -102,8 +107,9 @@ if new_text != old_text:
     with open(path, "w") as f:
         f.write(new_text)
 PYEOF
+fi
 
-backoff=5
+backoff=1
 while true; do
   echo "[$(date -Is)] starting: hermes gateway run"
   echo "BOOT_STAGE gateway_launch=$(date +%s%3N)"
@@ -158,8 +164,8 @@ while true; do
   watchdog=""
 
   # Healthy for a minute => reset backoff so a later crash restarts fast.
-  [ $((SECONDS - started)) -ge 60 ] && backoff=5
+  [ $((SECONDS - started)) -ge 60 ] && backoff=1
   echo "[$(date -Is)] gateway exited ($code), restarting in ${backoff}s"
   sleep "$backoff"
-  [ "$backoff" -lt 60 ] && backoff=$((backoff * 2))
+  [ "$backoff" -lt 30 ] && backoff=$((backoff * 2))
 done

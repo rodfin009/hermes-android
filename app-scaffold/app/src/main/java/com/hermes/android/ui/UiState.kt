@@ -1483,7 +1483,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 // ولا فحص أصلاً إن أوقف المستخدم Gateway صراحةً.
                 delay(
                     when (gatewayState) {
-                        RunState.STARTING -> 1_500L
+                        RunState.STARTING -> 400L
                         RunState.RUNNING -> 30_000L
                         else -> 10_000L
                     }
@@ -1614,7 +1614,7 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
     fun restartGateway() {
         if (gatewayState == RunState.RUNNING || gatewayState == RunState.STARTING) {
             stopGateway()
-            scope.launch { delay(1500); startGateway(userInitiated = true) }
+            scope.launch { delay(200); startGateway(userInitiated = true) }
         } else startGateway(userInitiated = true)
     }
 
