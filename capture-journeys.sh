@@ -284,7 +284,9 @@ print('UPGRADE MCP MIGRATION OK')
 PYEOF
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 drawer_to "المحادثة" || true; sleep 2
+tap "Cancel" exact || true; sleep 1
 send_prompt OPENBROWSER; sleep 8
+if ! grep -q OPENBROWSER shots/mock-journeys2.log 2>/dev/null; then send_prompt OPENBROWSER; sleep 8; fi
 shot j6-model-tool-selection
 grep -Eq "OPENBROWSER_DONE|تصفح رابط|المتصفح" shots/j6-model-tool-selection.xml || fail "model visible-browser selection absent"
 grep -q "browser_exec" shots/j6-model-tool-selection.xml && fail "native browser_exec shown to model" || true
@@ -296,11 +298,11 @@ grep -q "example.com" shots/j6-visible-browser-auto-open.xml || fail "visible br
 grep -Eq "CAPTCHA checked|browser-proof" shots/j6-model-browser-proof.xml || fail "J6 model proof screenshot absent"
 
 cmd '{"action":"open","url":"http://127.0.0.1:8899/","profile":"default"}' > shots/j6-reopen-proof.json; sleep 5
-tap "Download journey" contains || true; sleep 5; shot j6-browser-download
+cmd '{"action":"click","selector":"a"}' > shots/j6-download-click.json; sleep 5; shot j6-browser-download
 adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
 grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/journey-upload.txt >/dev/null 2>&1; sleep 2
-tap "Upload journey" contains || tap "Choose file" contains || true; sleep 4; shot j6-browser-upload-picker
+cmd '{"action":"click","selector":"#f"}' > shots/j6-upload-click.json; sleep 4; shot j6-browser-upload-picker
 tap "Show roots" desc || true; sleep 2; tap "Download" contains || true; sleep 3; shot j6-browser-upload-downloads
 python3 - <<'PYEOF'
 import re,subprocess
@@ -327,7 +329,7 @@ echo "avail_kb=$AVAIL_KB" > shots/j8-storage-before.txt; cat shots/j8-storage-be
 FILL_MB=$((AVAIL_KB/1024 - 5500)); echo "fill_mb=$FILL_MB" >> shots/j8-storage-before.txt
 if [ "$FILL_MB" -gt 100 ]; then adb shell "dd if=/dev/zero of=/data/local/tmp/hermes-fill bs=1048576 count=$FILL_MB" >> shots/j8-storage-before.txt 2>&1; fi
 adb shell df /data > shots/j8-storage-filled.txt; cat shots/j8-storage-filled.txt
-launch; shot j8-storage-wizard
+launch; tap "Cancel" exact || true; sleep 2; shot j8-storage-wizard
 tap "بدء التثبيت" exact || true; sleep 12; shot j8-storage-full
 grep -q "مساحة غير كافية" shots/j8-storage-full.xml || fail "J8 storage-full honest error absent"
 adb shell rm -f /data/local/tmp/hermes-fill; adb shell df /data > shots/j8-storage-cleaned.txt; cat shots/j8-storage-cleaned.txt

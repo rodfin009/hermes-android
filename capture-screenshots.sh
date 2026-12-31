@@ -598,8 +598,7 @@ for needle in "ابحث عن خدمة" "مربوط" "GitHub" "Gmail" "demo-user"
 done
 grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
 # صفحة خدمة مربوطة: الحسابات والأذونات والفصل
-adb shell input swipe 700 1900 700 800 400; sleep 2
-tap "GitHub" exact || tap "GitHub" contains
+tap "GitHub" exact || tap "GitHub" contains || adb shell input tap 808 856
 sleep 2
 shot 19b-link-detail
 for needle in "الحسابات" "demo-user" "إضافة حساب جديد" "الأذونات" "القراءة" "الكتابة" "إجراءات الخلفية" "سماح" "اسأل" "رفض"; do
