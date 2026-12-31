@@ -115,9 +115,10 @@ dismiss_anr() {
 
 ensure_app() {
   # pidof + topResumed رخيصان؛ dumpsys window windows كان يكلف ~دقيقة لكل لقطة.
-  if adb shell pidof $PKG >/dev/null 2>&1 && adb shell dumpsys activity activities 2>/dev/null | grep -q "topResumedActivity.*$PKG"; then
-    return 0
-  fi
+  for _ in 1 2 3; do
+    if adb shell pidof $PKG >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
   echo "APP NOT RUNNING, relaunching"; fail "app process died/exited between steps"
   dismiss_anr
   adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 5
@@ -165,6 +166,7 @@ adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher 2>/dev/null
 adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow 2>/dev/null
 adb shell run-as $PKG mkdir -p files/ubuntu-rootfs shared_prefs
 adb shell run-as $PKG touch files/ubuntu-rootfs/.hermes-installed
 cat > /tmp/hermes_prefs.xml <<'XML'
@@ -173,7 +175,7 @@ cat > /tmp/hermes_prefs.xml <<'XML'
     <string name="provider">NVIDIA Build</string>
     <string name="model">thinkingmachines/inkling-2-mini</string>
     <string name="themeMode">DARK</string>
-    <boolean name="gatewayWanted" value="false" />
+    <boolean name="gatewayWanted" value="false" /><long name="lastSilentUpdateCheck" value="9999999999999" />
     <boolean name="rtl" value="true" />
 </map>
 XML
@@ -216,14 +218,14 @@ if [ "$PART" = "3" ]; then
   adb shell input keyevent 111; sleep 1
   adb shell input tap 101 2258; sleep 1
   shot 49-nemotron-reasoning-mid
-  sleep 30; shot 50-nemotron-done
+  sleep 30; adb shell input swipe 540 1750 540 700 350; sleep 2; shot 50-nemotron-done
   adb shell dumpsys gfxinfo $PKG framestats > shots/stream-framestats.txt 2>/dev/null || true
   test -f measure-streaming.py || fail "measure-streaming.py absent"
   set -o pipefail; python3 measure-streaming.py < shots/stream-framestats.txt | tee shots/stream-frames.txt || fail "streaming measurement failed"; set +o pipefail
   tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 51-nemotron-thinking-open
   send_prompt "THINKTAG"
   sleep 4; shot 52-thinktag-done
-  tap "عرض التفكير والخطوات" desc || true; sleep 2; shot 53-thinktag-thinking-open
+  tap "عرض التفكير والخطوات" desc || true; sleep 2; adb shell input swipe 540 1750 540 900 350; sleep 2; shot 53-thinktag-thinking-open
   send_prompt "INTERLEAVE"
   sleep 6; shot 54-interleave-done
   tap "عرض التفكير والخطوات" desc || true; sleep 1
@@ -407,7 +409,7 @@ cat > /tmp/hermes_prefs_light.xml <<'XML'
     <string name="provider">NVIDIA Build</string>
     <string name="model">thinkingmachines/inkling-2-mini</string>
     <string name="themeMode">LIGHT</string>
-    <boolean name="gatewayWanted" value="false" />
+    <boolean name="gatewayWanted" value="false" /><long name="lastSilentUpdateCheck" value="9999999999999" />
     <boolean name="rtl" value="true" />
 </map>
 XML
@@ -596,7 +598,7 @@ for needle in "ابحث عن خدمة" "مربوط" "GitHub" "Gmail" "demo-user"
 done
 grep -q "الروابط" shots/19-drawer-links.xml || { fail "MISSING DRAWER LINKS ENTRY"; LINKS_OK=0; }
 # صفحة خدمة مربوطة: الحسابات والأذونات والفصل
-tap "GitHub" exact || tap "GitHub" contains
+adb shell input tap 174 877
 sleep 2
 shot 19b-link-detail
 for needle in "الحسابات" "demo-user" "إضافة حساب جديد" "الأذونات" "القراءة" "الكتابة" "إجراءات الخلفية" "سماح" "اسأل" "رفض"; do

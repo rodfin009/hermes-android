@@ -25,7 +25,7 @@ shot(){ dismiss_anr; sleep 2; adb exec-out screencap -p > "shots/$1.png" 2>/dev/
 back(){ adb shell input keyevent 4; sleep 2; }
 launch(){ adb shell am start -n $PKG/.MainActivity "$@" >/dev/null; sleep 8; dismiss_anr; }
 drawer_to(){ dismiss_anr; tap "القائمة الجانبية" desc || true; sleep 2; if ! tap "$1" exact; then adb shell input swipe 700 1800 700 700 400; sleep 1; tap "$1" exact || tap "$1" contains; fi; sleep 3; }
-send_prompt(){ dismiss_anr; adb shell input tap 540 2258; sleep 1; adb shell input text "$1"; sleep 1; adb shell input keyevent 111; sleep 1; adb shell input tap 101 2258; sleep 1; }
+send_prompt(){ dismiss_anr; tap "رسالة إلى Hermes" desc || adb shell input tap 540 2258; sleep 1; adb shell input text "$1"; sleep 1; tap "إرسال الرسالة" desc || adb shell input tap 101 2258; sleep 1; }
 
 # J10 literal upgrade: published v1.0.89 (189) -> candidate release, same cert, firstInstallTime preserved
 adb uninstall $PKG >/dev/null 2>&1
@@ -43,6 +43,7 @@ grep -qF "$FIT1" shots/j10-upgraded-package.txt || fail "J10 firstInstallTime ch
 launch; shot j10-upgraded-launch
 adb uninstall $PKG >/dev/null 2>&1
 adb install -r app-scaffold/app/build/outputs/apk/debug/app-debug.apk || exit 1
+adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow 2>/dev/null
 # J10 release/dry: version + debuggable flag recorded (debug build here; release workflow separate)
 adb shell dumpsys package $PKG > shots/package.txt
 grep -E "versionCode|versionName|flags=" shots/package.txt | head > shots/j10-package.txt; cat shots/j10-package.txt
@@ -94,7 +95,7 @@ adb shell run-as $PKG cp /data/local/tmp/SKILL.md files/ubuntu-rootfs/root/.herm
 adb shell run-as $PKG cp /data/local/tmp/jobs.json files/ubuntu-rootfs/root/.hermes/cron/jobs.json
 adb shell run-as $PKG touch files/ubuntu-rootfs/.hermes-installed
 cat > /tmp/prefs.xml <<'XML'
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name="provider">NVIDIA Build</string><string name="model">thinkingmachines/inkling-2-mini</string><string name="themeMode">DARK</string><boolean name="gatewayWanted" value="false" /><boolean name="rtl" value="true" /><boolean name="onboardingDone" value="true" /></map>
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name="provider">NVIDIA Build</string><string name="model">thinkingmachines/inkling-2-mini</string><string name="themeMode">DARK</string><boolean name="gatewayWanted" value="false" /><long name="lastSilentUpdateCheck" value="9999999999999" /><boolean name="rtl" value="true" /><boolean name="onboardingDone" value="true" /></map>
 XML
 grep -R "onboardingDone" -n app-scaffold/app/src/main/java/com/hermes/android/data/Prefs.kt > shots/prefs-keys.txt || true
 adb push /tmp/prefs.xml /data/local/tmp/prefs.xml >/dev/null
@@ -260,13 +261,48 @@ assert 'CAPTCHA checked' in r['page']['text'] and 'Tap coordinate ok' in r['page
 print('MODEL BROWSER COMMANDS OK')
 PYEOF
 shot j6-model-browser-proof
+# Model-shaped tool selection + visible UI auto-open proof.
+python3 - <<'PYEOF' || fail "visible-browser config proof failed"
+import pathlib,re
+sup=pathlib.Path('app-scaffold/app/src/main/assets/scripts/hermes-supervisor.sh').read_text()
+assert '"visible_browser"' in sup and 'platforms[platform] = list(visible_toolsets)' in sup
+assert '"browser", "terminal"' not in sup and 'tool_search["enabled"] = False' in sup
+ui=pathlib.Path('app-scaffold/app/src/main/java/com/hermes/android/ui/UiState.kt').read_text()
+assert 'mcp__visible_browser__open_visible_browser' in ui and 'Never use or suggest browser_exec' in ui
+print('VISIBLE BROWSER ONLY CONFIG OK')
+# Upgrade migration: old config without MCP -> supervisor registers visible only.
+import os,subprocess,tempfile
+home=tempfile.mkdtemp(); os.makedirs(home+'/.hermes')
+pathlib.Path(home+'/.hermes/config.yaml').write_text('agent:\n  disabled_toolsets: [browser_cdp]\nplatform_toolsets:\n  api_server: [hermes-api-server, browser]\n')
+block=sup.split("python3 - <<'PYEOF' 2>/dev/null || true")[1].split('\nPYEOF')[0]
+subprocess.run(['python3','-c',block],env={**os.environ,'HOME':home},check=True)
+cfg=pathlib.Path(home+'/.hermes/config.yaml').read_text(); print(cfg)
+assert 'visible_browser:' in cfg and 'hermes_browser:' not in cfg
+assert 'hermes-api-server' not in cfg and 'browser' not in cfg.split('platform_toolsets:')[1].split('mcp_servers:')[0]
+assert 'enabled: false' in cfg
+print('UPGRADE MCP MIGRATION OK')
+PYEOF
+adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
+drawer_to "المحادثة" || true; sleep 2
+tap "Cancel" exact || true; sleep 1
+send_prompt OPENBROWSER; sleep 8
+if ! grep -q OPENBROWSER shots/mock-journeys2.log 2>/dev/null; then send_prompt OPENBROWSER; sleep 8; fi
+shot j6-model-tool-selection
+grep -Eq "OPENBROWSER_DONE|تصفح رابط|المتصفح" shots/j6-model-tool-selection.xml || fail "model visible-browser selection absent"
+grep -q "browser_exec" shots/j6-model-tool-selection.xml && fail "native browser_exec shown to model" || true
+cmd '{"action":"open","url":"https://example.com","profile":"default"}' > shots/j6-visible-open.json; cat shots/j6-visible-open.json; sleep 3
+tap "سماح" exact || true; sleep 2
+cmd '{"action":"open","url":"https://example.com","profile":"default"}' >> shots/j6-visible-open.json; sleep 6
+shot j6-visible-browser-auto-open
+grep -q "example.com" shots/j6-visible-browser-auto-open.xml || fail "visible browser did not auto-open example"
 grep -Eq "CAPTCHA checked|browser-proof" shots/j6-model-browser-proof.xml || fail "J6 model proof screenshot absent"
 
-tap "Download journey" contains || true; sleep 5; shot j6-browser-download
+cmd '{"action":"open","url":"http://127.0.0.1:8899/","profile":"default"}' > shots/j6-reopen-proof.json; sleep 5
+cmd '{"action":"click","selector":"a"}' > shots/j6-download-click.json; sleep 5; shot j6-browser-download
 adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
 grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/journey-upload.txt >/dev/null 2>&1; sleep 2
-tap "Upload journey" contains || tap "Choose file" contains || true; sleep 4; shot j6-browser-upload-picker
+cmd '{"action":"scroll","dy":1600}' > shots/j6-upload-scroll.json; sleep 2; adb shell input tap 420 2195; sleep 4; shot j6-browser-upload-picker
 tap "Show roots" desc || true; sleep 2; tap "Download" contains || true; sleep 3; shot j6-browser-upload-downloads
 python3 - <<'PYEOF'
 import re,subprocess
@@ -293,8 +329,8 @@ echo "avail_kb=$AVAIL_KB" > shots/j8-storage-before.txt; cat shots/j8-storage-be
 FILL_MB=$((AVAIL_KB/1024 - 5500)); echo "fill_mb=$FILL_MB" >> shots/j8-storage-before.txt
 if [ "$FILL_MB" -gt 100 ]; then adb shell "dd if=/dev/zero of=/data/local/tmp/hermes-fill bs=1048576 count=$FILL_MB" >> shots/j8-storage-before.txt 2>&1; fi
 adb shell df /data > shots/j8-storage-filled.txt; cat shots/j8-storage-filled.txt
-launch; shot j8-storage-wizard
-tap "بدء التثبيت" exact || true; sleep 8; shot j8-storage-full
+launch; tap "Cancel" exact || true; sleep 2; shot j8-storage-wizard
+tap "بدء التثبيت" exact || true; sleep 12; shot j8-storage-full
 grep -q "مساحة غير كافية" shots/j8-storage-full.xml || fail "J8 storage-full honest error absent"
 adb shell rm -f /data/local/tmp/hermes-fill; adb shell df /data > shots/j8-storage-cleaned.txt; cat shots/j8-storage-cleaned.txt
 timeout 60 adb logcat -d > shots/logcat.txt || true

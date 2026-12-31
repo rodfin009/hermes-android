@@ -183,23 +183,31 @@ class RootfsInstaller(private val context: Context) {
      * 4 ملفات صغيرة): بدونها لا يصل أي إصلاح سكربت لتثبيت قائم
      * إلا بإعادة تثبيت Ubuntu كاملة. يُستدعى قبل إقلاع Gateway.
      */
-    fun refreshScriptsIfChanged() {
-        if (!isInstalled) return
+    fun refreshScriptsIfChanged(): Boolean {
+        if (!isInstalled) return false
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
-        val names = context.assets.list("scripts")?.filter { it.endsWith(".sh") || it.endsWith(".py") } ?: return
+        val names = context.assets.list("scripts")?.filter { it.endsWith(".sh") || it.endsWith(".py") }
+            ?: return false
+        if ("hermes-browser-mcp.py" !in names || "hermes-supervisor.sh" !in names) return false
         for (name in names) {
-            try {
-                val bundled = context.assets.open("scripts/$name").use { it.readBytes() }
-                val out = File(binDir, name)
-                val current = if (out.exists()) out.readBytes() else null
-                if (current == null || !current.contentEquals(bundled)) {
-                    val tmp = File(binDir, "$name.tmp")
-                    tmp.writeBytes(bundled)
-                    try { Os.chmod(tmp.absolutePath, 0x1ED) } catch (_: Exception) { }
-                    if (!tmp.renameTo(out)) { tmp.delete(); error("تعذّر تحديث $name") }
-                }
-            } catch (_: Exception) { }
+            val bundled = context.assets.open("scripts/$name").use { it.readBytes() }
+            val out = File(binDir, name)
+            val current = if (out.exists()) out.readBytes() else null
+            if (current == null || !current.contentEquals(bundled)) {
+                val tmp = File(binDir, "$name.tmp")
+                tmp.writeBytes(bundled)
+                try { Os.chmod(tmp.absolutePath, 0x1ED) } catch (_: Exception) { }
+                // renameTo may fail over an existing file on upgrade; replace explicitly.
+                java.nio.file.Files.move(
+                    tmp.toPath(), out.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            }
+            try { Os.chmod(out.absolutePath, 0x1ED) } catch (_: Exception) { }
+            if (!out.exists() || !out.readBytes().contentEquals(bundled)) return false
         }
+        return true
     }
 
     private fun copyScripts() {

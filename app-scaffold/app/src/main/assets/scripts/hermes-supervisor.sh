@@ -63,9 +63,6 @@ trap stop TERM INT
 # الثقيلة الأصلية (Chromium) حتى لا يرى النموذج متصفحين. بحث الويب يبقى.
 # تسريع: إن كان الإعداد مطبقاً أصلاً لا نشغّل Python/YAML قبل Gateway.
 CFG="$HOME/.hermes/config.yaml"
-if [ -f "$CFG" ] && grep -q 'hermes_browser' "$CFG" && grep -q 'hermes_link' "$CFG" && grep -q 'browser_cdp' "$CFG" && ! grep -qE '^  (github|gitlab|notion):' "$CFG"; then
-  echo "BOOT_STAGE config_sync_skipped=$(date +%s%3N)"
-else
 python3 - <<'PYEOF' 2>/dev/null || true
 import os
 try:
@@ -78,12 +75,13 @@ if os.path.exists(path):
     with open(path) as f:
         data = yaml.safe_load(f) or {}
 mcp = data.setdefault("mcp_servers", {})
-mcp["hermes_browser"] = {
+# Hide native headless browser tools from every model; do not delete them.
+# The only browser exposed is our visible in-app WebView MCP tool.
+mcp.pop("hermes_browser", None)
+mcp["visible_browser"] = {
     "command": "python3",
     "args": ["/usr/local/bin/hermes-browser-mcp.py"],
 }
-# أداة روابط واحدة عبر وسيط الرموز خارج الضيف؛ الخوادم المباشرة التي
-# كانت تحتاج الرمز داخل الضيف تُحذف حتى لا يقرأه الوكيل.
 mcp["hermes_link"] = {
     "command": "python3",
     "args": ["/usr/local/bin/hermes-link-mcp.py"],
@@ -94,10 +92,25 @@ agent = data.setdefault("agent", {})
 disabled = agent.get("disabled_toolsets") or []
 if isinstance(disabled, str):
     disabled = [disabled]
-for name in ("browser", "browser_cdp"):
+for name in ("browser", "browser_cdp", "computer_use"):
     if name not in disabled:
         disabled.append(name)
 agent["disabled_toolsets"] = disabled
+# API sessions expand the hermes-api-server composite and do not pass
+# disabled_toolsets to AIAgent, so an explicit platform list is required
+# to actually hide browser_* from the model-visible tool list.
+visible_toolsets = [
+    "web", "terminal", "file", "code_execution", "vision", "image_gen",
+    "skills", "todo", "memory", "session_search", "connections",
+    "delegation", "cronjob",
+]
+platforms = data.setdefault("platform_toolsets", {})
+for platform in ("api_server", "cli", "cron"):
+    platforms[platform] = list(visible_toolsets)
+tools = data.setdefault("tools", {})
+tool_search = tools.setdefault("tool_search", {})
+tool_search["enabled"] = False
+tool_search["defer"] = []
 new_text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
 old_text = ""
 if os.path.exists(path):
@@ -106,8 +119,8 @@ if os.path.exists(path):
 if new_text != old_text:
     with open(path, "w") as f:
         f.write(new_text)
+print("BOOT_STAGE visible_browser_only=1 mcp_script=" + str(os.path.exists("/usr/local/bin/hermes-browser-mcp.py")))
 PYEOF
-fi
 
 backoff=1
 while true; do

@@ -1015,8 +1015,11 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 "Create projects inside it, state the exact folder you used, " +
                 "commit with git when asked and report the commit hash, " +
                 "and when serving a preview state the localhost port. " +
-                "Use web search for discovery/information; use the browser " +
-                "tool only for login, clicking, typing or real interaction."
+                "Use web search for discovery/information. For opening or interacting with a website, " +
+                "you MUST call mcp__visible_browser__open_visible_browser with action=open and the URL first; " +
+                "it opens the visible in-app browser Riyad can watch and take over. It is the only browser. " +
+                "Never use or suggest browser_exec, browser_cdp, headless browsing, Chromium, sudo, or installing browser libraries. " +
+                "If that tool is unavailable, say the visible browser tool is unavailable; do not fall back to a hidden browser."
         )
         if (subagentLimit.roundToInt() != 3) {
             parts += "Limit concurrent subagents to ${subagentLimit.roundToInt()}."

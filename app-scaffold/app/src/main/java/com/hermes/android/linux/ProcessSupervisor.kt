@@ -87,10 +87,16 @@ object ProcessSupervisor {
             Log.i(TAG, "Rootfs not installed; supervisor idle")
             return
         }
-        try {
+        val scriptsReady = try {
             installer.refreshScriptsIfChanged()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to refresh scripts", e)
+            false
+        }
+        if (!scriptsReady) {
+            _state.value = GatewayState.ERROR
+            Log.e(TAG, "Bundled scripts migration failed; gateway not started with stale tools")
+            return
         }
         val backoffMs = java.util.concurrent.atomic.AtomicLong(500L)
         while (wantRunning && gen == generation.get()) {

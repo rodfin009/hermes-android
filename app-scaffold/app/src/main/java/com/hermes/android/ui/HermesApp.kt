@@ -210,6 +210,11 @@ fun HermesApp(pendingOAuthIntent: android.content.Intent? = null, consumeOAuthIn
             ?.let { state.handleOAuthRedirect(it); consumeOAuthIntent() }
     }
     var route by rememberSaveable { mutableStateOf(HermesRoute.CHAT) }
+    LaunchedEffect(HermesBrowser.visibleRequest) {
+        if (HermesBrowser.visibleRequest > 0 && route != HermesRoute.BROWSER) {
+            route = HermesRoute.BROWSER
+        }
+    }
     var backStack by rememberSaveable(
         stateSaver = listSaver(
             save = { s -> s.map { it.name } },
