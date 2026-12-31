@@ -269,6 +269,17 @@ assert '"browser", "terminal"' not in sup and 'tool_search["enabled"] = False' i
 ui=pathlib.Path('app-scaffold/app/src/main/java/com/hermes/android/ui/UiState.kt').read_text()
 assert 'mcp__visible_browser__open_visible_browser' in ui and 'Never use or suggest browser_exec' in ui
 print('VISIBLE BROWSER ONLY CONFIG OK')
+# Upgrade migration: old config without MCP -> supervisor registers visible only.
+import os,subprocess,tempfile
+home=tempfile.mkdtemp(); os.makedirs(home+'/.hermes')
+pathlib.Path(home+'/.hermes/config.yaml').write_text('agent:\n  disabled_toolsets: [browser_cdp]\nplatform_toolsets:\n  api_server: [hermes-api-server, browser]\n')
+block=sup.split("python3 - <<'PYEOF'")[1].split('PYEOF')[0]
+subprocess.run(['python3','-c',block],env={**os.environ,'HOME':home},check=True)
+cfg=pathlib.Path(home+'/.hermes/config.yaml').read_text(); print(cfg)
+assert 'visible_browser:' in cfg and 'hermes_browser:' not in cfg
+assert 'hermes-api-server' not in cfg and '- browser' not in cfg
+assert 'enabled: false' in cfg
+print('UPGRADE MCP MIGRATION OK')
 PYEOF
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 drawer_to "المحادثة" || true; sleep 2

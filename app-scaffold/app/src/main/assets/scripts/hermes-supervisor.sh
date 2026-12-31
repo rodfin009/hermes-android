@@ -119,7 +119,7 @@ if os.path.exists(path):
 if new_text != old_text:
     with open(path, "w") as f:
         f.write(new_text)
-print("BOOT_STAGE visible_browser_only=1")
+print("BOOT_STAGE visible_browser_only=1 mcp_script=" + str(os.path.exists("/usr/local/bin/hermes-browser-mcp.py")))
 PYEOF
 
 backoff=1
