@@ -25,7 +25,7 @@ shot(){ dismiss_anr; sleep 2; adb exec-out screencap -p > "shots/$1.png" 2>/dev/
 back(){ adb shell input keyevent 4; sleep 2; }
 launch(){ adb shell am start -n $PKG/.MainActivity "$@" >/dev/null; sleep 8; dismiss_anr; }
 drawer_to(){ dismiss_anr; tap "القائمة الجانبية" desc || true; sleep 2; if ! tap "$1" exact; then adb shell input swipe 700 1800 700 700 400; sleep 1; tap "$1" exact || tap "$1" contains; fi; sleep 3; }
-send_prompt(){ dismiss_anr; adb shell input tap 540 2258; sleep 1; adb shell input text "$1"; sleep 1; adb shell input keyevent 111; sleep 1; adb shell input tap 101 2258; sleep 1; }
+send_prompt(){ dismiss_anr; adb shell input keyevent 4; sleep 1; tap "رسالة إلى Hermes" desc || adb shell input tap 540 2258; sleep 1; adb shell input text "$1"; sleep 1; adb shell input keyevent 4; sleep 1; tap "إرسال الرسالة" desc || adb shell input tap 101 2258; sleep 1; }
 
 # J10 literal upgrade: published v1.0.89 (189) -> candidate release, same cert, firstInstallTime preserved
 adb uninstall $PKG >/dev/null 2>&1
@@ -302,7 +302,7 @@ cmd '{"action":"click","selector":"a"}' > shots/j6-download-click.json; sleep 5;
 adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
 grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/journey-upload.txt >/dev/null 2>&1; sleep 2
-adb shell input keyevent 111; sleep 1; cmd '{"action":"scroll","dy":900}' > shots/j6-upload-scroll.json; sleep 2; adb shell input tap 420 2195; sleep 4; shot j6-browser-upload-picker
+adb shell input keyevent 4; sleep 1; cmd '{"action":"scroll","dy":900}' > shots/j6-upload-scroll.json; sleep 2; adb shell input tap 420 2195; sleep 4; shot j6-browser-upload-picker
 tap "Show roots" desc || true; sleep 2; tap "Download" contains || true; sleep 3; shot j6-browser-upload-downloads
 python3 - <<'PYEOF'
 import re,subprocess
