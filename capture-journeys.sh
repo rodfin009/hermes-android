@@ -225,25 +225,9 @@ adb reverse tcp:8899 tcp:8899; sleep 2
 tap "العنوان" contains || true; sleep 1; adb shell input keycombination 113 29; sleep 1; adb shell input keyevent 67; sleep 1
 adb shell input text "127.0.0.1:8899"; sleep 1; tap "فتح" exact || true; sleep 6; shot j6-browser-captcha
 grep -Eq "CAPTCHA|Journey Browser" shots/j6-browser-captcha.xml || fail "J6 CAPTCHA page absent"
-tap "Download journey" contains || true; sleep 5; shot j6-browser-download
-adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
-grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/journey-upload.txt >/dev/null 2>&1; sleep 2
-tap "Upload journey" contains || tap "Choose file" contains || true; sleep 4; shot j6-browser-upload-picker
-tap "Show roots" desc || true; sleep 2; tap "Download" contains || true; sleep 3; shot j6-browser-upload-downloads
-python3 - <<'PYEOF'
-import re,subprocess
-x=open('shots/j6-browser-upload-downloads.xml').read()
-m=re.search(r'text="journey-upload\.txt"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
-print('upload file bounds',m.groups() if m else None)
-if m: subprocess.run(['adb','shell','input','tap',str((int(m[1])+int(m[3]))//2),str((int(m[2])+int(m[4]))//2)])
-PYEOF
-sleep 4; shot j6-browser-upload-chosen
-grep -q "journey-upload.txt" shots/j6-browser-upload-chosen.xml || fail "J6 upload chosen absent"
-
 # J6 model browser command proof: same one interface the model uses (8766 + token)
 adb forward tcp:8766 tcp:8766 >/dev/null
-adb shell run-as $PKG sh -c 'mkdir -p files/projects && echo model-upload-ok > files/projects/browser-proof.txt' || fail "J6 seed workspace upload failed"
+echo model-upload-ok > /tmp/browser-proof.txt; adb push /tmp/browser-proof.txt /data/local/tmp/browser-proof.txt >/dev/null; adb shell run-as $PKG mkdir -p files/projects; adb shell run-as $PKG cp /data/local/tmp/browser-proof.txt files/projects/browser-proof.txt || fail "J6 seed workspace upload failed"
 TOKEN=$(adb shell run-as $PKG cat files/browser-token | tr -d '\r\n')
 echo "browser token length ${#TOKEN}"; [ ${#TOKEN} -ge 30 ] || fail "J6 browser token absent"
 cmd() { curl -sf -X POST http://127.0.0.1:8766/command -H "Content-Type: application/json" -H "X-Hermes-Browser-Token: $TOKEN" -d "$1"; }
@@ -277,6 +261,22 @@ print('MODEL BROWSER COMMANDS OK')
 PYEOF
 shot j6-model-browser-proof
 grep -Eq "CAPTCHA checked|browser-proof" shots/j6-model-browser-proof.xml || fail "J6 model proof screenshot absent"
+
+tap "Download journey" contains || true; sleep 5; shot j6-browser-download
+adb shell ls -l /sdcard/Download/Hermes > shots/j6-downloads.txt 2>&1; cat shots/j6-downloads.txt
+grep -q "download" shots/j6-downloads.txt || fail "J6 browser download file absent"
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/journey-upload.txt >/dev/null 2>&1; sleep 2
+tap "Upload journey" contains || tap "Choose file" contains || true; sleep 4; shot j6-browser-upload-picker
+tap "Show roots" desc || true; sleep 2; tap "Download" contains || true; sleep 3; shot j6-browser-upload-downloads
+python3 - <<'PYEOF'
+import re,subprocess
+x=open('shots/j6-browser-upload-downloads.xml').read()
+m=re.search(r'text="journey-upload\.txt"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
+print('upload file bounds',m.groups() if m else None)
+if m: subprocess.run(['adb','shell','input','tap',str((int(m[1])+int(m[3]))//2),str((int(m[2])+int(m[4]))//2)])
+PYEOF
+sleep 4; shot j6-browser-upload-chosen
+grep -q "journey-upload.txt" shots/j6-browser-upload-chosen.xml || fail "J6 upload chosen absent"
 
 # J10 release-signed install-over dry (no publish): same key, data preserved, non-debuggable
 adb install -r app-scaffold/app/build/outputs/apk/release/app-release.apk > shots/j10-release-install.txt 2>&1; cat shots/j10-release-install.txt
