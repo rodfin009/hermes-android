@@ -280,7 +280,12 @@ assert pathlib.Path(home+'/.hermes/gateway-generation').read_text().strip()=='up
 ps=pathlib.Path('app-scaffold/app/src/main/java/com/hermes/android/linux/ProcessSupervisor.kt').read_text()
 assert 'killOrphanGuestGateway' in ps and 'generationMarkerMatches' in ps and 'refusing stale' in ps
 assert 'config_migration_failed' in sup and 'gateway_not_started' in sup
+proof=pathlib.Path('app-scaffold/app/src/main/assets/scripts/hermes-tool-list-proof.py').read_text()
+assert 'get_tool_definitions' in proof and '_get_platform_tools' in proof
+assert 'browser_' in proof and 'mcp__visible_browser__open_visible_browser' in proof
+assert 'model_tool_list_failed' in sup
 print('ORPHAN GATEWAY RESTART GUARD OK')
+print('ACTUAL MODEL TOOL LIST PROOF WIRED OK')
 cfg=pathlib.Path(home+'/.hermes/config.yaml').read_text(); print(cfg)
 assert 'visible_browser:' in cfg and 'hermes_browser:' not in cfg
 assert 'hermes-api-server' not in cfg and 'browser' not in cfg.split('platform_toolsets:')[1].split('mcp_servers:')[0]

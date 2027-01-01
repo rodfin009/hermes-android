@@ -134,6 +134,20 @@ if gen:
 print("BOOT_STAGE visible_browser_only=1 mcp_script=True generation=" + gen)
 PYEOF
 if [ $? -ne 0 ]; then echo "BOOT_STAGE config_migration_failed=1 gateway_not_started"; exit 1; fi
+# Prove the actual model tool list with Hermes' own resolver/definitions.
+# Fail closed: a gateway that would expose browser_* never starts.
+HERMES_PY=""
+for py in "$HOME/.hermes/bin/python" "$HOME/.hermes/venv/bin/python" \
+          "$HOME/.local/share/uv/tools/hermes-agent/bin/python"; do
+  [ -x "$py" ] && HERMES_PY="$py" && break
+done
+if [ -n "$HERMES_PY" ] && [ -f /usr/local/bin/hermes-tool-list-proof.py ]; then
+  if ! "$HERMES_PY" /usr/local/bin/hermes-tool-list-proof.py; then
+    echo "BOOT_STAGE model_tool_list_failed=1 gateway_not_started"; exit 1
+  fi
+else
+  echo "BOOT_STAGE model_tool_list_skipped=no_hermes_python"
+fi
 
 backoff=1
 while true; do
