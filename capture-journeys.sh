@@ -274,8 +274,13 @@ print('VISIBLE BROWSER ONLY CONFIG OK')
 import os,subprocess,tempfile
 home=tempfile.mkdtemp(); os.makedirs(home+'/.hermes')
 pathlib.Path(home+'/.hermes/config.yaml').write_text('agent:\n  disabled_toolsets: [browser_cdp]\nplatform_toolsets:\n  api_server: [hermes-api-server, browser]\n')
-block=sup.split("python3 - <<'PYEOF' 2>/dev/null || true")[1].split('\nPYEOF')[0]
-subprocess.run(['python3','-c',block],env={**os.environ,'HOME':home},check=True)
+block=sup.split("python3 - <<'PYEOF'")[1].split('\nPYEOF')[0]
+subprocess.run(['python3','-c',block],env={**os.environ,'HOME':home,'HERMES_GATEWAY_GENERATION':'upgrade-test-gen','HERMES_MCP_SCRIPT':'app-scaffold/app/src/main/assets/scripts/hermes-browser-mcp.py'},check=True)
+assert pathlib.Path(home+'/.hermes/gateway-generation').read_text().strip()=='upgrade-test-gen'
+ps=pathlib.Path('app-scaffold/app/src/main/java/com/hermes/android/linux/ProcessSupervisor.kt').read_text()
+assert 'killOrphanGuestGateway' in ps and 'generationMarkerMatches' in ps and 'refusing stale' in ps
+assert 'config_migration_failed' in sup and 'gateway_not_started' in sup
+print('ORPHAN GATEWAY RESTART GUARD OK')
 cfg=pathlib.Path(home+'/.hermes/config.yaml').read_text(); print(cfg)
 assert 'visible_browser:' in cfg and 'hermes_browser:' not in cfg
 assert 'hermes-api-server' not in cfg and 'browser' not in cfg.split('platform_toolsets:')[1].split('mcp_servers:')[0]

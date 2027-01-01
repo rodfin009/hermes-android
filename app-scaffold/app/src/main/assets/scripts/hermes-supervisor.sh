@@ -63,12 +63,12 @@ trap stop TERM INT
 # الثقيلة الأصلية (Chromium) حتى لا يرى النموذج متصفحين. بحث الويب يبقى.
 # تسريع: إن كان الإعداد مطبقاً أصلاً لا نشغّل Python/YAML قبل Gateway.
 CFG="$HOME/.hermes/config.yaml"
-python3 - <<'PYEOF' 2>/dev/null || true
-import os
+python3 - <<'PYEOF'
+import os, sys
 try:
     import yaml
-except Exception:
-    raise SystemExit(0)
+except Exception as e:
+    print('BOOT_STAGE config_migration_failed=no_yaml', e); sys.exit(1)
 path = os.path.expanduser("~/.hermes/config.yaml")
 data = {}
 if os.path.exists(path):
@@ -119,8 +119,21 @@ if os.path.exists(path):
 if new_text != old_text:
     with open(path, "w") as f:
         f.write(new_text)
-print("BOOT_STAGE visible_browser_only=1 mcp_script=" + str(os.path.exists("/usr/local/bin/hermes-browser-mcp.py")))
+# Fail closed: never start a gateway whose model-visible tool list was
+# not verified to hide native browser tools and expose only ours.
+assert mcp.get("visible_browser", {}).get("args") == ["/usr/local/bin/hermes-browser-mcp.py"]
+assert os.path.exists(os.environ.get("HERMES_MCP_SCRIPT", "/usr/local/bin/hermes-browser-mcp.py"))
+for platform in ("api_server", "cli", "cron"):
+    assert platforms[platform] == visible_toolsets, platform
+    assert not ({"browser", "browser_cdp", "computer_use", "hermes-api-server"} & set(platforms[platform]))
+assert tool_search["enabled"] is False and tool_search["defer"] == []
+gen = os.environ.get("HERMES_GATEWAY_GENERATION", "")
+if gen:
+    with open(os.path.expanduser("~/.hermes/gateway-generation"), "w") as f:
+        f.write(gen + "\n")
+print("BOOT_STAGE visible_browser_only=1 mcp_script=True generation=" + gen)
 PYEOF
+if [ $? -ne 0 ]; then echo "BOOT_STAGE config_migration_failed=1 gateway_not_started"; exit 1; fi
 
 backoff=1
 while true; do

@@ -98,6 +98,16 @@ object ProcessSupervisor {
             Log.e(TAG, "Bundled scripts migration failed; gateway not started with stale tools")
             return
         }
+        // An APK update kills the Android process but PRoot guest children
+        // can survive as orphans holding :8642 with the OLD tool list.
+        // Health alone then falsely accepts the stale gateway. Kill any
+        // orphan supervisor/gateway/MCP before first launch in this app
+        // process, and refuse to start if the old gateway still answers.
+        if (!killOrphanGuestGateway(runner)) {
+            _state.value = GatewayState.ERROR
+            Log.e(TAG, "Old gateway still answers after orphan cleanup; refusing stale tools")
+            return
+        }
         val backoffMs = java.util.concurrent.atomic.AtomicLong(500L)
         while (wantRunning && gen == generation.get()) {
             var healthJob: Job? = null
@@ -106,7 +116,11 @@ object ProcessSupervisor {
                 _state.value = GatewayState.STARTING
                 val bootStart = System.currentTimeMillis()
                 Log.i(TAG, "BOOT_STAGE app_supervise_start=$bootStart")
-                val p = runner.execShell("exec /usr/local/bin/hermes-supervisor.sh")
+                val gatewayGeneration = "${System.currentTimeMillis()}-$gen"
+                val p = runner.execShell(
+                    "exec /usr/local/bin/hermes-supervisor.sh",
+                    mapOf("HERMES_GATEWAY_GENERATION" to gatewayGeneration)
+                )
                 Log.i(TAG, "BOOT_STAGE proot_launched=${System.currentTimeMillis()}")
                 process = p
                 // RUNNING فقط بعد /health سليم فعلياً (كانت تُعلن فور
@@ -119,6 +133,12 @@ object ProcessSupervisor {
                             _state.value = GatewayState.ERROR
                             Log.e(TAG, "Gateway never became healthy; see supervisor log")
                         }
+                    } else if (wantRunning && gen == generation.get() && process === p &&
+                        !generationMarkerMatches(context, gatewayGeneration)) {
+                        // Healthy port, wrong generation = orphan old gateway.
+                        if (p.isAlive) p.destroy()
+                        _state.value = GatewayState.ERROR
+                        Log.e(TAG, "Gateway generation mismatch; refusing stale gateway")
                     } else if (wantRunning && gen == generation.get() && process === p) {
                         backoffMs.set(500L)
                         val bootMs = System.currentTimeMillis() - bootStart
@@ -161,6 +181,42 @@ object ProcessSupervisor {
             backoffMs.set((delayMs * 2).coerceAtMost(30_000L))
         }
         if (!wantRunning && gen == generation.get()) _state.value = GatewayState.STOPPED
+    }
+
+    private fun generationMarkerMatches(context: Context, expected: String): Boolean = try {
+        java.io.File(context.filesDir, "ubuntu-rootfs/root/.hermes/gateway-generation")
+            .readText().trim() == expected
+    } catch (_: Exception) { false }
+
+    private fun healthOk(): Boolean = try {
+        val conn = URL("http://127.0.0.1:8642/health")
+            .openConnection() as HttpURLConnection
+        conn.connectTimeout = 500; conn.readTimeout = 500
+        conn.requestMethod = "GET"
+        conn.setRequestProperty("Connection", "close")
+        val code = conn.responseCode
+        try { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() } catch (_: Exception) { }
+        conn.disconnect(); code in 200..299
+    } catch (_: Exception) { false }
+
+    /** Kill guest processes orphaned by an APK update/app death. Bracket
+     * patterns keep pkill from matching this cleanup shell itself. */
+    private fun killOrphanGuestGateway(runner: ProotRunner): Boolean {
+        val patterns = listOf(
+            "[h]ermes gateway run", "[h]ermes-supervisor.sh",
+            "[h]ermes-browser-mcp.py", "[h]ermes-link-mcp.py"
+        )
+        return try {
+            for (signal in listOf("TERM", "KILL")) {
+                val cmd = patterns.joinToString("; ") { "pkill -$signal -f '$it' 2>/dev/null" } + "; true"
+                runCatching { runner.runShellCapture(cmd) }
+                Thread.sleep(if (signal == "TERM") 800L else 400L)
+                if (!healthOk()) return true
+            }
+            !healthOk()
+        } catch (e: Exception) {
+            Log.e(TAG, "Orphan gateway cleanup failed", e); !healthOk()
+        }
     }
 
     /** ينتظر /health حتى 180 ثانية أو موت العملية؛ فحص متكيف 250ms→2s. */
