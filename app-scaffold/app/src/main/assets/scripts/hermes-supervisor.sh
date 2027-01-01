@@ -81,10 +81,12 @@ mcp.pop("hermes_browser", None)
 mcp["visible_browser"] = {
     "command": "python3",
     "args": ["/usr/local/bin/hermes-browser-mcp.py"],
+    "enabled": True,
 }
 mcp["hermes_link"] = {
     "command": "python3",
     "args": ["/usr/local/bin/hermes-link-mcp.py"],
+    "enabled": True,
 }
 for direct in ("github", "gitlab", "notion"):
     mcp.pop(direct, None)
