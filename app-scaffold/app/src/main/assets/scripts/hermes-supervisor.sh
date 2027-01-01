@@ -61,90 +61,185 @@ trap stop TERM INT
 
 # متصفح واحد مرئي داخل التطبيق: سجّل جسر MCP وعطّل أدوات المتصفح
 # الثقيلة الأصلية (Chromium) حتى لا يرى النموذج متصفحين. بحث الويب يبقى.
-# تسريع: إن كان الإعداد مطبقاً أصلاً لا نشغّل Python/YAML قبل Gateway.
+# الترحيل يُركض بأول بايثون يجتاز فعلياً `import yaml`: بايثون Hermes أولاً
+# (PyYAML مثبت لديه دائماً) ثم بدائل معروفة ثم python3 النظام إن نجح.
+# عطل v1.0.134: الترحيل كان يُركض بـpython3 النظام الذي قد لا يملك PyYAML
+# على تثبيت قائم ⇒ خروج قاتل قبل Gateway (حلقة جاري الإقلاع/حدث خطأ).
 CFG="$HOME/.hermes/config.yaml"
-python3 - <<'PYEOF'
-import os, sys
-try:
-    import yaml
-except Exception as e:
-    print('BOOT_STAGE config_migration_failed=no_yaml', e); sys.exit(1)
-path = os.path.expanduser("~/.hermes/config.yaml")
-data = {}
-if os.path.exists(path):
-    with open(path) as f:
-        data = yaml.safe_load(f) or {}
-mcp = data.setdefault("mcp_servers", {})
-# Hide native headless browser tools from every model; do not delete them.
-# The only browser exposed is our visible in-app WebView MCP tool.
-mcp.pop("hermes_browser", None)
-mcp["visible_browser"] = {
-    "command": "python3",
-    "args": ["/usr/local/bin/hermes-browser-mcp.py"],
-    "enabled": True,
-}
-mcp["hermes_link"] = {
-    "command": "python3",
-    "args": ["/usr/local/bin/hermes-link-mcp.py"],
-    "enabled": True,
-}
-for direct in ("github", "gitlab", "notion"):
-    mcp.pop(direct, None)
-agent = data.setdefault("agent", {})
-disabled = agent.get("disabled_toolsets") or []
-if isinstance(disabled, str):
-    disabled = [disabled]
-for name in ("browser", "browser_cdp", "computer_use"):
-    if name not in disabled:
-        disabled.append(name)
-agent["disabled_toolsets"] = disabled
-# API sessions expand the hermes-api-server composite and do not pass
-# disabled_toolsets to AIAgent, so an explicit platform list is required
-# to actually hide browser_* from the model-visible tool list.
-visible_toolsets = [
-    "web", "terminal", "file", "code_execution", "vision", "image_gen",
-    "skills", "todo", "memory", "session_search", "connections",
-    "delegation", "cronjob",
-]
-platforms = data.setdefault("platform_toolsets", {})
-for platform in ("api_server", "cli", "cron"):
-    platforms[platform] = list(visible_toolsets)
-tools = data.setdefault("tools", {})
-tool_search = tools.setdefault("tool_search", {})
-tool_search["enabled"] = False
-tool_search["defer"] = []
-new_text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
-old_text = ""
-if os.path.exists(path):
-    with open(path) as f:
-        old_text = f.read()
-if new_text != old_text:
-    with open(path, "w") as f:
-        f.write(new_text)
-# Fail closed: never start a gateway whose model-visible tool list was
-# not verified to hide native browser tools and expose only ours.
-assert mcp.get("visible_browser", {}).get("args") == ["/usr/local/bin/hermes-browser-mcp.py"]
-assert os.path.exists(os.environ.get("HERMES_MCP_SCRIPT", "/usr/local/bin/hermes-browser-mcp.py"))
-for platform in ("api_server", "cli", "cron"):
-    assert platforms[platform] == visible_toolsets, platform
-    assert not ({"browser", "browser_cdp", "computer_use", "hermes-api-server"} & set(platforms[platform]))
-assert tool_search["enabled"] is False and tool_search["defer"] == []
-gen = os.environ.get("HERMES_GATEWAY_GENERATION", "")
-if gen:
-    with open(os.path.expanduser("~/.hermes/gateway-generation"), "w") as f:
-        f.write(gen + "\n")
-print("BOOT_STAGE visible_browser_only=1 mcp_script=True generation=" + gen)
-PYEOF
-if [ $? -ne 0 ]; then echo "BOOT_STAGE config_migration_failed=1 gateway_not_started"; exit 1; fi
-# Prove the actual model tool list with Hermes' own resolver/definitions.
-# Fail closed: a gateway that would expose browser_* never starts.
+
 HERMES_PY=""
 for py in "$HOME/.hermes/bin/python" "$HOME/.hermes/venv/bin/python" \
           "$HOME/.local/share/uv/tools/hermes-agent/bin/python"; do
   [ -x "$py" ] && HERMES_PY="$py" && break
 done
+
+# اختيار بايثون الترحيل بفحص فعلي لـ import yaml على كل مرشح (لا افتراض).
+# مهلة 15 ثانية لكل فحص حتى لا يعلق الإقلاع على بايثون مكسور، وسبب فشل
+# كل مرشح يُحفظ ويُطبع إن فشل الجميع.
+MIGRATE_PY=""
+migrate_fail=""
+py_has_yaml() {
+  MIGRATE_TEST_ERR=""
+  local out
+  if command -v timeout >/dev/null 2>&1; then
+    out="$(timeout 15 "$1" -c 'import yaml' 2>&1)" && return 0
+  else
+    out="$("$1" -c 'import yaml' 2>&1)" && return 0
+  fi
+  MIGRATE_TEST_ERR="${out:0:200}"
+  return 1
+}
+for py in \
+  "$HOME/.hermes/bin/python" \
+  "$HOME/.hermes/venv/bin/python" \
+  "$HOME/.local/share/uv/tools/hermes-agent/bin/python" \
+  /usr/local/bin/python3 \
+  /usr/bin/python3 \
+  python3; do
+  [ -x "$py" ] || command -v "$py" >/dev/null 2>&1 || continue
+  if py_has_yaml "$py"; then MIGRATE_PY="$py"; break; fi
+  migrate_fail="$migrate_fail [$py: $MIGRATE_TEST_ERR]"
+done
+if [ -z "$MIGRATE_PY" ]; then
+  echo "BOOT_STAGE config_migration_failed=no_yaml_python candidates:$migrate_fail"
+  echo "BOOT_STAGE config_migration_failed=1 gateway_not_started"
+  exit 1
+fi
+echo "BOOT_STAGE migrate_python=$MIGRATE_PY"
+
+"$MIGRATE_PY" - <<'MIGRATION_PYEOF'
+import os, sys, time
+
+def one_line(e):
+    return str(e).replace("\n", " ").replace("\r", " ")[:300]
+
+try:
+    import yaml
+except Exception as e:
+    print("BOOT_STAGE config_migration_failed=no_yaml err=" + one_line(e))
+    sys.exit(1)
+
+path = os.path.expanduser("~/.hermes/config.yaml")
+raw = None
+if os.path.exists(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+data = None
+if raw is not None:
+    try:
+        loaded = yaml.safe_load(raw)
+        if loaded is None:
+            data = {}
+        elif isinstance(loaded, dict):
+            def bad_section(d):
+                for key in ("mcp_servers", "agent", "platform_toolsets", "tools"):
+                    val = d.get(key)
+                    if val is not None and not isinstance(val, dict):
+                        return key
+                return None
+            bad = bad_section(loaded)
+            if bad is None:
+                data = loaded
+            else:
+                print("BOOT_STAGE config_corrupt reason=bad_section_type:" + bad)
+        else:
+            print("BOOT_STAGE config_corrupt reason=not_a_mapping type=" + type(loaded).__name__)
+    except Exception as e:
+        print("BOOT_STAGE config_corrupt reason=parse_error err=" + one_line(e))
+if data is None and raw is not None:
+    # Corrupt config: back up every original byte, never delete user data,
+    # then rebuild a clean config that satisfies the constants below.
+    backup = path + ".corrupt-" + time.strftime("%Y%m%d-%H%M%S")
+    with open(backup, "wb") as f:
+        f.write(raw)
+    print("BOOT_STAGE config_backup_saved=" + os.path.basename(backup))
+    data = {}
+if data is None:
+    data = {}
+
+try:
+    mcp = data.setdefault("mcp_servers", {})
+    # Hide native headless browser tools from every model; do not delete them.
+    # The only browser exposed is our visible in-app WebView MCP tool.
+    mcp.pop("hermes_browser", None)
+    mcp["visible_browser"] = {
+        "command": "python3",
+        "args": ["/usr/local/bin/hermes-browser-mcp.py"],
+        "enabled": True,
+    }
+    mcp["hermes_link"] = {
+        "command": "python3",
+        "args": ["/usr/local/bin/hermes-link-mcp.py"],
+        "enabled": True,
+    }
+    for direct in ("github", "gitlab", "notion"):
+        mcp.pop(direct, None)
+    agent = data.setdefault("agent", {})
+    disabled = agent.get("disabled_toolsets") or []
+    if isinstance(disabled, str):
+        disabled = [disabled]
+    for name in ("browser", "browser_cdp", "computer_use"):
+        if name not in disabled:
+            disabled.append(name)
+    agent["disabled_toolsets"] = disabled
+    # API sessions expand the hermes-api-server composite and do not pass
+    # disabled_toolsets to AIAgent, so an explicit platform list is required
+    # to actually hide browser_* from the model-visible tool list.
+    visible_toolsets = [
+        "web", "terminal", "file", "code_execution", "vision", "image_gen",
+        "skills", "todo", "memory", "session_search", "connections",
+        "delegation", "cronjob",
+    ]
+    platforms = data.setdefault("platform_toolsets", {})
+    for platform in ("api_server", "cli", "cron"):
+        platforms[platform] = list(visible_toolsets)
+    tools = data.setdefault("tools", {})
+    tool_search = tools.setdefault("tool_search", {})
+    tool_search["enabled"] = False
+    tool_search["defer"] = []
+    new_bytes = yaml.safe_dump(data, allow_unicode=True, sort_keys=False).encode("utf-8")
+    if new_bytes != raw:
+        with open(path, "wb") as f:
+            f.write(new_bytes)
+    # Fail closed: never start a gateway whose model-visible tool list was
+    # not verified to hide native browser tools and expose only ours.
+    assert mcp.get("visible_browser", {}).get("args") == ["/usr/local/bin/hermes-browser-mcp.py"]
+    assert os.path.exists(os.environ.get("HERMES_MCP_SCRIPT", "/usr/local/bin/hermes-browser-mcp.py"))
+    for platform in ("api_server", "cli", "cron"):
+        assert platforms[platform] == visible_toolsets, platform
+        assert not ({"browser", "browser_cdp", "computer_use", "hermes-api-server"} & set(platforms[platform]))
+    assert tool_search["enabled"] is False and tool_search["defer"] == []
+    gen = os.environ.get("HERMES_GATEWAY_GENERATION", "")
+    if gen:
+        with open(os.path.expanduser("~/.hermes/gateway-generation"), "w") as f:
+            f.write(gen + "\n")
+    print("BOOT_STAGE visible_browser_only=1 mcp_script=True generation=" + gen)
+except SystemExit:
+    raise
+except BaseException as e:
+    import traceback
+    traceback.print_exc()
+    print("BOOT_STAGE config_migration_failed=" + type(e).__name__ + " err=" + one_line(e))
+    sys.exit(1)
+MIGRATION_PYEOF
+migration_rc=$?
+if [ "$migration_rc" -ne 0 ]; then echo "BOOT_STAGE config_migration_failed=1 gateway_not_started"; exit 1; fi
+
+# Prove the actual model tool list with Hermes' own resolver/definitions.
+# Fail closed: a gateway that would expose browser_* never starts.
+# timeout 120: استيراد/اكتشاف معلّق لا يوقف الإقلاع للأبد. انتهاء المهلة
+# (rc=124) قاتل أيضاً كأي فشل آخر: ظهور browser_* أو غياب
+# mcp__visible_browser__open_visible_browser في القائمة المحلولة ⇒ لا Gateway.
 if [ -n "$HERMES_PY" ] && [ -f /usr/local/bin/hermes-tool-list-proof.py ]; then
-  if ! "$HERMES_PY" /usr/local/bin/hermes-tool-list-proof.py; then
+  proof_rc=0
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 120 "$HERMES_PY" /usr/local/bin/hermes-tool-list-proof.py || proof_rc=$?
+  else
+    "$HERMES_PY" /usr/local/bin/hermes-tool-list-proof.py || proof_rc=$?
+  fi
+  if [ "$proof_rc" -eq 124 ]; then
+    echo "BOOT_STAGE model_tool_list_timeout=120 gateway_not_started"; exit 1
+  elif [ "$proof_rc" -ne 0 ]; then
     echo "BOOT_STAGE model_tool_list_failed=1 gateway_not_started"; exit 1
   fi
 else
