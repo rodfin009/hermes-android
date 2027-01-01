@@ -274,7 +274,7 @@ print('VISIBLE BROWSER ONLY CONFIG OK')
 import os,subprocess,tempfile
 home=tempfile.mkdtemp(); os.makedirs(home+'/.hermes')
 pathlib.Path(home+'/.hermes/config.yaml').write_text('agent:\n  disabled_toolsets: [browser_cdp]\nplatform_toolsets:\n  api_server: [hermes-api-server, browser]\n')
-block=sup.split("python3 - <<'PYEOF'")[1].split('\nPYEOF')[0]
+block=sup.split("<<'MIGRATION_PYEOF'")[1].split('\nMIGRATION_PYEOF')[0]
 subprocess.run(['python3','-c',block],env={**os.environ,'HOME':home,'HERMES_GATEWAY_GENERATION':'upgrade-test-gen','HERMES_MCP_SCRIPT':'app-scaffold/app/src/main/assets/scripts/hermes-browser-mcp.py'},check=True)
 assert pathlib.Path(home+'/.hermes/gateway-generation').read_text().strip()=='upgrade-test-gen'
 ps=pathlib.Path('app-scaffold/app/src/main/java/com/hermes/android/linux/ProcessSupervisor.kt').read_text()
