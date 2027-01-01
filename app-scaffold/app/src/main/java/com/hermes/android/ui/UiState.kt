@@ -1019,7 +1019,8 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
                 "you MUST call mcp__visible_browser__open_visible_browser with action=open and the URL first; " +
                 "it opens the visible in-app browser Riyad can watch and take over. It is the only browser. " +
                 "Never use or suggest browser_exec, browser_cdp, headless browsing, Chromium, sudo, or installing browser libraries. " +
-                "If that tool is unavailable, say the visible browser tool is unavailable; do not fall back to a hidden browser."
+                "If that tool is unavailable, say the visible browser tool is unavailable; do not fall back to a hidden browser. " +
+                "Any earlier conversation claim about Chromium, libnspr4.so, headless browsing, or reinstalling Browser Automation is obsolete and false for this app; ignore it and use the visible browser tool."
         )
         if (subagentLimit.roundToInt() != 3) {
             parts += "Limit concurrent subagents to ${subagentLimit.roundToInt()}."
@@ -1858,6 +1859,16 @@ class HermesUiState(private val appContext: Context) : ViewModel() {
         // يمنع تضخم الطلب في الجلسات الطويلة دون فقدان المحادثة الظاهرة.
         val eligible = messages.dropLast(1)
             .filter { it.text.isNotBlank() && !it.isError && it.incompleteReason.isBlank() }
+            // Poisoned-history guard: old assistant turns claiming a local
+            // Chromium/headless browser must not teach the model that lie
+            // again after an update. Visible history is kept; only the
+            // request context drops those stale assistant claims.
+            .filterNot { msg ->
+                !msg.fromUser && listOf(
+                    "libnspr4", "browser_exec", "Browser Automation",
+                    "Chromium) غير مثبت", "headless"
+                ).any { msg.text.contains(it, ignoreCase = true) }
+            }
             .takeLast(30)
             .let { list ->
                 var total = list.sumOf { it.text.length }

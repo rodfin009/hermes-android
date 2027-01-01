@@ -63,12 +63,12 @@ trap stop TERM INT
 # الثقيلة الأصلية (Chromium) حتى لا يرى النموذج متصفحين. بحث الويب يبقى.
 # تسريع: إن كان الإعداد مطبقاً أصلاً لا نشغّل Python/YAML قبل Gateway.
 CFG="$HOME/.hermes/config.yaml"
-python3 - <<'PYEOF' 2>/dev/null || true
-import os
+python3 - <<'PYEOF'
+import os, sys
 try:
     import yaml
-except Exception:
-    raise SystemExit(0)
+except Exception as e:
+    print('BOOT_STAGE config_migration_failed=no_yaml', e); sys.exit(1)
 path = os.path.expanduser("~/.hermes/config.yaml")
 data = {}
 if os.path.exists(path):
@@ -81,10 +81,12 @@ mcp.pop("hermes_browser", None)
 mcp["visible_browser"] = {
     "command": "python3",
     "args": ["/usr/local/bin/hermes-browser-mcp.py"],
+    "enabled": True,
 }
 mcp["hermes_link"] = {
     "command": "python3",
     "args": ["/usr/local/bin/hermes-link-mcp.py"],
+    "enabled": True,
 }
 for direct in ("github", "gitlab", "notion"):
     mcp.pop(direct, None)
@@ -119,8 +121,35 @@ if os.path.exists(path):
 if new_text != old_text:
     with open(path, "w") as f:
         f.write(new_text)
-print("BOOT_STAGE visible_browser_only=1 mcp_script=" + str(os.path.exists("/usr/local/bin/hermes-browser-mcp.py")))
+# Fail closed: never start a gateway whose model-visible tool list was
+# not verified to hide native browser tools and expose only ours.
+assert mcp.get("visible_browser", {}).get("args") == ["/usr/local/bin/hermes-browser-mcp.py"]
+assert os.path.exists(os.environ.get("HERMES_MCP_SCRIPT", "/usr/local/bin/hermes-browser-mcp.py"))
+for platform in ("api_server", "cli", "cron"):
+    assert platforms[platform] == visible_toolsets, platform
+    assert not ({"browser", "browser_cdp", "computer_use", "hermes-api-server"} & set(platforms[platform]))
+assert tool_search["enabled"] is False and tool_search["defer"] == []
+gen = os.environ.get("HERMES_GATEWAY_GENERATION", "")
+if gen:
+    with open(os.path.expanduser("~/.hermes/gateway-generation"), "w") as f:
+        f.write(gen + "\n")
+print("BOOT_STAGE visible_browser_only=1 mcp_script=True generation=" + gen)
 PYEOF
+if [ $? -ne 0 ]; then echo "BOOT_STAGE config_migration_failed=1 gateway_not_started"; exit 1; fi
+# Prove the actual model tool list with Hermes' own resolver/definitions.
+# Fail closed: a gateway that would expose browser_* never starts.
+HERMES_PY=""
+for py in "$HOME/.hermes/bin/python" "$HOME/.hermes/venv/bin/python" \
+          "$HOME/.local/share/uv/tools/hermes-agent/bin/python"; do
+  [ -x "$py" ] && HERMES_PY="$py" && break
+done
+if [ -n "$HERMES_PY" ] && [ -f /usr/local/bin/hermes-tool-list-proof.py ]; then
+  if ! "$HERMES_PY" /usr/local/bin/hermes-tool-list-proof.py; then
+    echo "BOOT_STAGE model_tool_list_failed=1 gateway_not_started"; exit 1
+  fi
+else
+  echo "BOOT_STAGE model_tool_list_skipped=no_hermes_python"
+fi
 
 backoff=1
 while true; do
